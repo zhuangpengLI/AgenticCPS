@@ -403,12 +403,52 @@ class CpsGoodsToolboxServiceImplTest {
         assertFalse(result.getTemplates().isEmpty());
     }
 
+    @Test
+    @DisplayName("batchTransfer - 自动识别平台模式下支持多平台混合转链并路由对应主供应商")
+    void batchTransfer_autoDetectPlatformRoutesMixedPlatforms() {
+        CpsGoodsBatchTransferReqVO reqVO = new CpsGoodsBatchTransferReqVO();
+        reqVO.setPlatformCode("auto");
+        reqVO.setMemberId(100L);
+        reqVO.setOriginalContents(List.of(
+                "https://item.taobao.com/item.htm?id=111",
+                "https://item.jd.com/222222.html",
+                "https://mobile.yangkeduo.com/goods.html?goods_id=333333"));
+
+        when(goodsRebateQueryService.queryRebate(any()))
+                .thenReturn(successResponse("111", 11L, "taobao"))
+                .thenReturn(successResponse("222222", 22L, "jd"))
+                .thenReturn(successResponse("333333", 33L, "pdd"));
+
+        var result = service.batchTransfer(reqVO);
+
+        assertEquals(3, result.getItems().size());
+        assertEquals(3, result.getSuccessCount());
+
+        ArgumentCaptor<com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsRebateQueryReqVO> captor =
+                ArgumentCaptor.forClass(com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsRebateQueryReqVO.class);
+        verify(goodsRebateQueryService, org.mockito.Mockito.times(3)).queryRebate(captor.capture());
+
+        assertEquals("taobao", captor.getAllValues().get(0).getPlatformCode());
+        assertEquals("jd", captor.getAllValues().get(1).getPlatformCode());
+        assertEquals("pdd", captor.getAllValues().get(2).getPlatformCode());
+        assertNull(captor.getAllValues().get(0).getVendorCode());
+        assertNull(captor.getAllValues().get(1).getVendorCode());
+        assertNull(captor.getAllValues().get(2).getVendorCode());
+        assertEquals("taobao", result.getItems().get(0).getPlatformCode());
+        assertEquals("jd", result.getItems().get(1).getPlatformCode());
+        assertEquals("pdd", result.getItems().get(2).getPlatformCode());
+    }
+
     private CpsGoodsRebateQueryRespVO successResponse(String goodsId, Long transferRecordId) {
+        return successResponse(goodsId, transferRecordId, "taobao");
+    }
+
+    private CpsGoodsRebateQueryRespVO successResponse(String goodsId, Long transferRecordId, String platformCode) {
         CpsGoodsRebateQueryRespVO response = new CpsGoodsRebateQueryRespVO();
         response.setParseStatus("SUCCESS");
         response.setParseMessage("解析成功");
         CpsGoodsRebateQueryRespVO.Goods goods = new CpsGoodsRebateQueryRespVO.Goods();
-        goods.setPlatformCode("taobao");
+        goods.setPlatformCode(platformCode);
         goods.setGoodsId(goodsId);
         response.setGoods(goods);
         CpsGoodsRebateQueryRespVO.Links links = new CpsGoodsRebateQueryRespVO.Links();

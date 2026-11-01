@@ -60,12 +60,14 @@ logging:
 --- #################### 接口文档配置 ####################
 
 springdoc:
+  packages-to-scan: com.qiji.cps
   api-docs:
     enabled: true
     path: /v3/api-docs
   swagger-ui:
     enabled: true
     path: /swagger-ui
+    urls-primary-name: 0-全部接口
   default-flat-param-object: true # 参见 https://doc.xiaominfo.com/docs/faq/v4/knife4j-parameterobject-flat-param 文档
 
 knife4j:

@@ -23,7 +23,7 @@ export interface CpsGoodsParseRespVO {
 }
 
 export interface CpsGoodsBatchTransferReqVO {
-  platformCode: string
+  platformCode?: string
   originalContents: string[]
   memberId: number
   vendorCode?: string
@@ -33,6 +33,7 @@ export interface CpsGoodsBatchTransferReqVO {
 export interface CpsGoodsBatchTransferItemVO {
   inputIndex: number
   originalContent: string
+  platformCode?: string
   status: string
   message?: string
   goods?: CpsGoodsRebateQueryRespVO['goods']
@@ -58,9 +59,9 @@ export interface CpsGoodsOwnershipCheckReqVO {
 
 export interface CpsGoodsOwnershipCheckRespVO {
   checkStatus: 'MATCH' | 'MISMATCH' | 'NOT_FOUND' | string
-  message?: string
-  ownershipResult?: string
-  platformCode?: string
+  message: string
+  ownershipResult: string
+  platformCode: string
   itemId?: string
   itemTitle?: string
   transferRecordId?: number
@@ -71,8 +72,6 @@ export interface CpsGoodsOwnershipCheckRespVO {
   pid?: string
   promotionUrl?: string
   taoCommand?: string
-  recordStatus?: number
-  createTime?: string
   mismatches?: string[]
 }
 
@@ -81,38 +80,43 @@ export interface CpsGoodsCouponQueryReqVO {
   queryText: string
   vendorCode?: string
   couponAmountMin?: number
-  pageNo: number
-  pageSize: number
+  pageNo?: number
+  pageSize?: number
 }
 
 export interface CpsGoodsCouponQueryRespVO {
   platformCode: string
   vendorCode?: string
-  keyword: string
-  list: CpsGoodsSquareGoodsVO[]
-  total: number
-  pageNo: number
-  pageSize: number
+  keyword?: string
+  list?: CpsGoodsSquareGoodsVO[]
+  total?: number
+  pageNo?: number
+  pageSize?: number
   summary?: string
 }
 
+export interface CpsGoodsCashGiftTemplateVO {
+  code: string
+  name: string
+  scene: string
+  suggestion: string
+}
+
 export interface CpsGoodsCashGiftPlanReqVO {
+  platformCode: string
   templateCode: string
   campaignName: string
-  platformCode?: string
-  goodsId?: string
   title?: string
   budgetAmount: number
   giftAmount: number
   totalQuantity: number
-  perUserLimit?: number
   startTime?: string
   endTime?: string
 }
 
 export interface CpsGoodsCashGiftPlanRespVO {
-  planStatus: 'PLAN_ONLY' | 'READY' | 'RISK' | string
-  message?: string
+  planStatus: string
+  message: string
   templateCode: string
   campaignName: string
   budgetAmount: number
@@ -123,27 +127,42 @@ export interface CpsGoodsCashGiftPlanRespVO {
   promotionContent?: string
   checklist: string[]
   warnings: string[]
-  templates: Array<{
-    code: string
-    name: string
-    scene: string
-    suggestion: string
-  }>
+  templates: CpsGoodsCashGiftTemplateVO[]
 }
 
 export const CpsRebateToolboxApi = {
-  parseContent: (data: CpsGoodsParseReqVO) =>
-    request.post<CpsGoodsParseRespVO>({ url: '/cps/goods/parse', data }),
+  parseContent: (data: CpsGoodsParseReqVO) => {
+    return request.post<CpsGoodsParseRespVO>({
+      url: '/cps/goods-toolbox/parse',
+      data
+    })
+  },
 
-  batchTransfer: (data: CpsGoodsBatchTransferReqVO) =>
-    request.post<CpsGoodsBatchTransferRespVO>({ url: '/cps/goods/batch-transfer', data }),
+  batchTransfer: (data: CpsGoodsBatchTransferReqVO) => {
+    return request.post<CpsGoodsBatchTransferRespVO>({
+      url: '/cps/goods-toolbox/batch-transfer',
+      data
+    })
+  },
 
-  checkOwnership: (data: CpsGoodsOwnershipCheckReqVO) =>
-    request.post<CpsGoodsOwnershipCheckRespVO>({ url: '/cps/goods/ownership-check', data }),
+  checkOwnership: (data: CpsGoodsOwnershipCheckReqVO) => {
+    return request.post<CpsGoodsOwnershipCheckRespVO>({
+      url: '/cps/goods-toolbox/check-ownership',
+      data
+    })
+  },
 
-  queryCoupons: (data: CpsGoodsCouponQueryReqVO) =>
-    request.post<CpsGoodsCouponQueryRespVO>({ url: '/cps/goods/coupon-query', data }),
+  queryCoupons: (data: CpsGoodsCouponQueryReqVO) => {
+    return request.post<CpsGoodsCouponQueryRespVO>({
+      url: '/cps/goods-toolbox/coupons',
+      data
+    })
+  },
 
-  planCashGift: (data: CpsGoodsCashGiftPlanReqVO) =>
-    request.post<CpsGoodsCashGiftPlanRespVO>({ url: '/cps/goods/cash-gift/plan', data })
+  planCashGift: (data: CpsGoodsCashGiftPlanReqVO) => {
+    return request.post<CpsGoodsCashGiftPlanRespVO>({
+      url: '/cps/goods-toolbox/cash-gift-plan',
+      data
+    })
+  }
 }

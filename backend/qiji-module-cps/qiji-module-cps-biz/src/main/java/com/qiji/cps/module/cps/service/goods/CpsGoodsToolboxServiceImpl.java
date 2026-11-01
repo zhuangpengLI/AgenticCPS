@@ -94,8 +94,15 @@ public class CpsGoodsToolboxServiceImpl implements CpsGoodsToolboxService {
         List<CpsGoodsBatchTransferRespVO.Item> items = new ArrayList<>(contents.size());
         int successCount = 0;
         for (IndexedContent content : contents) {
+            String linePlatform = StringUtils.hasText(reqVO.getPlatformCode()) && !"auto".equalsIgnoreCase(reqVO.getPlatformCode())
+                    ? reqVO.getPlatformCode()
+                    : CpsContentParser.detectPlatform(content.value());
+            if (!StringUtils.hasText(linePlatform)) {
+                linePlatform = "taobao";
+            }
+
             CpsGoodsRebateQueryReqVO singleReqVO = new CpsGoodsRebateQueryReqVO();
-            singleReqVO.setPlatformCode(reqVO.getPlatformCode());
+            singleReqVO.setPlatformCode(linePlatform);
             singleReqVO.setOriginalContent(content.value());
             singleReqVO.setMemberId(reqVO.getMemberId());
             singleReqVO.setVendorCode(reqVO.getVendorCode());
@@ -106,7 +113,7 @@ public class CpsGoodsToolboxServiceImpl implements CpsGoodsToolboxService {
             if (success) {
                 successCount++;
             }
-            items.add(toBatchItem(content, singleResp));
+            items.add(toBatchItem(content, linePlatform, singleResp));
         }
 
         return CpsGoodsBatchTransferRespVO.builder()
@@ -415,11 +422,15 @@ public class CpsGoodsToolboxServiceImpl implements CpsGoodsToolboxService {
         return contents;
     }
 
-    private CpsGoodsBatchTransferRespVO.Item toBatchItem(IndexedContent content, CpsGoodsRebateQueryRespVO response) {
+    private CpsGoodsBatchTransferRespVO.Item toBatchItem(IndexedContent content, String fallbackPlatform, CpsGoodsRebateQueryRespVO response) {
+        String platformCode = response != null && response.getGoods() != null && StringUtils.hasText(response.getGoods().getPlatformCode())
+                ? response.getGoods().getPlatformCode()
+                : fallbackPlatform;
         if (response == null) {
             return CpsGoodsBatchTransferRespVO.Item.builder()
                     .inputIndex(content.index())
                     .originalContent(content.value())
+                    .platformCode(platformCode)
                     .status("LINK_FAILED")
                     .message("转链失败，请稍后重试")
                     .build();
@@ -427,6 +438,7 @@ public class CpsGoodsToolboxServiceImpl implements CpsGoodsToolboxService {
         return CpsGoodsBatchTransferRespVO.Item.builder()
                 .inputIndex(content.index())
                 .originalContent(content.value())
+                .platformCode(platformCode)
                 .status(response.getParseStatus())
                 .message(response.getParseMessage())
                 .goods(response.getGoods())

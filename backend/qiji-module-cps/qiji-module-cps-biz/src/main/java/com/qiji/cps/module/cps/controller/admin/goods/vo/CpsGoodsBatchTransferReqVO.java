@@ -1,7 +1,6 @@
 package com.qiji.cps.module.cps.controller.admin.goods.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
@@ -13,8 +12,7 @@ import java.util.List;
 @Data
 public class CpsGoodsBatchTransferReqVO {
 
-    @Schema(description = "平台编码", requiredMode = Schema.RequiredMode.REQUIRED, example = "taobao")
-    @NotBlank(message = "平台编码不能为空")
+    @Schema(description = "平台编码，传 auto 或留空时自动识别每条链接对应平台", example = "auto")
     private String platformCode;
 
     @Schema(description = "原始商品链接、商品ID或口令列表", requiredMode = Schema.RequiredMode.REQUIRED)
@@ -26,7 +24,7 @@ public class CpsGoodsBatchTransferReqVO {
     @NotNull(message = "会员ID不能为空")
     private Long memberId;
 
-    @Schema(description = "API供应商编码，不传则使用平台默认供应商", example = "dataoke")
+    @Schema(description = "API供应商编码，不传则使用平台默认主供应商", example = "dataoke")
     private String vendorCode;
 
     @Schema(description = "推广位ID，不传则使用会员推广位或平台默认推广位")

@@ -1,6 +1,7 @@
 /**
  * @typedef {{
  *   status: string,
+ *   platformCode?: string,
  *   goods?: { platformCode?: string, goodsId?: string, goodsSign?: string }
  * }} TransferRow
  */
@@ -12,7 +13,8 @@
 const getGoodsKey = (row) => {
   const goodsIdentity = row.goods?.goodsId || row.goods?.goodsSign
   if (!goodsIdentity) return undefined
-  return `${row.goods?.platformCode || ''}:${goodsIdentity}`
+  const platform = row.platformCode || row.goods?.platformCode || ''
+  return `${platform}:${goodsIdentity}`
 }
 
 /**

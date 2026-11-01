@@ -1,8 +1,8 @@
 <template>
   <div class="tool-panel">
     <el-form ref="formRef" :model="formData" :rules="formRules" label-width="76px">
-      <el-row :gutter="12" class="transfer-topbar">
-        <el-col :xs="24" :sm="12" :lg="6">
+      <el-row :gutter="12" class="transfer-topbar items-center">
+        <el-col :xs="24" :sm="12" :lg="showAdvanced ? 6 : 9">
           <el-form-item label="平台" prop="platformCode">
             <el-select
               v-model="formData.platformCode"
@@ -13,6 +13,12 @@
               @change="handlePlatformChange"
             >
               <el-option
+                v-if="!platformLocked"
+                key="auto"
+                label="⚡ 自动识别平台（推荐）"
+                value="auto"
+              />
+              <el-option
                 v-for="item in platformOptions"
                 :key="item.platformCode"
                 :label="item.platformName || platformLabel(item.platformCode)"
@@ -21,7 +27,7 @@
             </el-select>
           </el-form-item>
         </el-col>
-        <el-col :xs="24" :sm="12" :lg="6">
+        <el-col :xs="24" :sm="12" :lg="showAdvanced ? 6 : 9">
           <el-form-item label="会员" prop="memberId">
             <el-select
               v-model="formData.memberId"
@@ -34,6 +40,7 @@
               :remote-method="searchMemberOptions"
               :loading="memberLoading"
               @visible-change="handleMemberDropdownVisible"
+              @change="handleMemberChange"
             >
               <el-option
                 v-for="item in memberOptions"
@@ -44,15 +51,16 @@
             </el-select>
           </el-form-item>
         </el-col>
-        <el-col :xs="24" :sm="12" :lg="6">
+        <el-col v-if="showAdvanced" :xs="24" :sm="12" :lg="5">
           <el-form-item label="供应商">
             <el-select
               v-model="formData.vendorCode"
               clearable
               filterable
               class="w-full"
-              placeholder="默认路由"
+              :placeholder="formData.platformCode === 'auto' ? '自动匹配主供应商' : '默认主供应商'"
               :loading="vendorLoading"
+              :disabled="formData.platformCode === 'auto'"
             >
               <el-option
                 v-for="item in enabledVendorOptions"
@@ -63,7 +71,7 @@
             </el-select>
           </el-form-item>
         </el-col>
-        <el-col :xs="24" :sm="12" :lg="6">
+        <el-col v-if="showAdvanced" :xs="24" :sm="12" :lg="5">
           <el-form-item label="推广位">
             <el-select
               v-model="formData.adzoneId"
@@ -72,6 +80,7 @@
               class="w-full"
               placeholder="默认推广位"
               :loading="adzoneLoading"
+              :disabled="formData.platformCode === 'auto'"
             >
               <el-option
                 v-for="item in enabledAdzoneOptions"
@@ -82,12 +91,31 @@
             </el-select>
           </el-form-item>
         </el-col>
+        <el-col :xs="24" :sm="12" :lg="showAdvanced ? 2 : 6" class="topbar-action-col">
+          <el-button
+            text
+            type="primary"
+            class="advanced-toggle-btn"
+            @click="showAdvanced = !showAdvanced"
+          >
+            <Icon :icon="showAdvanced ? 'ep:arrow-up' : 'ep:operation'" class="mr-4px" />
+            {{ showAdvanced ? '收起配置' : '高级路由设置' }}
+          </el-button>
+        </el-col>
       </el-row>
 
       <div class="route-strip">
-        <span>联盟账号：{{ selectedVendorName }}</span>
-        <span>PID：{{ selectedAdzoneText }}</span>
-        <el-tag size="small" type="success" effect="plain">{{ selectedRouteText }}</el-tag>
+        <template v-if="formData.platformCode === 'auto'">
+          <span>⚡ 平台模式：智能自动识别</span>
+          <span>API 供应商：各平台已配置主供应商</span>
+          <span>推广位：优先会员专属PID，次选平台主PID</span>
+          <el-tag size="small" type="success" effect="plain">全自动零配置转链</el-tag>
+        </template>
+        <template v-else>
+          <span>联盟账号：{{ selectedVendorName }}</span>
+          <span>PID：{{ selectedAdzoneText }}</span>
+          <el-tag size="small" type="success" effect="plain">{{ selectedRouteText }}</el-tag>
+        </template>
       </div>
 
       <el-alert
@@ -95,7 +123,7 @@
         type="warning"
         show-icon
         :closable="false"
-        title="支持商品、店铺、会场链接或淘口令批量转链；淘宝纯数字 ID 受官方规则限制，请优先粘贴原始链接或口令。"
+        title="已支持自动识别淘宝、京东、拼多多、美团、唯品会、抖音等多平台链接；无需繁琐配置，直接粘贴即可按各平台主供应商一键转链。"
       />
 
       <div class="transfer-workbench">
@@ -103,7 +131,7 @@
           <div class="pane-title-row">
             <div>
               <div class="pane-title">需要转链的内容</div>
-              <div class="pane-subtitle">一行一条，最多 20 条，原文顺序会保留。</div>
+              <div class="pane-subtitle">一行一条，最多 20 条，支持跨平台链接混贴。</div>
             </div>
             <el-button text type="primary" @click="formData.originalText = ''">清空</el-button>
           </div>
@@ -114,10 +142,12 @@
               :rows="12"
               maxlength="5000"
               show-word-limit
-              placeholder="粘贴商品链接、商品ID、淘口令或平台口令，每行一条。"
+              placeholder="直接粘贴商品链接、商品ID、淘口令或平台口令，支持淘宝、京东、拼多多、美团等多平台混贴，每行一条。"
             />
           </el-form-item>
-          <div class="input-hint">已识别 {{ contentLines.length }} 条；含券商品会优先按券后价转链。</div>
+          <div class="input-hint">
+            已识别 {{ contentLines.length }} 条<span v-if="detectedPlatformSummary">（{{ detectedPlatformSummary }}）</span>；含券商品会优先按券后价转链。
+          </div>
         </section>
 
         <section class="action-rail">
@@ -200,7 +230,7 @@
       </div>
 
       <div class="transfer-detail-head">
-        <span>转链信息</span>
+        <span>转链商品/平台</span>
         <span>原链接/口令</span>
         <span>转链淘口令</span>
         <span>转链链接</span>
@@ -224,6 +254,15 @@
           <div v-else class="goods-thumb goods-thumb-empty">无图</div>
           <div class="goods-meta">
             <div class="goods-title" :title="row.goods?.title || row.message || row.originalContent">
+              <el-tag
+                v-if="row.platformCode || row.goods?.platformCode"
+                size="small"
+                class="mr-4px"
+                :type="platformTagType(row.platformCode || row.goods?.platformCode)"
+                effect="plain"
+              >
+                {{ platformLabel(row.platformCode || row.goods?.platformCode) }}
+              </el-tag>
               {{ row.goods?.title || row.message || '未解析到商品' }}
             </div>
             <div class="goods-stats">
@@ -316,6 +355,7 @@ const loading = ref(false)
 const vendorLoading = ref(false)
 const adzoneLoading = ref(false)
 const memberLoading = ref(false)
+const showAdvanced = ref(false)
 const platformOptions = ref<CpsPlatformVO[]>([])
 const vendorOptions = ref<CpsApiVendorVO[]>([])
 const adzoneOptions = ref<CpsAdzoneVO[]>([])
@@ -326,7 +366,7 @@ const taobaoPlayMode = ref<'normal' | 'super_red' | 'taojinbi'>('normal')
 const platformLocked = computed(() => Boolean(props.lockedPlatformCode))
 
 const formData = reactive({
-  platformCode: props.lockedPlatformCode || 'taobao',
+  platformCode: props.lockedPlatformCode || 'auto',
   memberId: undefined as number | undefined,
   vendorCode: undefined as string | undefined,
   adzoneId: undefined as string | undefined,
@@ -334,7 +374,7 @@ const formData = reactive({
 })
 
 const formRules = reactive<FormRules>({
-  platformCode: [{ required: true, message: '请选择平台', trigger: 'change' }],
+  platformCode: [{ required: true, message: '请选择平台或自动识别', trigger: 'change' }],
   memberId: [{ required: true, message: '请选择会员', trigger: 'change' }],
   originalText: [{ required: true, message: '请输入原始内容', trigger: 'blur' }]
 })
@@ -344,6 +384,7 @@ const fallbackPlatformOptions: CpsPlatformVO[] = [
   { id: 0, platformCode: 'jd', platformName: '京东', status: 1, createTime: new Date() },
   { id: 0, platformCode: 'pdd', platformName: '拼多多', status: 1, createTime: new Date() },
   { id: 0, platformCode: 'meituan', platformName: '美团', status: 1, createTime: new Date() },
+  { id: 0, platformCode: 'vip', platformName: '唯品会', status: 1, createTime: new Date() },
   { id: 0, platformCode: 'douyin', platformName: '抖音', status: 1, createTime: new Date() }
 ]
 
@@ -353,6 +394,70 @@ const contentLines = computed(() =>
     .map((item) => item.trim())
     .filter(Boolean)
 )
+
+const detectLinePlatform = (line: string): string => {
+  const text = line.trim()
+  const lower = text.toLowerCase()
+  if (
+    lower.includes('taobao.com') ||
+    lower.includes('tmall.com') ||
+    lower.includes('tb.cn') ||
+    lower.includes('etao.com') ||
+    text.includes('￥') ||
+    text.includes('¥') ||
+    text.includes('《') ||
+    text.includes('淘口令') ||
+    text.includes('淘宝') ||
+    text.includes('天猫')
+  ) {
+    return 'taobao'
+  }
+  if (
+    lower.includes('jd.com') ||
+    lower.includes('3.cn') ||
+    lower.includes('jingxi.com') ||
+    text.includes('京东') ||
+    text.includes('京口令')
+  ) {
+    return 'jd'
+  }
+  if (
+    lower.includes('yangkeduo.com') ||
+    lower.includes('pinduoduo.com') ||
+    lower.includes('pdd.net') ||
+    text.includes('拼多多') ||
+    text.includes('多多进宝')
+  ) {
+    return 'pdd'
+  }
+  if (lower.includes('meituan.com') || lower.includes('dpurl.cn') || text.includes('美团')) {
+    return 'meituan'
+  }
+  if (lower.includes('vip.com') || lower.includes('vipshop.com') || text.includes('唯品会')) {
+    return 'vip'
+  }
+  if (lower.includes('douyin.com') || lower.includes('jinritemai.com') || text.includes('抖音')) {
+    return 'douyin'
+  }
+  if (lower.includes('ele.me') || text.includes('饿了么')) {
+    return 'eleme'
+  }
+  return formData.platformCode !== 'auto' ? formData.platformCode : 'taobao'
+}
+
+const detectedPlatformSummary = computed(() => {
+  if (contentLines.value.length === 0) return ''
+  const counts: Record<string, number> = {}
+  for (const line of contentLines.value) {
+    const plat = detectLinePlatform(line)
+    counts[plat] = (counts[plat] || 0) + 1
+  }
+  const parts = Object.entries(counts).map(
+    ([plat, count]) => `${platformLabel(plat)} ${count} 条`
+  )
+  return parts.join('、')
+})
+
 const enabledVendorOptions = computed(() => vendorOptions.value.filter((item) => item.status === 1))
 const enabledAdzoneOptions = computed(() => adzoneOptions.value.filter((item) => item.status === 1))
 const visibleResultRows = computed(() => selectVisibleTransferRows(resultRows.value))
@@ -369,18 +474,27 @@ const selectedAdzone = computed(() =>
   enabledAdzoneOptions.value.find((item) => item.adzoneId === formData.adzoneId)
 )
 const selectedVendorName = computed(() => {
+  if (formData.platformCode === 'auto') {
+    return '各平台主供应商（自动路由）'
+  }
   if (selectedVendor.value) return formatVendorLabel(selectedVendor.value)
   const activeVendor = vendorOptions.value.find((item) => item.priority === 0 || item.remark?.includes('默认'))
   return activeVendor ? formatVendorLabel(activeVendor) : '默认供应商'
 })
 const selectedAdzoneText = computed(() => {
+  if (formData.platformCode === 'auto') {
+    return '优先会员专属PID，次选平台主PID'
+  }
   if (selectedAdzone.value) return formatAdzoneLabel(selectedAdzone.value)
   const defaultAdzone = enabledAdzoneOptions.value.find((item) => item.isDefault === 1)
   return defaultAdzone ? formatAdzoneLabel(defaultAdzone) : '默认推广位'
 })
-const selectedRouteText = computed(
-  () => `${platformLabel(formData.platformCode)} / ${vendorLabel(formData.vendorCode)}`
-)
+const selectedRouteText = computed(() => {
+  if (formData.platformCode === 'auto') {
+    return '自动识别平台 / 各平台主供应商'
+  }
+  return `${platformLabel(formData.platformCode)} / ${vendorLabel(formData.vendorCode)}`
+})
 
 watch(
   () => props.draft,
@@ -425,7 +539,7 @@ const handleSubmit = async () => {
   loading.value = true
   try {
     const data = await CpsRebateToolboxApi.batchTransfer({
-      platformCode: formData.platformCode,
+      platformCode: formData.platformCode === 'auto' ? undefined : formData.platformCode,
       memberId: formData.memberId as number,
       vendorCode: formData.vendorCode,
       adzoneId: formData.adzoneId,
@@ -452,7 +566,7 @@ const handleSubsidySubmit = async () => {
 }
 
 const handleReset = () => {
-  formData.platformCode = props.lockedPlatformCode || formData.platformCode
+  formData.platformCode = props.lockedPlatformCode || 'auto'
   formData.vendorCode = undefined
   formData.adzoneId = undefined
   formData.originalText = ''
@@ -464,7 +578,12 @@ const handlePlatformChange = async () => {
   formData.vendorCode = undefined
   formData.adzoneId = undefined
   taobaoPlayMode.value = 'normal'
-  await Promise.all([loadVendorOptions(formData.platformCode), loadAdzoneOptions(formData.platformCode)])
+  if (formData.platformCode && formData.platformCode !== 'auto') {
+    await Promise.all([loadVendorOptions(formData.platformCode), loadAdzoneOptions(formData.platformCode)])
+  } else {
+    vendorOptions.value = []
+    adzoneOptions.value = []
+  }
 }
 
 const loadPlatformOptions = async () => {
@@ -510,9 +629,38 @@ const searchMemberOptions = async (keyword: string) => {
   }
 }
 
+const handleMemberChange = (memberId?: number) => {
+  if (memberId) {
+    try {
+      localStorage.setItem('cps_toolbox_last_member_id', String(memberId))
+    } catch {}
+  }
+}
+
 const handleMemberDropdownVisible = (visible: boolean) => {
   if (visible && memberOptions.value.length === 0) {
     searchMemberOptions('')
+  }
+}
+
+const initDefaultMember = async () => {
+  await searchMemberOptions('')
+  let cachedId: number | undefined
+  try {
+    const raw = localStorage.getItem('cps_toolbox_last_member_id')
+    if (raw) cachedId = Number(raw)
+  } catch {}
+
+  if (cachedId) {
+    const matched = memberOptions.value.find((m) => m.id === cachedId)
+    if (matched) {
+      formData.memberId = matched.id
+      return
+    }
+  }
+  if (!formData.memberId && memberOptions.value.length > 0) {
+    formData.memberId = memberOptions.value[0].id
+    handleMemberChange(formData.memberId)
   }
 }
 
@@ -543,9 +691,40 @@ const buildOutputText = (row: CpsGoodsBatchTransferItemVO) => {
 }
 
 const platformLabel = (platformCode?: string) => {
+  if (platformCode === 'auto') return '自动识别'
   const platform = platformOptions.value.find((item) => item.platformCode === platformCode)
   if (platform?.platformName) return platform.platformName
-  return ({ taobao: '淘宝', jd: '京东', pdd: '拼多多', meituan: '美团', douyin: '抖音' }[platformCode || ''] || platformCode || '-')
+  return (
+    {
+      taobao: '淘宝',
+      jd: '京东',
+      pdd: '拼多多',
+      meituan: '美团',
+      douyin: '抖音',
+      vip: '唯品会',
+      eleme: '饿了么',
+      didi: '滴滴'
+    }[platformCode || ''] || platformCode || '-'
+  )
+}
+
+const platformTagType = (platformCode?: string) => {
+  switch (platformCode) {
+    case 'taobao':
+      return 'warning'
+    case 'jd':
+      return 'danger'
+    case 'pdd':
+      return 'danger'
+    case 'meituan':
+      return 'warning'
+    case 'vip':
+      return 'info'
+    case 'douyin':
+      return 'success'
+    default:
+      return 'primary'
+  }
 }
 
 const ensurePlatformOption = (options: CpsPlatformVO[], platformCode?: string): CpsPlatformVO[] => {
@@ -596,8 +775,9 @@ const formatRate = (value?: number) =>
 onMounted(async () => {
   if (props.lockedPlatformCode) {
     formData.platformCode = props.lockedPlatformCode
+    showAdvanced.value = true
   }
-  await loadPlatformOptions()
+  await Promise.all([loadPlatformOptions(), initDefaultMember()])
   await handlePlatformChange()
 })
 </script>
@@ -610,6 +790,17 @@ onMounted(async () => {
 
 .transfer-topbar :deep(.el-form-item) {
   margin-bottom: 12px;
+}
+
+.topbar-action-col {
+  display: flex;
+  align-items: center;
+  padding-bottom: 12px;
+}
+
+.advanced-toggle-btn {
+  font-size: 13px;
+  user-select: none;
 }
 
 .transfer-workbench {
@@ -631,35 +822,35 @@ onMounted(async () => {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 12px;
+  gap: 10px;
+  margin-bottom: 10px;
 }
 
 .pane-title {
   color: var(--el-text-color-primary);
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 600;
 }
 
-.pane-subtitle,
-.input-hint {
+.pane-subtitle {
+  margin-top: 2px;
   color: var(--el-text-color-secondary);
   font-size: 12px;
 }
 
-.pane-subtitle {
-  margin-top: 3px;
-}
-
 .input-hint {
   margin-top: 8px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
+  line-height: 1.5;
 }
 
 .action-rail {
   display: flex;
-  min-width: 0;
   flex-direction: column;
+  justify-content: center;
   gap: 10px;
+  padding: 8px 0;
 }
 
 .action-rail .el-button {
@@ -667,69 +858,74 @@ onMounted(async () => {
   margin-left: 0;
 }
 
+.format-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+}
+
 .play-mode-box {
-  padding: 12px;
-  border: 1px solid var(--el-color-danger-light-7);
-  border-radius: 8px;
-  background: var(--el-color-danger-light-9);
+  margin-top: 6px;
+  padding: 10px;
+  border: 1px dashed var(--el-border-color);
+  border-radius: 6px;
+  background: var(--el-fill-color-light);
 }
 
 .play-mode-title {
-  color: var(--el-text-color-primary);
-  font-size: 13px;
-  font-weight: 700;
+  margin-bottom: 6px;
+  color: var(--el-text-color-regular);
+  font-size: 12px;
+  font-weight: 600;
 }
 
 .play-mode-radios {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  margin-top: 6px;
+  gap: 4px;
 }
 
-.format-checks {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0 12px;
+.toolbox-alert {
+  margin-top: 10px;
 }
 
 .route-strip {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  color: var(--el-text-color-regular);
-  background: var(--el-fill-color-light);
-  border: 1px solid var(--el-border-color-lighter);
+  gap: 8px 14px;
+  margin-top: 2px;
+  padding: 8px 12px;
   border-radius: 6px;
+  background: var(--el-fill-color-light);
+  color: var(--el-text-color-regular);
   font-size: 13px;
 }
 
-.toolbox-alert {
-  margin-top: 12px;
-}
-
 .transfer-detail {
-  margin-top: 16px;
+  margin-top: 18px;
+  padding: 16px;
+  border: 1px solid var(--el-border-color-lighter);
+  border-radius: 8px;
+  background: var(--el-bg-color-page);
 }
 
 .detail-title-row {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   justify-content: space-between;
   gap: 12px;
-  margin-bottom: 12px;
+  margin-bottom: 14px;
 }
 
 .detail-title {
   color: var(--el-text-color-primary);
-  font-size: 16px;
-  font-weight: 700;
+  font-size: 15px;
+  font-weight: 600;
 }
 
 .detail-subtitle {
-  margin-top: 4px;
+  margin-top: 2px;
   color: var(--el-text-color-secondary);
   font-size: 12px;
 }
@@ -737,61 +933,63 @@ onMounted(async () => {
 .transfer-detail-head,
 .transfer-detail-row {
   display: grid;
-  grid-template-columns: minmax(280px, 1.4fr) minmax(190px, 1fr) minmax(160px, 0.9fr) minmax(190px, 1fr) minmax(190px, 1fr) 120px;
-  gap: 12px;
+  grid-template-columns: minmax(220px, 1.8fr) minmax(140px, 1.5fr) minmax(120px, 1.2fr) minmax(140px, 1.4fr) minmax(130px, 1.2fr) 130px;
   align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
 }
 
 .transfer-detail-head {
-  padding: 10px 14px;
-  color: var(--el-text-color-secondary);
+  border-radius: 6px;
   background: var(--el-fill-color-light);
-  border: 1px solid var(--el-border-color-lighter);
-  font-size: 13px;
+  color: var(--el-text-color-secondary);
+  font-size: 12px;
   font-weight: 600;
 }
 
 .transfer-detail-row {
-  min-height: 96px;
-  padding: 14px;
-  border-right: 1px solid var(--el-border-color-lighter);
   border-bottom: 1px solid var(--el-border-color-lighter);
-  border-left: 1px solid var(--el-border-color-lighter);
-  background: var(--el-bg-color);
+  font-size: 13px;
+}
+
+.transfer-detail-row:last-child {
+  border-bottom: none;
 }
 
 .goods-summary {
   display: flex;
   min-width: 0;
   align-items: center;
-  gap: 12px;
+  gap: 10px;
 }
 
 .goods-thumb {
-  width: 54px;
-  height: 54px;
-  flex: 0 0 54px;
-  border-radius: 6px;
-  background: var(--el-fill-color-light);
+  width: 48px;
+  height: 48px;
+  border-radius: 4px;
+  flex-shrink: 0;
 }
 
 .goods-thumb-empty {
   display: flex;
   align-items: center;
   justify-content: center;
+  border: 1px dashed var(--el-border-color);
+  background: var(--el-fill-color-blank);
   color: var(--el-text-color-placeholder);
   font-size: 12px;
 }
 
 .goods-meta {
+  display: flex;
   min-width: 0;
+  flex-direction: column;
 }
 
 .goods-title {
   overflow: hidden;
   color: var(--el-text-color-primary);
-  font-size: 13px;
-  font-weight: 600;
+  font-weight: 500;
   line-height: 1.4;
   text-overflow: ellipsis;
   white-space: nowrap;

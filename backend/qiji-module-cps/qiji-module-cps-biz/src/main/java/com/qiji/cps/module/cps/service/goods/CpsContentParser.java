@@ -14,7 +14,7 @@ import java.util.regex.Pattern;
 /**
  * CPS 商品链接/商品 ID 轻量解析器.
  *
- * <p>口令还原依赖平台/供应商能力，当前解析器只负责稳定的 URL 和 ID 解析。</p>
+ * <p>口令还原依赖平台/供应商能力，当前解析器负责稳定的 URL 和 ID 解析以及平台自动识别。</p>
  *
  * @author CPS System
  */
@@ -31,22 +31,112 @@ public final class CpsContentParser {
     private CpsContentParser() {
     }
 
-    public static CpsContentParseResult parse(String platformCode, String originalContent) {
+    /**
+     * 根据原始内容（链接、口令或文案）自动识别所属电商平台
+     *
+     * @param originalContent 原始内容
+     * @return 平台编码，如 taobao, jd, pdd, meituan, vip, douyin, eleme, didi；若无法识别则返回 null
+     */
+    public static String detectPlatform(String originalContent) {
         if (!StringUtils.hasText(originalContent)) {
-            return CpsContentParseResult.unsupported("EMPTY_CONTENT", "请输入商品链接、商品ID或口令");
+            return null;
         }
         String content = originalContent.trim();
         String url = extractUrl(content);
         if (StringUtils.hasText(url)) {
-            return parseUrl(platformCode, url, null);
+            String lowerUrl = url.toLowerCase();
+            if (lowerUrl.contains("taobao.com") || lowerUrl.contains("tmall.com")
+                    || lowerUrl.contains("tb.cn") || lowerUrl.contains("etao.com")
+                    || lowerUrl.contains("alicdn.com")) {
+                return "taobao";
+            }
+            if (lowerUrl.contains("jd.com") || lowerUrl.contains("3.cn")
+                    || lowerUrl.contains("jingxi.com") || lowerUrl.contains("jd.hk")) {
+                return "jd";
+            }
+            if (lowerUrl.contains("yangkeduo.com") || lowerUrl.contains("pinduoduo.com")
+                    || lowerUrl.contains("pdd.net") || lowerUrl.contains("duoduo.in")) {
+                return "pdd";
+            }
+            if (lowerUrl.contains("meituan.com") || lowerUrl.contains("dpurl.cn")
+                    || lowerUrl.contains("meituan.net") || lowerUrl.contains("dianping.com")) {
+                return "meituan";
+            }
+            if (lowerUrl.contains("vip.com") || lowerUrl.contains("vipshop.com")) {
+                return "vip";
+            }
+            if (lowerUrl.contains("douyin.com") || lowerUrl.contains("iesdouyin.com")
+                    || lowerUrl.contains("jinritemai.com")) {
+                return "douyin";
+            }
+            if (lowerUrl.contains("ele.me")) {
+                return "eleme";
+            }
+            if (lowerUrl.contains("didiglobal.com") || lowerUrl.contains("didi.cn")
+                    || lowerUrl.contains("udache.com")) {
+                return "didi";
+            }
+        }
+
+        String lowerContent = content.toLowerCase();
+        if (content.contains("￥") || content.contains("¥") || content.contains("《")
+                || content.contains("淘口令") || lowerContent.contains("taobao")
+                || lowerContent.contains("tmall") || content.contains("淘宝") || content.contains("天猫")) {
+            return "taobao";
+        }
+        if (content.contains("京东") || content.contains("京口令") || lowerContent.contains("jd.com")
+                || lowerContent.contains("3.cn")) {
+            return "jd";
+        }
+        if (content.contains("拼多多") || content.contains("多多进宝") || content.contains("多多买菜")) {
+            return "pdd";
+        }
+        if (content.contains("美团") || content.contains("大众点评")) {
+            return "meituan";
+        }
+        if (content.contains("唯品会")) {
+            return "vip";
+        }
+        if (content.contains("抖音") || content.contains("抖店")) {
+            return "douyin";
+        }
+        if (content.contains("饿了么") || content.contains("淘宝闪购")) {
+            return "eleme";
+        }
+        if (content.contains("滴滴")) {
+            return "didi";
+        }
+        return null;
+    }
+
+    public static CpsContentParseResult parse(String platformCode, String originalContent) {
+        if (!StringUtils.hasText(originalContent)) {
+            return CpsContentParseResult.unsupported("EMPTY_CONTENT", "请输入商品链接、商品ID或口令");
+        }
+        String resolvedPlatform = platformCode;
+        if (!StringUtils.hasText(resolvedPlatform) || "auto".equalsIgnoreCase(resolvedPlatform)) {
+            resolvedPlatform = detectPlatform(originalContent);
+            if (!StringUtils.hasText(resolvedPlatform)) {
+                resolvedPlatform = "taobao";
+            }
+        }
+
+        String content = originalContent.trim();
+        String url = extractUrl(content);
+        if (StringUtils.hasText(url)) {
+            return parseUrl(resolvedPlatform, url, null);
         }
         if (looksLikeCommand(content)) {
-            return CpsContentParseResult.unsupported("COMMAND_UNSUPPORTED", COMMAND_UNSUPPORTED_MESSAGE);
+            CpsContentParseResult failure = CpsContentParseResult.unsupported("COMMAND_UNSUPPORTED", COMMAND_UNSUPPORTED_MESSAGE);
+            failure.setPlatformCode(resolvedPlatform);
+            return failure;
         }
         if (PLAIN_ID.matcher(content).matches()) {
-            return buildPlainIdResult(platformCode, content);
+            return buildPlainIdResult(resolvedPlatform, content);
         }
-        return CpsContentParseResult.unsupported("UNRECOGNIZED_CONTENT", "无法识别商品内容，请粘贴商品链接或商品ID");
+        CpsContentParseResult failure = CpsContentParseResult.unsupported("UNRECOGNIZED_CONTENT", "无法识别商品内容，请粘贴商品链接或商品ID");
+        failure.setPlatformCode(resolvedPlatform);
+        return failure;
     }
 
     private static String extractUrl(String content) {
@@ -80,9 +170,12 @@ public final class CpsContentParser {
         };
         String couponLink = isTaobaoCouponUrl(platformCode, url) ? url : null;
         if (!StringUtils.hasText(goodsId) && !StringUtils.hasText(couponLink)) {
-            return CpsContentParseResult.unsupported("URL_PARSE_FAILED", "未能从商品链接中识别商品ID");
+            CpsContentParseResult failure = CpsContentParseResult.unsupported("URL_PARSE_FAILED", "未能从商品链接中识别商品ID");
+            failure.setPlatformCode(platformCode);
+            return failure;
         }
         CpsContentParseResult.CpsContentParseResultBuilder builder = CpsContentParseResult.builder()
+                .platformCode(platformCode)
                 .supported(true)
                 .goodsId(goodsId)
                 .itemLink(StringUtils.hasText(goodsId) ? url : null)
@@ -100,6 +193,7 @@ public final class CpsContentParser {
 
     private static CpsContentParseResult buildPlainIdResult(String platformCode, String content) {
         CpsContentParseResult.CpsContentParseResultBuilder builder = CpsContentParseResult.builder()
+                .platformCode(platformCode)
                 .supported(true)
                 .goodsId(content);
         if ("pdd".equals(platformCode)) {

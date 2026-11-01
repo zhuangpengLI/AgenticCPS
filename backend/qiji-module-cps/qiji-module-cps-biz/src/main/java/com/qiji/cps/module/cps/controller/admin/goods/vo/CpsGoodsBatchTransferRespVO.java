@@ -31,6 +31,9 @@ public class CpsGoodsBatchTransferRespVO {
         @Schema(description = "原始内容")
         private String originalContent;
 
+        @Schema(description = "所属平台编码，如 taobao, jd, pdd, meituan 等")
+        private String platformCode;
+
         @Schema(description = "处理状态 SUCCESS/PARSE_FAILED/LINK_FAILED")
         private String status;
 

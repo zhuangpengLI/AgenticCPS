@@ -13,6 +13,11 @@ import lombok.Data;
 public class CpsContentParseResult {
 
     /**
+     * 识别或所属平台编码，例如 taobao/jd/pdd/meituan 等.
+     */
+    private String platformCode;
+
+    /**
      * 是否解析成功或当前内容是否被支持.
      */
     private Boolean supported;

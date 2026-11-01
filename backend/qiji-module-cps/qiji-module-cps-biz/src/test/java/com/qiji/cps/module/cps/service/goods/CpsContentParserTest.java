@@ -117,4 +117,44 @@ class CpsContentParserTest {
         assertEquals("COMMAND_UNSUPPORTED", result.getFailureCode());
         assertEquals("暂不支持该渠道口令自动解析，请粘贴商品链接或商品ID", result.getFailureReason());
     }
+
+    @Test
+    @DisplayName("detectPlatform - 支持根据域名与关键字自动识别电商平台")
+    void detectPlatform_identifiesPlatformByUrlAndText() {
+        assertEquals("taobao", CpsContentParser.detectPlatform("https://item.taobao.com/item.htm?id=123"));
+        assertEquals("taobao", CpsContentParser.detectPlatform("https://detail.tmall.com/item.htm?id=456"));
+        assertEquals("taobao", CpsContentParser.detectPlatform("https://tb.cn/s/abc"));
+        assertEquals("taobao", CpsContentParser.detectPlatform("￥abc123￥复制打开淘宝"));
+        assertEquals("taobao", CpsContentParser.detectPlatform("3.0 CZ3457 打开手机淘宝抢购"));
+
+        assertEquals("jd", CpsContentParser.detectPlatform("https://item.jd.com/100012043978.html"));
+        assertEquals("jd", CpsContentParser.detectPlatform("https://u.jd.com/abc1234"));
+        assertEquals("jd", CpsContentParser.detectPlatform("https://3.cn/12-3abc"));
+        assertEquals("jd", CpsContentParser.detectPlatform("【京东】好物推荐：快来抢"));
+
+        assertEquals("pdd", CpsContentParser.detectPlatform("https://mobile.yangkeduo.com/goods.html?goods_id=987654321"));
+        assertEquals("pdd", CpsContentParser.detectPlatform("https://p.pinduoduo.com/abcde"));
+        assertEquals("pdd", CpsContentParser.detectPlatform("拼多多百亿补贴，限时特惠！"));
+
+        assertEquals("meituan", CpsContentParser.detectPlatform("https://dpurl.cn/abc"));
+        assertEquals("meituan", CpsContentParser.detectPlatform("https://run.meituan.com/promo/123"));
+        assertEquals("meituan", CpsContentParser.detectPlatform("美团外卖天天神券，快来领！"));
+
+        assertEquals("vip", CpsContentParser.detectPlatform("https://detail.vip.com/detail-123.html"));
+        assertEquals("douyin", CpsContentParser.detectPlatform("https://haohuo.jinritemai.com/views/product/item2?id=11223344"));
+    }
+
+    @Test
+    @DisplayName("parse - auto 或空平台编码时自动识别平台并解析")
+    void parse_autoDetectPlatform() {
+        CpsContentParseResult jdResult = CpsContentParser.parse("auto", "https://item.jd.com/100012043978.html");
+        assertTrue(jdResult.getSupported());
+        assertEquals("100012043978", jdResult.getGoodsId());
+        assertEquals("jd", jdResult.getPlatformCode());
+
+        CpsContentParseResult pddResult = CpsContentParser.parse(null, "https://mobile.yangkeduo.com/goods.html?goods_id=987654321");
+        assertTrue(pddResult.getSupported());
+        assertEquals("987654321", pddResult.getGoodsId());
+        assertEquals("pdd", pddResult.getPlatformCode());
+    }
 }

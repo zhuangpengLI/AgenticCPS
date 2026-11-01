@@ -1,5 +1,6 @@
 package com.qiji.cps.framework.swagger.config;
 
+import cn.hutool.core.util.StrUtil;
 import com.github.xiaoymin.knife4j.spring.configuration.Knife4jAutoConfiguration;
 import io.swagger.v3.oas.models.Components;
 import io.swagger.v3.oas.models.OpenAPI;
@@ -29,6 +30,7 @@ import org.springframework.context.annotation.Import;
 import org.springframework.context.annotation.Primary;
 import org.springframework.http.HttpHeaders;
 
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -111,10 +113,18 @@ public class QijiSwaggerAutoConfiguration {
     // ========== 分组 OpenAPI 配置 ==========
 
     /**
-     * 所有模块的 API 分组
+     * 所有模块的 API 分组（首位默认展示，包含所有业务接口）
      */
     @Bean
     public GroupedOpenApi allGroupedOpenApi() {
+        return buildGroupedOpenApi("0-全部接口", "");
+    }
+
+    /**
+     * 兼容全量 API 分组（别名）
+     */
+    @Bean
+    public GroupedOpenApi allAliasGroupedOpenApi() {
         return buildGroupedOpenApi("all", "");
     }
 
@@ -123,9 +133,32 @@ public class QijiSwaggerAutoConfiguration {
     }
 
     public static GroupedOpenApi buildGroupedOpenApi(String group, String path) {
+        return buildGroupedOpenApi(group, new String[]{path});
+    }
+
+    public static GroupedOpenApi buildGroupedOpenApi(String group, String... paths) {
+        List<String> pathPatterns = new ArrayList<>();
+        if (paths == null || paths.length == 0) {
+            pathPatterns.add("/admin-api/**");
+            pathPatterns.add("/app-api/**");
+            pathPatterns.add("/openapi/**");
+        } else {
+            for (String path : paths) {
+                if (StrUtil.isEmpty(path)) {
+                    pathPatterns.add("/admin-api/**");
+                    pathPatterns.add("/app-api/**");
+                    pathPatterns.add("/openapi/**");
+                } else if (path.startsWith("/")) {
+                    pathPatterns.add(path.endsWith("/**") ? path : path + "/**");
+                } else {
+                    pathPatterns.add("/admin-api/" + path + "/**");
+                    pathPatterns.add("/app-api/" + path + "/**");
+                }
+            }
+        }
         return GroupedOpenApi.builder()
                 .group(group)
-                .pathsToMatch("/admin-api/" + path + "/**", "/app-api/" + path + "/**")
+                .pathsToMatch(pathPatterns.toArray(new String[0]))
                 .addOperationCustomizer((operation, handlerMethod) -> operation
                         .addParametersItem(buildTenantHeaderParameter())
                         .addParametersItem(buildSecurityHeaderParameter()))
