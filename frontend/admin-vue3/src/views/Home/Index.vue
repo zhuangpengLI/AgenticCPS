@@ -35,7 +35,17 @@
       </el-row>
     </el-card>
 
-    <el-card shadow="never" class="range-card">
+        <!-- 首页主视图 Tabs 导航切换 -->
+    <div class="home-tabs-container">
+      <el-tabs v-model="activeHomeTab" class="home-main-tabs" @tab-change="handleTabChange">
+        <el-tab-pane name="dashboard">
+          <template #label>
+            <div class="home-tab-label">
+              <Icon icon="ep:data-analysis" class="tab-label-icon" />
+              <span>数据统计与运营看板</span>
+            </div>
+          </template>
+<el-card shadow="never" class="range-card">
       <div class="range-toolbar">
         <span class="range-title">数据统计</span>
         <el-button-group>
@@ -102,6 +112,23 @@
         <el-card shadow="never" class="panel-card shortcut-card"><template #header><div class="panel-header"><span class="panel-title">常用功能</span></div></template><div class="shortcut-grid"><div v-for="item in shortcuts" :key="item.name" class="shortcut-item" @click="router.push(item.url)"><span class="shortcut-icon" :style="{ color: item.color, background: `${item.color}15` }"><Icon :icon="item.icon" /></span><span>{{ item.name }}</span></div></div></el-card>
       </el-col>
     </el-row>
+        </el-tab-pane>
+
+        <el-tab-pane name="ai-demo">
+          <template #label>
+            <div class="home-tab-label home-tab-label--ai">
+              <span class="ai-live-badge-dot"></span>
+              <Icon icon="ep:chat-dot-round" class="tab-label-icon" />
+              <span>AI 智能导购与对话演示</span>
+              <span class="ai-feature-pill">✨ 核心功能</span>
+            </div>
+          </template>
+
+          <AiChatDemoTab />
+        </el-tab-pane>
+      </el-tabs>
+    </div>
+
 
     <!-- 广告合作咨询弹窗 -->
     <el-dialog v-model="adModalVisible" title="商业合作与广告赞助咨询" width="460px" append-to-body center>
@@ -132,7 +159,8 @@ import dayjs from 'dayjs'
 import { CpsStatisticsApi, type CpsDashboardVO, type CpsPlatformSummaryVO, type CpsTrendVO } from '@/api/cps/statistics'
 import { useUserStore } from '@/store/modules/user'
 import { Echart } from '@/components/Echart'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
+import AiChatDemoTab from './components/AiChatDemoTab.vue'
 import { getTenantId, getVisitTenantId } from '@/utils/auth'
 import adSlotPaid from '@/assets/imgs/ads/ad-slot-paid.gif'
 import adSlotExchange from '@/assets/imgs/ads/ad-slot-exchange.gif'
@@ -140,7 +168,15 @@ import adSlotCoop from '@/assets/imgs/ads/ad-slot-coop.gif'
 import contactWechat from '@/assets/imgs/ads/contact-wechat.png'
 
 defineOptions({ name: 'Index' })
-const { t } = useI18n(); const router = useRouter(); const userStore = useUserStore(); const avatar = userStore.getUser.avatar; const username = userStore.getUser.nickname
+const { t } = useI18n(); const router = useRouter(); const route = useRoute();
+const activeHomeTab = ref<'dashboard' | 'ai-demo'>(route.query.tab === 'ai-demo' ? 'ai-demo' : 'dashboard')
+function handleTabChange(tab: any) {
+  if (tab === 'dashboard') {
+    nextTick(() => {
+      window.dispatchEvent(new Event('resize'))
+    })
+  }
+} const userStore = useUserStore(); const avatar = userStore.getUser.avatar; const username = userStore.getUser.nickname
 const updateTime = ref(dayjs().format('MM月DD日 HH:mm')); const pendingCount = ref(3)
 
 const adModalVisible = ref(false)
@@ -252,7 +288,81 @@ onMounted(async () => { await Promise.all([loadDashboard(), loadTrend(), loadPla
 </script>
 
 <style scoped>
-.cps-home { min-height: 100%; padding-bottom: 16px; }.welcome-card, .panel-card, .metric-card { border: 1px solid var(--el-border-color-light); border-radius: 10px; }.welcome-card { background: linear-gradient(115deg, #eff6ff, #fff 62%); }.welcome-content, .welcome-copy, .panel-header { display: flex; align-items: center; justify-content: space-between; }.welcome-copy { justify-content: flex-start; gap: 14px; }.welcome-title { color: #172554; font-size: 19px; font-weight: 600; }.welcome-subtitle, .welcome-date, .panel-caption { color: #64748b; font-size: 12px; }.welcome-subtitle { margin-top: 7px; }.welcome-date { align-self: flex-start; margin-top: 4px; }.metric-row, .main-row { margin-top: 12px; }.metric-card { display: flex; align-items: center; min-height: 105px; padding: 18px; }.metric-icon { display: grid; place-items: center; width: 42px; height: 42px; margin-right: 12px; border-radius: 12px; }.metric-blue .metric-icon { color: #2563eb; background: #dbeafe; }.metric-orange .metric-icon { color: #f97316; background: #ffedd5; }.metric-green .metric-icon { color: #16a34a; background: #dcfce7; }.metric-purple .metric-icon { color: #7c3aed; background: #ede9fe; }.metric-cyan .metric-icon { color: #0891b2; background: #cffafe; }.metric-label { color: #64748b; font-size: 13px; }.metric-value { display: block; margin-top: 4px; color: #0f172a; font-size: 24px; font-weight: 650; }.metric-foot { margin-top: 3px; color: #94a3b8; font-size: 11px; }.up { color: #16a34a; }.down { color: #ef4444; }.panel-card { margin-bottom: 12px; }.panel-card :deep(.el-card__header) { padding: 15px 18px; }.panel-card :deep(.el-card__body) { padding: 16px 18px; }.panel-title { color: #1e293b; font-size: 15px; font-weight: 600; }.trend-card :deep(.el-card__body) { padding-top: 4px; }.platform-item + .platform-item { margin-top: 13px; }.platform-name { color: #475569; font-size: 13px; }.platform-dot { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; }.platform-value { float: right; color: #334155; font-size: 12px; }.platform-item :deep(.el-progress) { clear: both; padding-top: 5px; }.activity-item { display: flex; gap: 10px; padding: 4px 0 14px; }.activity-item + .activity-item { padding-top: 14px; border-top: 1px solid #f1f5f9; }.activity-mark { display: grid; flex: 0 0 28px; place-items: center; height: 28px; border-radius: 8px; }.mark-warning { color: #d97706; background: #fef3c7; }.mark-success { color: #16a34a; background: #dcfce7; }.mark-info { color: #2563eb; background: #dbeafe; }.activity-title { color: #334155; font-size: 13px; }.activity-time { margin-top: 4px; color: #94a3b8; font-size: 11px; }.mobile-panel :deep(.el-card__body) { padding: 12px; }.phone-stage { display: flex; flex-direction: column; align-items: center; }.phone-shell { width: 238px; padding: 7px; border: 3px solid #1e293b; border-radius: 30px; background: #1e293b; box-shadow: 0 10px 24px rgb(15 23 42 / 16%); }.phone-notch { width: 74px; height: 14px; margin: -1px auto 2px; border-radius: 0 0 10px 10px; background: #1e293b; }.phone-screen { position: relative; overflow: hidden; min-height: 405px; border-radius: 21px; background: #f8fafc; }.phone-topbar { display: flex; justify-content: space-between; padding: 15px 13px 10px; color: #fff; font-size: 12px; background: linear-gradient(135deg, #2563eb, #60a5fa); }.phone-banner { margin: 9px; padding: 14px; border-radius: 12px; color: #fff; background: linear-gradient(135deg, #2563eb, #38bdf8); }.banner-title { font-size: 11px; opacity: .9; }.banner-amount { margin-top: 5px; font-size: 25px; font-weight: 700; }.banner-tip { margin-top: 3px; font-size: 10px; opacity: .8; }.phone-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 3px 9px 8px; }.phone-action { display: flex; flex-direction: column; align-items: center; gap: 4px; color: #475569; font-size: 10px; }.phone-section-title { display: flex; justify-content: space-between; padding: 8px 11px 5px; color: #334155; font-size: 12px; font-weight: 600; }.phone-section-title span { color: #94a3b8; font-size: 10px; font-weight: 400; }.phone-goods { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; padding: 0 9px; }.phone-good { overflow: hidden; border-radius: 8px; background: #fff; }.good-image { display: grid; height: 66px; place-items: center; color: #1e3a8a; font-size: 12px; font-weight: 600; }.good-title { overflow: hidden; padding: 5px 6px 1px; color: #475569; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }.good-price { padding: 1px 6px 7px; color: #ef4444; font-size: 10px; }.phone-tabs { position: absolute; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: repeat(4, 1fr); padding: 8px 5px 6px; background: rgb(255 255 255 / 95%); border-top: 1px solid #e2e8f0; }.phone-tab { display: flex; flex-direction: column; align-items: center; gap: 2px; color: #94a3b8; font-size: 9px; cursor: pointer; }.phone-tab.active { color: #2563eb; }.phone-tip { margin-top: 9px; color: #94a3b8; font-size: 11px; }.shortcut-card { margin-top: 12px; }.shortcut-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 6px; }.shortcut-item { display: flex; flex-direction: column; align-items: center; gap: 6px; color: #475569; font-size: 12px; cursor: pointer; }.shortcut-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; font-size: 17px; }
+.cps-home { min-height: 100%; padding-bottom: 16px; }
+/* 首页主视图 Tabs 导航栏样式 */
+.home-tabs-container {
+  margin-top: 12px;
+}
+.home-main-tabs :deep(.el-tabs__header) {
+  margin: 0 0 12px 0;
+  border-bottom: none;
+}
+.home-main-tabs :deep(.el-tabs__nav-wrap::after) {
+  display: none;
+}
+.home-main-tabs :deep(.el-tabs__nav) {
+  display: flex;
+  gap: 8px;
+  border: none;
+}
+.home-main-tabs :deep(.el-tabs__active-bar) {
+  display: none;
+}
+.home-main-tabs :deep(.el-tabs__item) {
+  height: 42px;
+  line-height: 42px;
+  padding: 0 18px !important;
+  border-radius: 10px;
+  background: #ffffff;
+  border: 1px solid var(--el-border-color-light);
+  font-weight: 500;
+  color: #64748b;
+  transition: all 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+}
+.home-main-tabs :deep(.el-tabs__item:hover) {
+  color: #2563eb;
+  border-color: #bfdbfe;
+  background: #f8fafc;
+}
+.home-main-tabs :deep(.el-tabs__item.is-active) {
+  color: #2563eb;
+  font-weight: 650;
+  background: #eff6ff;
+  border-color: #93c5fd;
+  box-shadow: 0 2px 8px rgba(37, 99, 235, 0.08);
+}
+.home-tab-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 14px;
+}
+.tab-label-icon {
+  font-size: 16px;
+}
+.ai-live-badge-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #2563eb;
+  box-shadow: 0 0 0 2px rgba(37, 99, 235, 0.25);
+  animation: tab-pulse 1.6s infinite;
+}
+@keyframes tab-pulse {
+  0% { transform: scale(0.9); opacity: 0.8; }
+  50% { transform: scale(1.3); opacity: 1; }
+  100% { transform: scale(0.9); opacity: 0.8; }
+}
+.ai-feature-pill {
+  font-size: 11px;
+  font-weight: 700;
+  padding: 1px 7px;
+  border-radius: 10px;
+  background: #dbeafe;
+  color: #1d4ed8;
+  margin-left: 2px;
+}
+.welcome-card, .panel-card, .metric-card { border: 1px solid var(--el-border-color-light); border-radius: 10px; }.welcome-card { background: linear-gradient(115deg, #eff6ff, #fff 62%); }.welcome-content, .welcome-copy, .panel-header { display: flex; align-items: center; justify-content: space-between; }.welcome-copy { justify-content: flex-start; gap: 14px; }.welcome-title { color: #172554; font-size: 19px; font-weight: 600; }.welcome-subtitle, .welcome-date, .panel-caption { color: #64748b; font-size: 12px; }.welcome-subtitle { margin-top: 7px; }.welcome-date { align-self: flex-start; margin-top: 4px; }.metric-row, .main-row { margin-top: 12px; }.metric-card { display: flex; align-items: center; min-height: 105px; padding: 18px; }.metric-icon { display: grid; place-items: center; width: 42px; height: 42px; margin-right: 12px; border-radius: 12px; }.metric-blue .metric-icon { color: #2563eb; background: #dbeafe; }.metric-orange .metric-icon { color: #f97316; background: #ffedd5; }.metric-green .metric-icon { color: #16a34a; background: #dcfce7; }.metric-purple .metric-icon { color: #7c3aed; background: #ede9fe; }.metric-cyan .metric-icon { color: #0891b2; background: #cffafe; }.metric-label { color: #64748b; font-size: 13px; }.metric-value { display: block; margin-top: 4px; color: #0f172a; font-size: 24px; font-weight: 650; }.metric-foot { margin-top: 3px; color: #94a3b8; font-size: 11px; }.up { color: #16a34a; }.down { color: #ef4444; }.panel-card { margin-bottom: 12px; }.panel-card :deep(.el-card__header) { padding: 15px 18px; }.panel-card :deep(.el-card__body) { padding: 16px 18px; }.panel-title { color: #1e293b; font-size: 15px; font-weight: 600; }.trend-card :deep(.el-card__body) { padding-top: 4px; }.platform-item + .platform-item { margin-top: 13px; }.platform-name { color: #475569; font-size: 13px; }.platform-dot { display: inline-block; width: 8px; height: 8px; margin-right: 7px; border-radius: 50%; }.platform-value { float: right; color: #334155; font-size: 12px; }.platform-item :deep(.el-progress) { clear: both; padding-top: 5px; }.activity-item { display: flex; gap: 10px; padding: 4px 0 14px; }.activity-item + .activity-item { padding-top: 14px; border-top: 1px solid #f1f5f9; }.activity-mark { display: grid; flex: 0 0 28px; place-items: center; height: 28px; border-radius: 8px; }.mark-warning { color: #d97706; background: #fef3c7; }.mark-success { color: #16a34a; background: #dcfce7; }.mark-info { color: #2563eb; background: #dbeafe; }.activity-title { color: #334155; font-size: 13px; }.activity-time { margin-top: 4px; color: #94a3b8; font-size: 11px; }.mobile-panel :deep(.el-card__body) { padding: 12px; }.phone-stage { display: flex; flex-direction: column; align-items: center; }.phone-shell { width: 238px; padding: 7px; border: 3px solid #1e293b; border-radius: 30px; background: #1e293b; box-shadow: 0 10px 24px rgb(15 23 42 / 16%); }.phone-notch { width: 74px; height: 14px; margin: -1px auto 2px; border-radius: 0 0 10px 10px; background: #1e293b; }.phone-screen { position: relative; overflow: hidden; min-height: 405px; border-radius: 21px; background: #f8fafc; }.phone-topbar { display: flex; justify-content: space-between; padding: 15px 13px 10px; color: #fff; font-size: 12px; background: linear-gradient(135deg, #2563eb, #60a5fa); }.phone-banner { margin: 9px; padding: 14px; border-radius: 12px; color: #fff; background: linear-gradient(135deg, #2563eb, #38bdf8); }.banner-title { font-size: 11px; opacity: .9; }.banner-amount { margin-top: 5px; font-size: 25px; font-weight: 700; }.banner-tip { margin-top: 3px; font-size: 10px; opacity: .8; }.phone-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 4px; padding: 3px 9px 8px; }.phone-action { display: flex; flex-direction: column; align-items: center; gap: 4px; color: #475569; font-size: 10px; }.phone-section-title { display: flex; justify-content: space-between; padding: 8px 11px 5px; color: #334155; font-size: 12px; font-weight: 600; }.phone-section-title span { color: #94a3b8; font-size: 10px; font-weight: 400; }.phone-goods { display: grid; grid-template-columns: repeat(2, 1fr); gap: 7px; padding: 0 9px; }.phone-good { overflow: hidden; border-radius: 8px; background: #fff; }.good-image { display: grid; height: 66px; place-items: center; color: #1e3a8a; font-size: 12px; font-weight: 600; }.good-title { overflow: hidden; padding: 5px 6px 1px; color: #475569; font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }.good-price { padding: 1px 6px 7px; color: #ef4444; font-size: 10px; }.phone-tabs { position: absolute; right: 0; bottom: 0; left: 0; display: grid; grid-template-columns: repeat(4, 1fr); padding: 8px 5px 6px; background: rgb(255 255 255 / 95%); border-top: 1px solid #e2e8f0; }.phone-tab { display: flex; flex-direction: column; align-items: center; gap: 2px; color: #94a3b8; font-size: 9px; cursor: pointer; }.phone-tab.active { color: #2563eb; }.phone-tip { margin-top: 9px; color: #94a3b8; font-size: 11px; }.shortcut-card { margin-top: 12px; }.shortcut-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px 6px; }.shortcut-item { display: flex; flex-direction: column; align-items: center; gap: 6px; color: #475569; font-size: 12px; cursor: pointer; }.shortcut-icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 10px; font-size: 17px; }
 .range-card { margin-top: 12px; border: 1px solid var(--el-border-color-light); border-radius: 10px; }.range-card :deep(.el-card__body) { padding: 12px 16px; }.range-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }.range-title { color: #1e293b; font-size: 15px; font-weight: 600; }
 @media (max-width: 768px) { .welcome-content { display: block; }.welcome-date { margin-top: 12px; }.welcome-title { font-size: 16px; }.metric-card { margin-bottom: 12px; }.phone-shell { width: 260px; } }
 

@@ -13,6 +13,8 @@ import com.qiji.cps.module.ai.service.model.AiModelService;
 import com.alibaba.fastjson.JSONArray;
 import com.alibaba.fastjson.JSONObject;
 import dev.tinyflow.core.Tinyflow;
+import com.qiji.cps.module.ai.service.workflow.parser.CpsInternalNodeParser;
+import org.springframework.ai.tool.resolution.ToolCallbackResolver;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
@@ -37,6 +39,9 @@ public class AiWorkflowServiceImpl implements AiWorkflowService {
 
     @Resource
     private AiModelService apiModelService;
+
+    @Resource
+    private ToolCallbackResolver toolCallbackResolver;
 
     @Override
     public Long createWorkflow(AiWorkflowSaveReqVO createReqVO) {
@@ -125,6 +130,8 @@ public class AiWorkflowServiceImpl implements AiWorkflowService {
         JSONObject json = JSONObject.parseObject(graph);
         JSONArray nodeArr = json.getJSONArray("nodes");
         Tinyflow tinyflow = new Tinyflow(json.toJSONString());
+        // 注册 internalNode 解析器，支持执行业务工具（CPS 等）
+        tinyflow.getChainParser().addNodeParser("internalNode", new CpsInternalNodeParser(toolCallbackResolver));
         for (int i = 0; i < nodeArr.size(); i++) {
             JSONObject node = nodeArr.getJSONObject(i);
             switch (node.getString("type")) {

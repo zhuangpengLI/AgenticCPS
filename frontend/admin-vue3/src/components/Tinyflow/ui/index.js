@@ -16567,6 +16567,26 @@ function Od(e, t) {
       };
       l.dataTransfer.setData("application/tinyflow", JSON.stringify(u)), l.dataTransfer.effectAllowed = "move";
     },
+    onclick: () => {
+      try {
+        const u = {
+          id: `node_${Rr()}`,
+          position: { x: 300 + Math.floor(Math.random() * 60), y: 180 + Math.floor(Math.random() * 60) },
+          type: o(),
+          data: {
+            title: r(),
+            description: i(),
+            systemPrompt: "",
+            userPrompt: "",
+            ...s()
+          }
+        };
+        ei.addNode(u);
+        ei.selectNodeOnly(u.id);
+      } catch (err) {
+        console.error("Add node on click failed:", err);
+      }
+    },
     children: (l, u) => {
       var c = tw(), f = be(c);
       mu(f, n);
@@ -16620,9 +16640,28 @@ ae(
   [],
   !0
 );
-var nw = /* @__PURE__ */ _e('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M4.83582 12L11.0429 18.2071L12.4571 16.7929L7.66424 12L12.4571 7.20712L11.0429 5.79291L4.83582 12ZM10.4857 12L16.6928 18.2071L18.107 16.7929L13.3141 12L18.107 7.20712L16.6928 5.79291L10.4857 12Z"></path></svg>'), rw = /* @__PURE__ */ _e('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M19.1642 12L12.9571 5.79291L11.5429 7.20712L16.3358 12L11.5429 16.7929L12.9571 18.2071L19.1642 12ZM13.5143 12L7.30722 5.79291L5.89301 7.20712L10.6859 12L5.89301 16.7929L7.30722 18.2071L13.5143 12Z"></path></svg>'), ow = /* @__PURE__ */ ne('<div><div class="tf-toolbar-container "><div class="tf-toolbar-container-header"><!></div> <div class="tf-toolbar-container-body"><div class="tf-toolbar-container-base"></div> <div class="tf-toolbar-container-tools"><!></div></div></div> <!></div>');
+var nw = /* @__PURE__ */ _e('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M4.83582 12L11.0429 18.2071L12.4571 16.7929L7.66424 12L12.4571 7.20712L11.0429 5.79291L4.83582 12ZM10.4857 12L16.6928 18.2071L18.107 16.7929L13.3141 12L18.107 7.20712L16.6928 5.79291L10.4857 12Z"></path></svg>'), rw = /* @__PURE__ */ _e('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M19.1642 12L12.9571 5.79291L11.5429 7.20712L16.3358 12L11.5429 16.7929L12.9571 18.2071L19.1642 12ZM13.5143 12L7.30722 5.79291L5.89301 7.20712L10.6859 12L5.89301 16.7929L7.30722 18.2071L13.5143 12Z"></path></svg>'), ow = /* @__PURE__ */ ne('<div><div class="tf-toolbar-container "><div class="tf-toolbar-container-header"><!></div> <div class="tf-toolbar-container-body"><div class="tf-toolbar-container-base"></div> <div class="tf-toolbar-container-tools"></div></div></div> <!></div>');
 function Id(e) {
   let t = Un("base"), n = Un("show");
+  const opt = Oo();
+  let initTools = [];
+  try {
+    const raw = opt == null ? void 0 : opt.provider == null ? void 0 : opt.provider.tools;
+    if (typeof raw === "function") {
+      const res = raw();
+      if (Array.isArray(res)) initTools = res;
+    }
+  } catch (err) {}
+  let k = Un(Tt(initTools));
+  un(async () => {
+    try {
+      var c2, f2;
+      const u2 = await ((f2 = (c2 = opt == null ? void 0 : opt.provider) == null ? void 0 : c2.tools) == null ? void 0 : f2.call(c2));
+      if (u2 && u2.length) {
+        U(k, Tt(u2));
+      }
+    } catch (err) {}
+  });
   const r = [
     {
       icon: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 22C6.47715 22 2 17.5228 2 12C2 6.47715 6.47715 2 12 2C17.5228 2 22 6.47715 22 12C22 17.5228 17.5228 22 12 22ZM12 20C16.4183 20 20 16.4183 20 12C20 7.58172 16.4183 4 12 4C7.58172 4 4 7.58172 4 12C4 16.4183 7.58172 20 12 20ZM12 15C10.3431 15 9 13.6569 9 12C9 10.3431 10.3431 9 12 9C13.6569 9 15 10.3431 15 12C15 13.6569 13.6569 15 12 15Z"></path></svg>',
@@ -16707,14 +16746,9 @@ function Id(e) {
   Yt(c, 21, () => r, Li, (p, x) => {
     Od(p, ut(() => h(x)));
   }), Z(c);
-  var f = z(c, 2), d = X(f);
-  Ke(d, {
-    children: (p, x) => {
-      Se();
-      var C = Ie("测试业务按钮");
-      L(p, C);
-    },
-    $$slots: { default: !0 }
+  var f = z(c, 2);
+  Yt(f, 21, () => h(k), Li, (p, x) => {
+    Od(p, ut(() => h(x)));
   }), Z(f), Z(u), Z(s);
   var g = z(s, 2);
   Ke(g, {

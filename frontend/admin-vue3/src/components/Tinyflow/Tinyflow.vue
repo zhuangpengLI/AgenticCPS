@@ -6,6 +6,10 @@
 import { Item, Tinyflow as TinyflowNative } from './ui'
 import './ui/index.css'
 import { onMounted, onUnmounted, ref } from 'vue'
+import {
+  getCpsInternalToolOptions,
+  getCpsWorkflowToolbarItems
+} from '@/views/ai/workflow/form/cpsWorkflowTools'
 
 const props = defineProps<{
   className?: string
@@ -15,16 +19,18 @@ const props = defineProps<{
     llm?: () => Item[] | Promise<Item[]>
     knowledge?: () => Item[] | Promise<Item[]>
     internal?: () => Item[] | Promise<Item[]>
+    tools?: () => any[] | Promise<any[]>
   }
 }>()
 
 const divRef = ref<HTMLDivElement | null>(null)
 let tinyflow: TinyflowNative | null = null
-// 定义默认的 provider 方法
+// 定义默认的 provider 方法（内置 CPS 业务工具支持）
 const defaultProvider = {
   llm: () => [] as Item[],
   knowledge: () => [] as Item[],
-  internal: () => [] as Item[]
+  internal: () => getCpsInternalToolOptions() as Item[],
+  tools: () => getCpsWorkflowToolbarItems()
 }
 
 onMounted(() => {

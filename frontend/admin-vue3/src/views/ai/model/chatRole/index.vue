@@ -60,60 +60,77 @@
 
   <!-- 列表 -->
   <ContentWrap>
-    <el-table v-loading="loading" :data="list" :stripe="true" :show-overflow-tooltip="true">
-      <el-table-column label="角色名称" align="center" prop="name" />
-      <el-table-column label="绑定模型" align="center" prop="modelName" />
-      <el-table-column label="角色头像" align="center" prop="avatar">
+    <el-table v-loading="loading" :data="list" :stripe="true">
+      <el-table-column label="角色头像" align="center" prop="avatar" width="75">
         <template #default="scope">
           <AiRoleAvatar
             :src="scope?.row.avatar"
             :preset-code="scope?.row.presetCode"
             :name="scope?.row.name"
-            class="w-32px h-32px"
+            class="w-32px h-32px mx-auto"
           />
         </template>
       </el-table-column>
-      <el-table-column label="角色类别" align="center" prop="category" />
-      <el-table-column label="预设编码" align="center" prop="presetCode" />
-      <el-table-column label="适用渠道" align="center" prop="channelScope" />
-      <el-table-column label="风险等级" align="center" prop="riskLevel" />
-      <el-table-column label="角色描述" align="center" prop="description" />
-      <el-table-column label="角色设定" align="center" prop="systemMessage" />
-      <el-table-column label="知识库" align="center" prop="knowledgeIds">
+      <el-table-column
+        label="角色名称"
+        align="left"
+        prop="name"
+        min-width="160"
+        :show-overflow-tooltip="false"
+      >
         <template #default="scope">
-          <span v-if="!scope.row.knowledgeIds || scope.row.knowledgeIds.length === 0">-</span>
-          <span v-else>引用 {{ scope.row.knowledgeIds.length }} 个</span>
+          <span class="font-medium text-14px text-[var(--el-text-color-primary)]">
+            {{ scope.row.name }}
+          </span>
         </template>
       </el-table-column>
-      <el-table-column label="工具" align="center" prop="toolIds">
+      <el-table-column label="角色类别" align="center" prop="category" width="100" />
+      <el-table-column
+        label="角色描述"
+        align="left"
+        prop="description"
+        min-width="220"
+        :show-overflow-tooltip="true"
+      />
+      <el-table-column label="适用渠道" align="center" prop="channelScope" width="120">
         <template #default="scope">
-          <span v-if="!scope.row.toolIds || scope.row.toolIds.length === 0">-</span>
-          <span v-else>引用 {{ scope.row.toolIds.length }} 个</span>
+          <el-tag size="small" effect="plain">{{ scope.row.channelScope || '通用' }}</el-tag>
         </template>
       </el-table-column>
-      <el-table-column label="是否公开" align="center" prop="publicStatus">
+      <el-table-column label="风险等级" align="center" prop="riskLevel" width="130">
+        <template #default="scope">
+          <el-tag
+            size="small"
+            :type="
+              scope.row.riskLevel === 'READ_ONLY'
+                ? 'success'
+                : scope.row.riskLevel === 'ATTRIBUTION_WRITE'
+                  ? 'warning'
+                  : 'danger'
+            "
+          >
+            {{ scope.row.riskLevel || 'READ_ONLY' }}
+          </el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="Skills" align="center" prop="skillIds" width="100">
+        <template #default="scope">
+          <span v-if="!scope.row.skillIds || scope.row.skillIds.length === 0" class="text-gray-400">-</span>
+          <el-tag v-else size="small" type="success">绑定 {{ scope.row.skillIds.length }} 个</el-tag>
+        </template>
+      </el-table-column>
+      <el-table-column label="是否公开" align="center" prop="publicStatus" width="85">
         <template #default="scope">
           <dict-tag :type="DICT_TYPE.INFRA_BOOLEAN_STRING" :value="scope.row.publicStatus" />
         </template>
       </el-table-column>
-      <el-table-column label="Skills" align="center" prop="skillIds">
-        <template #default="scope">
-          <span v-if="!scope.row.skillIds || scope.row.skillIds.length === 0">-</span>
-          <span v-else>绑定 {{ scope.row.skillIds.length }} 个</span>
-        </template>
-      </el-table-column>
-      <el-table-column label="会员可用" align="center" prop="memberEnabled">
-        <template #default="scope">
-          <dict-tag :type="DICT_TYPE.INFRA_BOOLEAN_STRING" :value="scope.row.memberEnabled" />
-        </template>
-      </el-table-column>
-      <el-table-column label="状态" align="center" prop="status">
+      <el-table-column label="状态" align="center" prop="status" width="80">
         <template #default="scope">
           <dict-tag :type="DICT_TYPE.COMMON_STATUS" :value="scope.row.status" />
         </template>
       </el-table-column>
-      <el-table-column label="角色排序" align="center" prop="sort" />
-      <el-table-column label="操作" align="center">
+      <el-table-column label="角色排序" align="center" prop="sort" width="85" />
+      <el-table-column label="操作" align="center" width="180" fixed="right">
         <template #default="scope">
           <el-button
             link

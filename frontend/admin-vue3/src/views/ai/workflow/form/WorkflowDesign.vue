@@ -73,11 +73,11 @@ defineProps<{
 const tinyflowRef = ref()
 const workflowData = inject('workflowData') as Ref
 const showTestDrawer = ref(false)
-const params4Test = ref([])
-const paramsOfStartNode = ref({})
-const testResult = ref(null)
+const params4Test = ref<Array<{ key: string; value: any }>>([])
+const paramsOfStartNode = ref<Record<string, any>>({})
+const testResult = ref<any>(null)
 const loading = ref(false)
-const error = ref(null)
+const error = ref<any>(null)
 
 /** 展示工作流测试抽屉 */
 const testWorkflowModel = () => {
@@ -96,13 +96,13 @@ const goRun = async () => {
 
     // 获取参数定义
     const parameters = startNode.data?.parameters || []
-    const paramDefinitions = {}
+    const paramDefinitions: Record<string, any> = {}
     parameters.forEach((param) => {
       paramDefinitions[param.name] = param.dataType
     })
 
     // 参数类型转换
-    const convertedParams = {}
+    const convertedParams: Record<string, any> = {}
     for (const { key, value } of params4Test.value) {
       const paramKey = key.trim()
       if (!paramKey) continue
@@ -114,8 +114,8 @@ const goRun = async () => {
 
       try {
         convertedParams[paramKey] = convertParamValue(value, dataType)
-      } catch (e) {
-        throw new Error(`参数 ${paramKey} 转换失败: ${e.message}`)
+      } catch (e: any) {
+        throw new Error(`参数 ${paramKey} 转换失败: ${e?.message || e}`)
       }
     }
 
@@ -126,8 +126,8 @@ const goRun = async () => {
 
     const response = await WorkflowApi.testWorkflow(data)
     testResult.value = response
-  } catch (err) {
-    error.value = err.response?.data?.message || '运行失败，请检查参数和网络连接'
+  } catch (err: any) {
+    error.value = err?.response?.data?.message || err?.message || '运行失败，请检查参数和网络连接'
   } finally {
     loading.value = false
   }
@@ -142,15 +142,15 @@ watch(showTestDrawer, (value) => {
 
   // 获取参数定义
   const parameters = startNode.data?.parameters || []
-  const paramDefinitions = {}
+  const paramDefinitions: Record<string, any> = {}
 
   // 加入参数选项方便用户添加非必须参数
   parameters.forEach((param) => {
     paramDefinitions[param.name] = param
   })
 
-  function mergeIfRequiredButNotSet(target) {
-    let needPushList = []
+  function mergeIfRequiredButNotSet(target: Array<{ key: string; value: any }>) {
+    let needPushList: Array<{ key: string; value: any }> = []
     for (let key in paramDefinitions) {
       let param = paramDefinitions[key]
 
@@ -186,12 +186,12 @@ const addParam = () => {
 }
 
 /** 删除参数项 */
-const removeParam = (index) => {
+const removeParam = (index: number) => {
   params4Test.value.splice(index, 1)
 }
 
 /** 类型转换函数 */
-const convertParamValue = (value, dataType) => {
+const convertParamValue = (value: any, dataType: string) => {
   if (value === '') return null // 空值处理
 
   switch (dataType) {
@@ -209,8 +209,8 @@ const convertParamValue = (value, dataType) => {
     case 'Array':
       try {
         return JSON.parse(value)
-      } catch (e) {
-        throw new Error(`JSON格式错误: ${e.message}`)
+      } catch (e: any) {
+        throw new Error(`JSON格式错误: ${e?.message || e}`)
       }
     default:
       throw new Error(`不支持的类型: ${dataType}`)

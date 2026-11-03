@@ -35,6 +35,7 @@ export declare type TinyflowOptions = {
         llm?: () => Item[] | Promise<Item[]>;
         knowledge?: () => Item[] | Promise<Item[]>;
         internal?: () => Item[] | Promise<Item[]>;
+        tools?: () => any[] | Promise<any[]>;
     };
 };
 
