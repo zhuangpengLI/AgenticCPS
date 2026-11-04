@@ -1,5 +1,5 @@
 /**
- * AI 工作流 CPS 业务工具定义
+ * AI 工作流 CPS 及系统业务工具定义与中文元数据
  */
 
 export interface CpsWorkflowToolItem {
@@ -16,7 +16,7 @@ export interface CpsWorkflowToolItem {
 }
 
 // 常用 SVG 图标
-const SVG_ICONS = {
+export const SVG_ICONS = {
   search: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M18.031 16.6168L22.3137 20.8995L20.8995 22.3137L16.6168 18.031C15.0769 19.263 13.124 20 11 20C6.032 20 2 15.968 2 11C2 6.032 6.032 2 11 2C15.968 2 20 6.032 20 11C20 13.124 19.263 15.0769 18.031 16.6168ZM16.0247 15.8748C17.2475 14.6146 18 12.8956 18 11C18 7.1325 14.8675 4 11 4C7.1325 4 4 7.1325 4 11C4 14.8675 7.1325 18 11 18C12.8956 18 14.6146 17.2475 15.8748 16.0247L16.0247 15.8748Z"></path></svg>',
   compare: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M12 1L21.5 6.5V8.5L12 14L2.5 8.5V6.5L12 1ZM4.72 7L12 11.23L19.28 7L12 2.77L4.72 7ZM2 10.5L12 16.28L22 10.5V12.72L12 18.5L2 12.72V10.5ZM2 15L12 20.78L22 15V17.22L12 23L2 17.22V15Z"></path></svg>',
   link: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor"><path d="M18.364 15.536L16.95 14.122L18.364 12.707C19.926 11.145 19.926 8.608 18.364 7.046C16.802 5.484 14.265 5.484 12.703 7.046L11.288 8.46L9.874 7.046L11.288 5.632C13.632 3.289 17.435 3.289 19.778 5.632C22.121 7.975 22.121 11.778 19.778 14.122L18.364 15.536ZM12.712 15.54L14.126 16.954L12.712 18.368C10.368 20.711 6.565 20.711 4.222 18.368C1.879 16.025 1.879 12.222 4.222 9.878L5.636 8.464L7.05 9.878L5.636 11.293C4.074 12.855 4.074 15.392 5.636 16.954C7.198 18.516 9.735 18.516 11.298 16.954L12.712 15.54ZM8.464 14.122L14.121 8.464L15.536 9.879L9.879 15.536L8.464 14.122Z"></path></svg>',
@@ -146,6 +146,16 @@ export const CPS_WORKFLOW_TOOLS: CpsWorkflowToolItem[] = [
     icon: SVG_ICONS.wallet
   },
   {
+    name: 'cps_create_token_exchange',
+    title: '创建返利兑换',
+    description: '创建当前会员的 CPS 返利兑换 Token 订单',
+    category: 'finance',
+    icon: SVG_ICONS.wallet,
+    defaultParameters: [
+      { name: 'exchangeAmountCents', dataType: 'Number', description: '兑换返利金额(分)' }
+    ]
+  },
+  {
     name: 'cps_query_exchange_status',
     title: '兑换状态查询',
     description: '查询返利兑换 Token 订单的执行与补偿状态',
@@ -248,6 +258,177 @@ export const CPS_WORKFLOW_TOOLS: CpsWorkflowToolItem[] = [
     ]
   }
 ]
+
+/**
+ * 已知常用系统与扩展业务工具中文翻译字典
+ */
+export const KNOWN_TOOL_META: Record<
+  string,
+  { title: string; description: string; icon?: string }
+> = {
+  // CPS 资产与兑换
+  cps_create_token_exchange: {
+    title: '创建返利兑换',
+    description: '创建当前会员的 CPS 返利兑换 Token 订单',
+    icon: SVG_ICONS.wallet
+  },
+  cps_query_exchange_status: {
+    title: '兑换状态查询',
+    description: '查询返利兑换 Token 订单的执行与补偿状态',
+    icon: SVG_ICONS.wallet
+  },
+  cps_get_rebate_balance: {
+    title: '返利余额查询',
+    description: '查询当前会员可兑换/可提现的返利余额',
+    icon: SVG_ICONS.wallet
+  },
+
+  // MCP 文件系统工具
+  mcp_filesystem_read_file: {
+    title: '读取文件内容',
+    description: '通过文件系统 MCP 工具读取本地文件内容',
+    icon: SVG_ICONS.task
+  },
+  mcp_filesystem_write_file: {
+    title: '写入文件内容',
+    description: '通过文件系统 MCP 工具向本地文件写入内容',
+    icon: SVG_ICONS.task
+  },
+  mcp_filesystem_list_directory: {
+    title: '列出目录内容',
+    description: '列出指定目录下的所有文件和文件夹列表',
+    icon: SVG_ICONS.order
+  },
+  mcp_filesystem_create_directory: {
+    title: '创建文件目录',
+    description: '在指定路径创建新目录',
+    icon: SVG_ICONS.order
+  },
+  mcp_filesystem_move_file: {
+    title: '移动重命名文件',
+    description: '移动或重命名指定文件路径',
+    icon: SVG_ICONS.task
+  },
+  mcp_filesystem_search_files: {
+    title: '搜索目录文件',
+    description: '在指定目录下搜索匹配的文件',
+    icon: SVG_ICONS.search
+  },
+  mcp_filesystem_get_file_info: {
+    title: '获取文件信息',
+    description: '获取指定文件的大小、修改时间等元数据',
+    icon: SVG_ICONS.task
+  },
+  mcp_filesystem_list_allowed_directories: {
+    title: '查看允许目录',
+    description: '获取文件系统允许访问的根目录列表',
+    icon: SVG_ICONS.order
+  },
+
+  // 人员管理工具 (PersonService)
+  ps_get_person_by_id: {
+    title: '人员信息查询',
+    description: '根据人员编号 ID 获取人员详细档案',
+    icon: SVG_ICONS.order
+  },
+  ps_create_person: {
+    title: '创建人员档案',
+    description: '新增一条人员档案信息记录',
+    icon: SVG_ICONS.task
+  },
+  ps_get_all_persons: {
+    title: '查询所有人员',
+    description: '获取系统所有人员列表档案',
+    icon: SVG_ICONS.order
+  },
+  ps_update_person: {
+    title: '更新人员信息',
+    description: '更新指定人员的档案信息',
+    icon: SVG_ICONS.task
+  },
+  ps_delete_person: {
+    title: '删除人员档案',
+    description: '删除指定编号的人员记录',
+    icon: SVG_ICONS.task
+  },
+  ps_get_person_by_email: {
+    title: '按邮箱查人员',
+    description: '通过电子邮箱地址查询对应人员档案',
+    icon: SVG_ICONS.search
+  },
+  ps_get_persons_by_job_title: {
+    title: '按职位查人员',
+    description: '通过工作职位筛选对应的人员列表',
+    icon: SVG_ICONS.search
+  },
+  ps_get_persons_by_age_range: {
+    title: '按年龄查人员',
+    description: '通过年龄范围区间筛选人员列表',
+    icon: SVG_ICONS.search
+  },
+
+  // 基础系统与示例工具
+  user_profile_query: {
+    title: '用户信息查询',
+    description: '根据用户编号查询系统管理员或会员详细个人资料',
+    icon: SVG_ICONS.order
+  },
+  weather_query: {
+    title: '查询城市天气',
+    description: '查询指定城市的实时天气与气温情况',
+    icon: SVG_ICONS.magic
+  },
+  directory_list: {
+    title: '列出目录文件',
+    description: '列出服务器指定目录下的文件与子目录列表',
+    icon: SVG_ICONS.order
+  }
+}
+
+/**
+ * 解析任意工具的中文标题与描述说明
+ */
+export const resolveToolMeta = (name: string, rawDescription?: string) => {
+  // 1. 已知字典匹配
+  if (KNOWN_TOOL_META[name]) {
+    return {
+      title: KNOWN_TOOL_META[name].title,
+      description: KNOWN_TOOL_META[name].description,
+      icon: KNOWN_TOOL_META[name].icon || SVG_ICONS.task
+    }
+  }
+
+  // 2. CPS 预设工具匹配
+  const cpsTool = CPS_WORKFLOW_TOOLS.find((t) => t.name === name)
+  if (cpsTool) {
+    return {
+      title: cpsTool.title,
+      description: cpsTool.description,
+      icon: cpsTool.icon
+    }
+  }
+
+  // 3. 动态从 description 提取中文说明
+  let title = name
+  let desc = rawDescription || '业务工具'
+
+  if (rawDescription && /[\u4e00-\u9fa5]/.test(rawDescription)) {
+    const cleanDesc = rawDescription.replace(/^(工具：|功能：|接口：|说明：)/, '').trim()
+    const phrase = cleanDesc.split(/[，,。；;\s]/)[0]
+    if (phrase && phrase.length >= 2 && phrase.length <= 10) {
+      title = phrase
+    } else if (cleanDesc.length <= 8) {
+      title = cleanDesc
+    }
+    desc = cleanDesc
+  }
+
+  return {
+    title,
+    description: desc,
+    icon: SVG_ICONS.task
+  }
+}
 
 /**
  * 转换为 Tinyflow provider.internal 所需的下拉选项格式

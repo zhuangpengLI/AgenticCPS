@@ -78,7 +78,7 @@ public class AiToolController {
     public CommonResult<List<AiToolRespVO>> getToolSimpleList() {
         List<AiToolDO> list = toolService.getToolListByStatus(CommonStatusEnum.ENABLE.getStatus());
         return success(convertList(list, tool -> new AiToolRespVO()
-                .setId(tool.getId()).setName(tool.getName())));
+                .setId(tool.getId()).setName(tool.getName()).setDescription(tool.getDescription())));
     }
 
 }

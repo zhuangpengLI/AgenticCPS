@@ -16430,6 +16430,17 @@ function Ld(e, t) {
     var c, f;
     const u = await ((f = (c = a.provider) == null ? void 0 : c.internal) == null ? void 0 : f.call(c));
     h(l).push(...u || []);
+    try {
+      const curMethod = n()?.method;
+      const curTitle = n()?.title;
+      if (curMethod && (!curTitle || curTitle === curMethod || !/[\u4e00-\u9fa5]/.test(curTitle))) {
+        const found = (u || []).find((item) => item.value === curMethod);
+        if (found) {
+          const cleanTitle = found.label.split(" [")[0].split(" - ")[0];
+          s(o, () => ({ title: cleanTitle }));
+        }
+      }
+    } catch (err) {}
   }), dn(e, ut(
     {
       get data() {
@@ -16489,7 +16500,10 @@ function Ld(e, t) {
           placeholder: "请选择内部接口",
           onSelect: (D) => {
             const V = D.value;
-            s(o, () => ({ method: V }));
+            const items = h(l) || [];
+            const found = items.find((item) => item.value === V);
+            const cleanTitle = found ? found.label.split(" [")[0].split(" - ")[0] : V;
+            s(o, () => ({ method: V, title: cleanTitle }));
           },
           get value() {
             return h(v);
