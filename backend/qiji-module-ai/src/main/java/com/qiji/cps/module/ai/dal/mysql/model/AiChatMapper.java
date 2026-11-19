@@ -6,6 +6,7 @@ import com.qiji.cps.framework.mybatis.core.query.LambdaQueryWrapperX;
 import com.qiji.cps.framework.mybatis.core.query.QueryWrapperX;
 import com.qiji.cps.module.ai.controller.admin.model.vo.model.AiModelPageReqVO;
 import com.qiji.cps.module.ai.dal.dataobject.model.AiModelDO;
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import org.apache.ibatis.annotations.Mapper;
 
 import javax.annotation.Nullable;
@@ -20,11 +21,11 @@ import java.util.List;
 public interface AiChatMapper extends BaseMapperX<AiModelDO> {
 
     default AiModelDO selectFirstByStatus(Integer type, Integer status) {
-        return selectOne(new QueryWrapperX<AiModelDO>()
-                .eq("type", type)
-                .eq("status", status)
-                .limitN(1)
-                .orderByAsc("sort"));
+        return selectOne(new LambdaQueryWrapperX<AiModelDO>()
+                .eq(AiModelDO::getType, type)
+                .eq(AiModelDO::getStatus, status)
+                .orderByAsc(AiModelDO::getSort)
+                .last("LIMIT 1"));
     }
 
     default PageResult<AiModelDO> selectPage(AiModelPageReqVO reqVO) {
@@ -42,6 +43,11 @@ public interface AiChatMapper extends BaseMapperX<AiModelDO> {
                 .eq(AiModelDO::getType, type)
                 .eqIfPresent(AiModelDO::getPlatform, platform)
                 .orderByAsc(AiModelDO::getSort));
+    }
+
+    default void updateForSave(AiModelDO model) {
+        update(model, new LambdaUpdateWrapper<AiModelDO>().eq(AiModelDO::getId, model.getId())
+                .set(model.getReasoningConfig() == null, AiModelDO::getReasoningConfig, null, "jdbcType=VARCHAR"));
     }
 
 }

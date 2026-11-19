@@ -28,7 +28,8 @@ public enum AiPlatformEnum implements ArrayValuable<String> {
     MINI_MAX("MiniMax", "MiniMax"), // 稀宇科技
     MOONSHOT("Moonshot", "月之暗面"), // KIMI
     BAI_CHUAN("BaiChuan", "百川智能"), // 百川智能
-
+    STEP_FUN("StepFun", "阶跃星辰"), // 阶跃星辰
+    MI_MO("MiMo", "小米 MiMo"), // 小米
     // ========== 国外平台 ==========
 
     OPENAI("OpenAI", "OpenAI"), // OpenAI 官方

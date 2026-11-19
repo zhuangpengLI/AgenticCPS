@@ -11,6 +11,10 @@ import cn.hutool.core.util.StrUtil;
 import com.qiji.cps.framework.common.util.collection.SetUtils;
 import com.qiji.cps.framework.common.util.json.JsonUtils;
 import com.qiji.cps.module.ai.enums.model.AiPlatformEnum;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
 import com.alibaba.cloud.ai.dashscope.spec.DashScopeApiSpec;
 import com.google.genai.JsonSerializable;
 import com.google.genai.types.GenerateContentResponseUsageMetadata;
@@ -468,6 +472,16 @@ public class AiUsageUtils {
         return new LinkedHashMap<>(result);
     }
 
+    private static final ObjectMapper OBJECT_MAPPER = createObjectMapper();
+
+    private static ObjectMapper createObjectMapper() {
+        ObjectMapper mapper = new ObjectMapper();
+        mapper.disable(SerializationFeature.FAIL_ON_EMPTY_BEANS);
+        mapper.disable(DeserializationFeature.FAIL_ON_UNKNOWN_PROPERTIES);
+        mapper.findAndRegisterModules();
+        return mapper;
+    }
+
     /**
      * 将 SDK 对象转换为 Map / List / 基础类型，与原对象脱钩
      *
@@ -481,10 +495,14 @@ public class AiUsageUtils {
         // 1. 官方 SDK 对象：基于 Jackson 2 注解（JsonField 等），用 SDK 自带的序列化，再读回成 Map / List
         String sdkJson = toSdkJson(value);
         if (sdkJson != null) {
-            return JsonUtils.parseObject(sdkJson, Object.class);
+            try {
+                return OBJECT_MAPPER.readValue(sdkJson, Object.class);
+            } catch (JsonProcessingException e) {
+                throw new IllegalStateException("SDK JSON 反序列化失败：" + e.getMessage(), e);
+            }
         }
-        // 2. 其它对象：Jackson 3 已内置 Optional 等 JDK 8 类型的支持
-        return JsonUtils.getObjectMapper().convertValue(value, Object.class);
+        // 2. 其它对象：通过注册了 Jdk8Module 等模块的 ObjectMapper 支持 Optional 等 JDK 8 类型与 Record
+        return OBJECT_MAPPER.convertValue(value, Object.class);
     }
 
     /**

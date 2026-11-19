@@ -14,6 +14,8 @@ import com.qiji.cps.module.ai.controller.admin.model.vo.model.AiModelSaveReqVO;
 import com.qiji.cps.module.ai.dal.dataobject.model.AiApiKeyDO;
 import com.qiji.cps.module.ai.dal.dataobject.model.AiModelDO;
 import com.qiji.cps.module.ai.dal.mysql.model.AiChatMapper;
+import com.qiji.cps.module.ai.util.AiReasoningUtils;
+import static com.qiji.cps.module.ai.enums.ErrorCodeConstants.MODEL_REASONING_PLATFORM_MISMATCH;
 import com.agentsflex.llm.ollama.OllamaLlm;
 import com.agentsflex.llm.ollama.OllamaLlmConfig;
 import com.agentsflex.llm.qwen.QwenLlm;
@@ -55,10 +57,16 @@ public class AiModelServiceImpl implements AiModelService {
     @Override
     public Long createModel(AiModelSaveReqVO createReqVO) {
         // 1. 校验
+        AiPlatformEnum platform = AiPlatformEnum.validatePlatform(createReqVO.getPlatform());
         validatePlatformAndType(createReqVO.getPlatform(), createReqVO.getType(), createReqVO.getKeyId());
-
-        // 2. 插入
+        AiApiKeyDO apiKey = apiKeyService.validateApiKey(createReqVO.getKeyId());
         AiModelDO model = BeanUtils.toBean(createReqVO, AiModelDO.class);
+        validateReasoningConfig(platform, apiKey, model);
+
+        // 2. 插入：未配置（null 或档位为空）时思考配置不写入
+        if (!AiReasoningUtils.isReasoningConfigured(model)) {
+            model.setReasoningConfig(null);
+        }
         modelMapper.insert(model);
         return model.getId();
     }
@@ -67,11 +75,30 @@ public class AiModelServiceImpl implements AiModelService {
     public void updateModel(AiModelSaveReqVO updateReqVO) {
         // 1. 校验
         validateModelExists(updateReqVO.getId());
+        AiPlatformEnum platform = AiPlatformEnum.validatePlatform(updateReqVO.getPlatform());
         validatePlatformAndType(updateReqVO.getPlatform(), updateReqVO.getType(), updateReqVO.getKeyId());
-
-        // 2. 更新
+        AiApiKeyDO apiKey = apiKeyService.validateApiKey(updateReqVO.getKeyId());
         AiModelDO updateObj = BeanUtils.toBean(updateReqVO, AiModelDO.class);
-        modelMapper.updateById(updateObj);
+        validateReasoningConfig(platform, apiKey, updateObj);
+
+        // 2. 更新：未配置（null 或档位为空）时思考配置清空，由 updateForSave 与普通字段同一条 UPDATE 置空
+        if (!AiReasoningUtils.isReasoningConfigured(updateObj)) {
+            updateObj.setReasoningConfig(null);
+        }
+        modelMapper.updateForSave(updateObj);
+    }
+
+    /**
+     * 校验思考配置的业务规则；档位格式、判重、默认档位、思考参数 null 已由 {@link AiModelSaveReqVO} 校验
+     *
+     * 未配置或清空时，不做平台相关的校验
+     */
+    private static void validateReasoningConfig(AiPlatformEnum platform, AiApiKeyDO apiKey, AiModelDO model) {
+        if (!AiReasoningUtils.isReasoningConfigured(model)) {
+            return;
+        }
+        AiReasoningUtils.validateReasoningConfig(platform, AiPlatformEnum.validatePlatform(apiKey.getPlatform()),
+                model.getType(), model.getModel(), model.getReasoningConfig());
     }
 
     @Override
@@ -127,10 +154,30 @@ public class AiModelServiceImpl implements AiModelService {
 
     @Override
     public ChatModel getChatModel(Long id) {
+        return getChatModel(id, null);
+    }
+
+    @Override
+    public ChatModel getChatModel(Long id, Map<String, Object> reasoningOptions) {
         AiModelDO model = validateModel(id);
         AiApiKeyDO apiKey = apiKeyService.validateApiKey(model.getKeyId());
         AiPlatformEnum platform = AiPlatformEnum.validatePlatform(apiKey.getPlatform());
-        return modelFactory.getOrCreateChatModel(platform, apiKey.getApiKey(), apiKey.getUrl());
+        return modelFactory.getOrCreateChatModel(platform, apiKey.getApiKey(), apiKey.getUrl(), reasoningOptions);
+    }
+
+    @Override
+    public AiPlatformEnum validateReasoningPlatform(AiModelDO model) {
+        AiPlatformEnum platform = AiPlatformEnum.validatePlatform(model.getPlatform());
+        // 未配置思考：不查 API 密钥、不校验，与现状一致
+        if (!AiReasoningUtils.isReasoningConfigured(model)) {
+            return platform;
+        }
+        // 已配置思考：选客户端用 API 密钥的平台，路由用模型的平台，两者必须一致（库里已有的不一致数据也在这里拒绝）
+        AiApiKeyDO apiKey = apiKeyService.validateApiKey(model.getKeyId());
+        if (!platform.getPlatform().equals(apiKey.getPlatform())) {
+            throw exception(MODEL_REASONING_PLATFORM_MISMATCH, platform.getPlatform(), apiKey.getPlatform());
+        }
+        return platform;
     }
 
     private void validatePlatformAndType(String platform, Integer type, Long keyId) {

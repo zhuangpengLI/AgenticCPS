@@ -25,6 +25,13 @@ spring:
       # AI 模块会根据知识库配置动态选择 EmbeddingModel 并手动创建 RedisVectorStore，
       # 禁止自动配置在多个 EmbeddingModel 中强行选择默认实现。
       - org.springframework.ai.vectorstore.redis.autoconfigure.RedisVectorStoreAutoConfiguration
+      # Google GenAI 官方 SDK 要求必须提供 api-key 或 project-id/location，若未配置会在启动时抛出 IllegalStateException 导致启动失败。
+      # 项目中模型统一由 AiModelFactoryImpl 结合数据库配置动态创建，无需由 Spring 自动装配单例。
+      - org.springframework.ai.model.google.genai.autoconfigure.chat.GoogleGenAiChatAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiTextEmbeddingAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiEmbeddingConnectionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.image.GoogleGenAiImageAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.image.GoogleGenAiImageConnectionAutoConfiguration
 
   # Servlet 配置
   servlet:

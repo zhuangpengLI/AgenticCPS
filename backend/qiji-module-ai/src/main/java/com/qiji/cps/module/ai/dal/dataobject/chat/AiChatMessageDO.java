@@ -130,10 +130,34 @@ public class AiChatMessageDO extends BaseDO {
     @TableField(value = "content_blocks", typeHandler = JacksonTypeHandler.class)
     private List<java.util.Map<String, Object>> blocks;
 
-    /** 模型返回的 token 使用量；原始 prompt/response 调试内容不落库。 */
+    /**
+     * 请求编号
+     *
+     * 仅 assistant 消息有值，关联 {@link com.qiji.cps.module.ai.dal.dataobject.requestlog.AiRequestLogDO#getRequestId()}
+     */
+    private String requestId;
+    /**
+     * 输入 Token 数
+     *
+     * 未知为 null
+     */
+    private Long inputTokens;
+    /**
+     * 输出 Token 数
+     *
+     * 未知为 null
+     */
+    private Long outputTokens;
+    /**
+     * 合计 Token 数
+     *
+     * 输入、输出都已知时才有值，否则为 null
+     */
+    private Long totalTokens;
+
+    /** 模型返回的 token 使用量；原始 prompt/response 调试内容不落库。兼容历史字段 */
     private Integer promptTokens;
     private Integer completionTokens;
-    private Integer totalTokens;
     private Long cacheReadInputTokens;
     private Long cacheWriteInputTokens;
 

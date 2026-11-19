@@ -161,6 +161,10 @@ export interface ChatMessageVO {
   reasoningContent?: string // 推理内容
   attachmentUrls?: string[] // 附件 URL 数组
   tokens: number // 消耗 Token 数量
+  requestId?: string // 请求编号
+  inputTokens?: number | null // 输入 Token，未知为 null
+  outputTokens?: number | null // 输出 Token，未知为 null
+  totalTokens?: number | null // 合计 Token，未知为 null
   segmentIds?: number[] // 段落编号
   segments?: {
     id: number // 段落编号
@@ -258,7 +262,8 @@ export const ChatMessageApi = {
     onClose,
     attachmentUrls?: string[],
     toolIntent?: string,
-    intentRequestId?: string
+    intentRequestId?: string,
+    reasoningLevel?: string
   ) => {
     const token = getAccessToken()
     return fetchEventSource(`${config.base_url}/ai/chat/message/send-stream`, {
@@ -281,7 +286,8 @@ export const ChatMessageApi = {
         debugMode,
         attachmentUrls: attachmentUrls || [],
         toolIntent,
-        intentRequestId
+        intentRequestId,
+        reasoningLevel
       }),
       onmessage: onMessage,
       onerror: onError,

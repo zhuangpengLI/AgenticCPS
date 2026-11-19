@@ -45,55 +45,28 @@ public class AiUtils {
 
     public static ChatOptions buildChatOptions(AiPlatformEnum platform, String model, Double temperature, Integer maxTokens,
                                                List<ToolCallback> toolCallbacks, Map<String, Object> toolContext) {
+        return buildChatOptions(platform, model, temperature, maxTokens, toolCallbacks, toolContext, false);
+    }
+
+    public static ChatOptions buildChatOptions(AiPlatformEnum platform, String model, Double temperature, Integer maxTokens,
+                                               List<ToolCallback> toolCallbacks, Map<String, Object> toolContext,
+                                               boolean hasMedia) {
+        return buildChatOptions(platform, model, temperature, maxTokens, toolCallbacks, toolContext, hasMedia, null);
+    }
+
+    public static ChatOptions buildChatOptions(AiPlatformEnum platform, String model, Double temperature, Integer maxTokens,
+                                               List<ToolCallback> toolCallbacks, Map<String, Object> toolContext,
+                                               boolean hasMedia, Map<String, Object> reasoningOptions) {
         toolCallbacks = ObjUtil.defaultIfNull(toolCallbacks, Collections.emptyList());
         toolContext = withoutNullEntries(toolContext);
         if (!toolCallbacks.isEmpty() && !supportsToolCalling(platform)) {
             throw exception(MODEL_TOOL_CALL_UNSUPPORTED, platform.getName());
         }
-        // noinspection EnhancedSwitchMigration
-        switch (platform) {
-            case TONG_YI:
-                return OpenAiChatOptions.builder().model(model).temperature(temperature).maxTokens(maxTokens)
-                        .timeout(OpenAiCompatibleClientFactory.streamTimeout())
-                        .extraBody(Map.of("enable_thinking", true))
-                        .toolCallbacks(toolCallbacks).toolContext(toolContext).build();
-            case YI_YAN:
-                return QianFanChatOptions.builder().model(model).temperature(temperature).maxTokens(maxTokens).build();
-            case DEEP_SEEK:
-            case DOU_BAO: // 复用 DeepSeek 客户端
-            case HUN_YUAN: // 复用 DeepSeek 客户端
-            case SILICON_FLOW: // 复用 DeepSeek 客户端
-            case XING_HUO: // 复用 DeepSeek 客户端
-                return DeepSeekChatOptions.builder().model(model).temperature(temperature).maxTokens(maxTokens)
-                        .toolCallbacks(toolCallbacks).toolContext(toolContext).build();
-            case ZHI_PU:
-            case MINI_MAX:
-                throw new IllegalArgumentException("Provider " + platform + " is not available in Spring AI 2.0.1");
-            case MOONSHOT:
-                return MoonshotChatOptions.builder().model(model).temperature(temperature).maxTokens(maxTokens)
-                        .toolCallbacks(toolCallbacks).toolContext(toolContext).build();
-            case OPENAI:
-            case GEMINI: // 复用 OpenAI 客户端
-            case BAI_CHUAN: // 复用 OpenAI 客户端
-            case GROK: // 复用 OpenAI 客户端
-                return OpenAiChatOptions.builder().model(model).temperature(temperature).maxTokens(maxTokens)
-                        .timeout(OpenAiCompatibleClientFactory.streamTimeout())
-                        .toolCallbacks(toolCallbacks).toolContext(toolContext).build();
-            case AZURE_OPENAI:
-                return OpenAiChatOptions.builder().model(model).temperature(temperature).maxTokens(maxTokens)
-                        .timeout(OpenAiCompatibleClientFactory.streamTimeout())
-                        .toolCallbacks(toolCallbacks).toolContext(toolContext).build();
-            case ANTHROPIC:
-                return AnthropicChatOptions.builder().model(model).temperature(temperature).maxTokens(maxTokens)
-                        .toolCallbacks(toolCallbacks).toolContext(toolContext).build();
-            case OLLAMA:
-                return OllamaChatOptions.builder().model(model).temperature(temperature).numPredict(maxTokens)
-                        .toolCallbacks(toolCallbacks).toolContext(toolContext).build();
-            case JEV:
-                throw new IllegalArgumentException("Jev is an evaluation model, not a Spring AI ChatModel");
-            default:
-                throw new IllegalArgumentException(StrUtil.format("未知平台({})", platform));
-        }
+        return AiChatUtils.buildChatOptions(platform, model, temperature, maxTokens, toolCallbacks, toolContext, hasMedia, reasoningOptions);
+    }
+
+    public static Map<String, Object> buildCommonToolContext() {
+        return AiChatUtils.buildCommonToolContext();
     }
 
     /**
@@ -126,7 +99,7 @@ public class AiUtils {
     public static boolean supportsToolCalling(AiPlatformEnum platform) {
         return switch (platform) {
             case TONG_YI, DEEP_SEEK, ZHI_PU, XING_HUO, DOU_BAO, HUN_YUAN, SILICON_FLOW,
-                    MINI_MAX, MOONSHOT, BAI_CHUAN, OPENAI, AZURE_OPENAI, ANTHROPIC, GEMINI,
+                    MINI_MAX, MOONSHOT, BAI_CHUAN, STEP_FUN, MI_MO, OPENAI, AZURE_OPENAI, ANTHROPIC, GEMINI,
                     OLLAMA, GROK -> true;
             case YI_YAN, STABLE_DIFFUSION, MIDJOURNEY, SUNO, JEV -> false;
         };

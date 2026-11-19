@@ -64,6 +64,36 @@
             <span v-html="activeConversation?.modelName"></span>
             <Icon icon="ep:setting" class="ml-10px" />
           </el-button>
+          <!-- 思考等级展示/切换：仅配置了思考的模型显示 -->
+          <el-tag v-if="reasoningLevels.length === 1" type="info" size="small" class="ml-15px">
+            思考等级：{{ getReasoningLevelLabel(reasoningLevels[0]) }}
+          </el-tag>
+          <el-dropdown
+            v-else-if="reasoningLevels.length > 1"
+            trigger="click"
+            class="ml-15px"
+            @command="reasoningSelectedLevel = $event"
+          >
+            <el-button size="small" text type="primary">
+              思考等级：{{ getReasoningLevelLabel(reasoningSelectedLevel) }}
+              <Icon icon="ep:arrow-down" class="ml-5px" />
+            </el-button>
+            <template #dropdown>
+              <el-dropdown-menu>
+                <el-dropdown-item
+                  v-for="level in reasoningLevels"
+                  :key="level"
+                  :command="level"
+                  :class="{
+                    'text-[var(--el-color-primary)] font-bold':
+                      level === reasoningSelectedLevel
+                  }"
+                >
+                  {{ getReasoningLevelLabel(level) }}
+                </el-dropdown-item>
+              </el-dropdown-menu>
+            </template>
+          </el-dropdown>
           <el-button size="small" class="p-10px" @click="handlerMessageClear">
             <Icon
               icon="heroicons-outline:archive-box-x-mark"
@@ -292,6 +322,11 @@ import {
   toFriendlyToolText,
   upsertToolExecution
 } from './toolActions'
+import {
+  getReasoningLevelLabel,
+  getReasoningLevels,
+  resolveReasoningLevel
+} from '@/views/ai/utils/utils'
 
 /** AI 聊天对话 列表 */
 defineOptions({ name: 'AiChat' })
@@ -303,6 +338,17 @@ const message = useMessage() // 消息弹窗
 const conversationListRef = ref()
 const activeConversationId = ref<string | null>(null) // 选中的对话编号
 const activeConversation = ref<ChatConversationVO | null>(null) // 选中的 Conversation
+const reasoningSelectedLevel = ref<string>() // 选中的思考档位
+const reasoningLevels = computed(() =>
+  getReasoningLevels(activeConversation.value?.modelReasoningConfig)
+) // 思考档位列表
+
+/** 重置选中的思考档位：切换对话、修改对话配置后按模型默认档位回显 */
+const resetReasoningSelection = () => {
+  reasoningSelectedLevel.value = resolveReasoningLevel(
+    activeConversation.value?.modelReasoningConfig
+  )
+}
 const confirmationCardsRef = ref<InstanceType<typeof ToolConfirmationCards>>()
 const capabilitySummary = computed(() =>
   readCapabilitySummary(activeConversation.value?.effectiveCapabilitySnapshot, {
@@ -420,6 +466,7 @@ const getConversation = async (id: string | null) => {
   }
   activeConversation.value = conversation
   activeConversationId.value = conversation.id
+  resetReasoningSelection()
   await loadToolActions(conversation.id)
 }
 
@@ -439,6 +486,7 @@ const handleConversationClick = async (conversation: ChatConversationVO) => {
   // 更新选中的对话 id
   activeConversationId.value = conversation.id
   activeConversation.value = conversation
+  resetReasoningSelection()
   await loadToolActions(conversation.id)
   // 刷新 message 列表
   await getMessageList()
@@ -483,6 +531,7 @@ const openChatConversationUpdateForm = async () => {
 const handleConversationUpdateSuccess = async () => {
   // 对话更新成功，刷新最新信息
   await getConversation(activeConversationId.value)
+  resetReasoningSelection()
 }
 
 /** 处理聊天对话的创建成功 */
@@ -1169,6 +1218,10 @@ const doSendMessageStream = async (userMessage: ChatMessageVO) => {
       failCurrentTask(reason)
       stopStream('FAILED')
     }
+    const reasoningLevel = resolveReasoningLevel(
+      activeConversation.value?.modelReasoningConfig,
+      reasoningSelectedLevel.value
+    )
     await ChatMessageApi.sendChatMessageStream(
       userMessage.conversationId,
       userMessage.content,
@@ -1343,7 +1396,8 @@ const doSendMessageStream = async (userMessage: ChatMessageVO) => {
       },
       userMessage.attachmentUrls,
       userMessage.toolIntent,
-      userMessage.intentRequestId
+      userMessage.intentRequestId,
+      reasoningLevel
     )
   } catch {}
 }
