@@ -1,14 +1,22 @@
 package com.qiji.cps.module.ai.service.model;
 
+import cn.hutool.core.util.ObjUtil;
 import com.qiji.cps.module.ai.enums.model.AiPlatformEnum;
 import com.qiji.cps.module.ai.framework.ai.core.model.AiModelFactory;
 import com.qiji.cps.module.ai.framework.ai.core.model.midjourney.api.MidjourneyApi;
+import com.qiji.cps.module.ai.framework.ai.core.model.speech.AiSpeechModel;
 import com.qiji.cps.module.ai.framework.ai.core.model.suno.api.SunoApi;
+import com.qiji.cps.module.ai.framework.ai.core.model.tencent.api.TencentTtsApi;
 import com.qiji.cps.module.ai.framework.ai.core.model.jev.TypeSafeJevClient;
+import com.qiji.cps.module.ai.framework.ai.core.ocr.OcrModel;
+import com.qiji.cps.module.ai.framework.ai.core.ocr.OcrException;
+import com.volcengine.ark.runtime.service.ArkService;
 import com.qiji.cps.module.ai.enums.model.AiModelTypeEnum;
 import com.qiji.cps.framework.common.enums.CommonStatusEnum;
 import com.qiji.cps.framework.common.pojo.PageResult;
 import com.qiji.cps.framework.common.util.object.BeanUtils;
+import static com.qiji.cps.framework.common.util.collection.CollectionUtils.convertMap;
+import static com.qiji.cps.framework.common.util.collection.CollectionUtils.filterList;
 import com.qiji.cps.module.ai.controller.admin.model.vo.model.AiModelPageReqVO;
 import com.qiji.cps.module.ai.controller.admin.model.vo.model.AiModelSaveReqVO;
 import com.qiji.cps.module.ai.dal.dataobject.model.AiApiKeyDO;
@@ -22,6 +30,7 @@ import com.agentsflex.llm.qwen.QwenLlm;
 import com.agentsflex.llm.qwen.QwenLlmConfig;
 import dev.tinyflow.core.Tinyflow;
 import jakarta.annotation.Resource;
+import org.springframework.ai.audio.transcription.TranscriptionModel;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.image.ImageModel;
@@ -30,8 +39,10 @@ import org.springframework.ai.vectorstore.VectorStore;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 import static com.qiji.cps.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static com.qiji.cps.module.ai.enums.ErrorCodeConstants.*;
@@ -44,6 +55,9 @@ import static com.qiji.cps.module.ai.enums.ErrorCodeConstants.*;
 @Service
 @Validated
 public class AiModelServiceImpl implements AiModelService {
+
+    private static final Set<AiPlatformEnum> OCR_PLATFORMS = EnumSet.of(AiPlatformEnum.TONG_YI, AiPlatformEnum.SILICON_FLOW,
+            AiPlatformEnum.HUN_YUAN, AiPlatformEnum.YI_YAN, AiPlatformEnum.DOU_BAO, AiPlatformEnum.DEEP_SEEK);
 
     @Resource
     private AiApiKeyService apiKeyService;
@@ -216,7 +230,7 @@ public class AiModelServiceImpl implements AiModelService {
         AiModelDO model = validateModel(id);
         AiApiKeyDO apiKey = apiKeyService.validateApiKey(model.getKeyId());
         AiPlatformEnum platform = AiPlatformEnum.validatePlatform(apiKey.getPlatform());
-        return modelFactory.getOrCreateImageModel(platform, apiKey.getApiKey(), apiKey.getUrl());
+        return modelFactory.getOrCreateImageModel(platform, apiKey.getApiKey(), apiKey.getUrl(), model.getModel());
     }
 
     @Override
@@ -227,10 +241,94 @@ public class AiModelServiceImpl implements AiModelService {
     }
 
     @Override
+    public MidjourneyApi getMidjourneyApi(AiApiKeyDO apiKey) {
+        return modelFactory.getOrCreateMidjourneyApi(apiKey.getApiKey(), apiKey.getUrl());
+    }
+
+    @Override
+    public ArkService getArkService(Long id) {
+        AiModelDO model = validateModel(id);
+        AiApiKeyDO apiKey = apiKeyService.validateApiKey(model.getKeyId());
+        validateImagePlatform(model, apiKey);
+        return modelFactory.getOrCreateArkService(apiKey.getApiKey(), apiKey.getUrl());
+    }
+
+    private static AiPlatformEnum validateImagePlatform(AiModelDO model, AiApiKeyDO apiKey) {
+        if (ObjUtil.notEqual(model.getPlatform(), apiKey.getPlatform())) {
+            throw exception(IMAGE_MODEL_PLATFORM_MISMATCH, model.getPlatform(), apiKey.getPlatform());
+        }
+        return AiPlatformEnum.validatePlatform(apiKey.getPlatform());
+    }
+
+    @Override
     public SunoApi getSunoApi() {
         AiApiKeyDO apiKey = apiKeyService.getRequiredDefaultApiKey(
                 AiPlatformEnum.SUNO.getPlatform(), CommonStatusEnum.ENABLE.getStatus());
         return modelFactory.getOrCreateSunoApi(apiKey.getApiKey(), apiKey.getUrl());
+    }
+
+    @Override
+    public SunoApi getSunoApi(AiApiKeyDO apiKey) {
+        return modelFactory.getOrCreateSunoApi(apiKey.getApiKey(), apiKey.getUrl());
+    }
+
+    @Override
+    public AiSpeechModel getTextToSpeechModel(AiApiKeyDO apiKey, String model) {
+        AiPlatformEnum platform = AiPlatformEnum.validatePlatform(apiKey.getPlatform());
+        return modelFactory.getOrCreateTextToSpeechModel(platform, apiKey.getApiKey(), apiKey.getUrl(), model);
+    }
+
+    @Override
+    public TranscriptionModel getTranscriptionModel(AiApiKeyDO apiKey, String model) {
+        AiPlatformEnum platform = AiPlatformEnum.validatePlatform(apiKey.getPlatform());
+        return modelFactory.getOrCreateTranscriptionModel(platform, apiKey.getApiKey(), apiKey.getUrl(), model);
+    }
+
+    @Override
+    public TencentTtsApi getTencentTtsApi(AiApiKeyDO apiKey) {
+        return modelFactory.getOrCreateTencentTtsApi(apiKey.getApiKey(), apiKey.getUrl());
+    }
+
+    @Override
+    public OcrModel getOcrModel(Long id) {
+        AiModelDO model = validateModel(id);
+        AiApiKeyDO apiKey = apiKeyService.validateApiKey(model.getKeyId());
+        return buildOcrModel(model, apiKey);
+    }
+
+    @Override
+    public List<AiModelDO> getOcrModelList() {
+        List<AiModelDO> models = modelMapper.selectListByStatusAndType(
+                CommonStatusEnum.ENABLE.getStatus(), AiModelTypeEnum.OCR.getType(), null);
+        Map<Long, AiApiKeyDO> apiKeys = convertMap(apiKeyService.getApiKeyList(), AiApiKeyDO::getId);
+        return filterList(models, model -> {
+            AiApiKeyDO apiKey = apiKeys.get(model.getKeyId());
+            return apiKey != null && CommonStatusEnum.isEnable(apiKey.getStatus())
+                    && ObjUtil.equal(model.getPlatform(), apiKey.getPlatform())
+                    && OCR_PLATFORMS.stream().anyMatch(platform -> platform.getPlatform().equals(model.getPlatform()));
+        });
+    }
+
+    private OcrModel buildOcrModel(AiModelDO model, AiApiKeyDO apiKey) {
+        if (ObjUtil.notEqual(model.getType(), AiModelTypeEnum.OCR.getType())) {
+            throw exception(MODEL_USE_TYPE_ERROR);
+        }
+        if (ObjUtil.notEqual(model.getPlatform(), apiKey.getPlatform())) {
+            throw exception(OCR_MODEL_PLATFORM_MISMATCH, model.getPlatform(), apiKey.getPlatform());
+        }
+        AiPlatformEnum platform = AiPlatformEnum.validatePlatform(apiKey.getPlatform());
+        if (!OCR_PLATFORMS.contains(platform)) {
+            throw exception(OCR_MODEL_PLATFORM_NOT_SUPPORTED, platform.getPlatform());
+        }
+        OcrModel ocrModel;
+        try {
+            ocrModel = modelFactory.getOrCreateOcrModel(platform, apiKey.getApiKey(), apiKey.getUrl(), model.getModel());
+        } catch (OcrException ex) {
+            throw exception(OCR_CONFIG_INVALID, ex.getMessage());
+        }
+        model.setTemperature(null).setMaxTokens(null).setMaxContexts(null).setInputModalities(null)
+                .setReasoningConfig(null);
+        return ocrModel;
     }
 
     @Override

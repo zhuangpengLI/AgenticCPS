@@ -15,7 +15,7 @@ import java.util.List;
 /**
  * 秒杀时段 Convert
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @Mapper
 public interface SeckillConfigConvert {

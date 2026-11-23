@@ -14,7 +14,7 @@ import jakarta.validation.constraints.*;
 @Data
 public class PayAppBaseVO {
 
-    @Schema(description = "应用标识", requiredMode = Schema.RequiredMode.REQUIRED, example = "qiji")
+    @Schema(description = "应用标识", requiredMode = Schema.RequiredMode.REQUIRED, example = "yudao")
     @NotEmpty(message = "应用标识不能为空")
     private String appKey;
 

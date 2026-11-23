@@ -1,6 +1,7 @@
 package com.qiji.cps.module.trade.convert.order;
 
 import cn.hutool.core.util.BooleanUtil;
+import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import com.qiji.cps.framework.common.enums.UserTypeEnum;
 import com.qiji.cps.framework.common.pojo.PageResult;
@@ -267,9 +268,9 @@ public interface TradeOrderConvert {
                 .setBasePrice(item.getPayPrice())
                 .setTitle(StrUtil.format("{}成功购买{}", user.getNickname(), item.getSpuName()));
         if (BooleanUtil.isTrue(spu.getSubCommissionType())) {
-            // 特殊：单独设置的佣金需要乘以购买数量。关联 https://gitee.com/qijicode/qiji-mall-uniapp/issues/ICY7SJ
-            bo.setFirstFixedPrice(sku.getFirstBrokeragePrice() * item.getCount())
-                    .setSecondFixedPrice(sku.getSecondBrokeragePrice() * item.getCount());
+            // 特殊：单独设置的佣金需要乘以购买数量。关联 https://gitee.com/yudaocode/yudao-mall-uniapp/issues/ICY7SJ
+            bo.setFirstFixedPrice(ObjectUtil.defaultIfNull(sku.getFirstBrokeragePrice(), 0) * item.getCount())
+                    .setSecondFixedPrice(ObjectUtil.defaultIfNull(sku.getSecondBrokeragePrice(), 0) * item.getCount());
         }
         return bo;
     }

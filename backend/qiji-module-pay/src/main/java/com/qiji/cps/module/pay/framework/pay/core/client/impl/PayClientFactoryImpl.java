@@ -23,7 +23,7 @@ import static com.qiji.cps.module.pay.enums.PayChannelEnum.*;
 /**
  * 支付客户端的工厂实现类
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @Slf4j
 public class PayClientFactoryImpl implements PayClientFactory {
@@ -54,6 +54,7 @@ public class PayClientFactoryImpl implements PayClientFactory {
         clientClass.put(ALIPAY_APP, AlipayAppPayClient.class);
         clientClass.put(ALIPAY_PC, AlipayPcPayClient.class);
         clientClass.put(ALIPAY_BAR, AlipayBarPayClient.class);
+        clientClass.put(ALIPAY_LITE, AlipayLitePayClient.class);
         // 钱包支付客户端
         clientClass.put(WALLET, WalletPayClient.class);
         // Mock 支付客户端

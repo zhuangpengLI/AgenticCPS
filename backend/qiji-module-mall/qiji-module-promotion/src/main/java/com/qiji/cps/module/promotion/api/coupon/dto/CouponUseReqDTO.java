@@ -7,7 +7,7 @@ import jakarta.validation.constraints.NotNull;
 /**
  * 优惠劵使用 Request DTO
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @Data
 public class CouponUseReqDTO {

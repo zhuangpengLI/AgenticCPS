@@ -30,6 +30,7 @@ public enum AiPlatformEnum implements ArrayValuable<String> {
     BAI_CHUAN("BaiChuan", "百川智能"), // 百川智能
     STEP_FUN("StepFun", "阶跃星辰"), // 阶跃星辰
     MI_MO("MiMo", "小米 MiMo"), // 小米
+    KLING("Kling", "可灵"), // 快手：可灵视频
     // ========== 国外平台 ==========
 
     OPENAI("OpenAI", "OpenAI"), // OpenAI 官方
@@ -58,11 +59,27 @@ public enum AiPlatformEnum implements ArrayValuable<String> {
     public static final String[] ARRAYS = Arrays.stream(values()).map(AiPlatformEnum::getPlatform).toArray(String[]::new);
 
     public static AiPlatformEnum validatePlatform(String platform) {
+        if (platform == null) {
+            throw new IllegalArgumentException("平台不能为空");
+        }
         for (AiPlatformEnum platformEnum : AiPlatformEnum.values()) {
-            if (platformEnum.getPlatform().equals(platform)) {
+            if (platformEnum.getPlatform().equalsIgnoreCase(platform)
+                    || platformEnum.name().equalsIgnoreCase(platform)) {
                 return platformEnum;
             }
         }
+        // Aliases for upstream compatibility
+        if ("ALIBABA".equalsIgnoreCase(platform)) return TONG_YI;
+        if ("BAIDU".equalsIgnoreCase(platform)) return YI_YAN;
+        if ("BYTEDANCE".equalsIgnoreCase(platform)) return DOU_BAO;
+        if ("TENCENT".equalsIgnoreCase(platform)) return HUN_YUAN;
+        if ("SILICONFLOW".equalsIgnoreCase(platform)) return SILICON_FLOW;
+        if ("IFLYTEK".equalsIgnoreCase(platform)) return XING_HUO;
+        if ("BAICHUAN".equalsIgnoreCase(platform)) return BAI_CHUAN;
+        if ("STEPFUN".equalsIgnoreCase(platform)) return STEP_FUN;
+        if ("XIAOMI".equalsIgnoreCase(platform)) return MI_MO;
+        if ("AZURE".equalsIgnoreCase(platform)) return AZURE_OPENAI;
+        if ("STABILITYAI".equalsIgnoreCase(platform)) return STABLE_DIFFUSION;
         throw new IllegalArgumentException("非法平台： " + platform);
     }
 

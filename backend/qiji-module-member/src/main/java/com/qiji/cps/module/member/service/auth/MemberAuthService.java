@@ -19,6 +19,14 @@ public interface MemberAuthService {
      * @param reqVO 登录信息
      * @return 登录结果
      */
+    /**
+     * 手机验证码注册
+     *
+     * @param reqVO 注册信息
+     * @return 登录结果
+     */
+    AppAuthLoginRespVO register(@Valid AppAuthRegisterReqVO reqVO);
+
     AppAuthLoginRespVO login(@Valid AppAuthLoginReqVO reqVO);
 
     /**

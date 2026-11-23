@@ -31,6 +31,28 @@ import com.qiji.cps.module.ai.framework.ai.core.model.tongyi.TongYiChatModel;
 import com.qiji.cps.module.ai.framework.ai.core.model.xinghuo.XingHuoChatModel;
 import com.qiji.cps.module.ai.framework.ai.core.model.yiyan.YiYanChatModel;
 import com.qiji.cps.module.ai.framework.ai.core.model.zhipu.ZhiPuChatModel;
+import com.qiji.cps.module.ai.framework.ai.core.model.speech.AiSpeechModel;
+import com.qiji.cps.module.ai.framework.ai.core.model.baidu.BaiduSpeechModel;
+import com.qiji.cps.module.ai.framework.ai.core.model.deepseek.DeepSeekSpeechModel;
+import com.qiji.cps.module.ai.framework.ai.core.model.doubao.DouBaoSpeechModel;
+import com.qiji.cps.module.ai.framework.ai.core.model.minimax.MiniMaxSpeechModel;
+import com.qiji.cps.module.ai.framework.ai.core.model.tencent.TencentSpeechModel;
+import com.qiji.cps.module.ai.framework.ai.core.model.tencent.api.TencentTtsApi;
+import com.qiji.cps.module.ai.framework.ai.core.model.tongyi.TongYiSpeechModel;
+import com.qiji.cps.module.ai.framework.ai.core.asr.baidu.BaiduTranscriptionModel;
+import com.qiji.cps.module.ai.framework.ai.core.asr.deepseek.DeepSeekTranscriptionModel;
+import com.qiji.cps.module.ai.framework.ai.core.asr.tencent.TencentTranscriptionModel;
+import com.qiji.cps.module.ai.framework.ai.core.asr.tongyi.TongYiTranscriptionModel;
+import com.qiji.cps.module.ai.framework.ai.core.ocr.OcrModel;
+import com.qiji.cps.module.ai.framework.ai.core.ocr.baidu.BaiduOcrModel;
+import com.qiji.cps.module.ai.framework.ai.core.ocr.deepseek.DeepSeekOcrModel;
+import com.qiji.cps.module.ai.framework.ai.core.ocr.siliconflow.SiliconFlowOcrModel;
+import com.qiji.cps.module.ai.framework.ai.core.ocr.tencent.TencentOcrModel;
+import com.qiji.cps.module.ai.framework.ai.core.ocr.tongyi.TongYiOcrModel;
+import com.qiji.cps.module.ai.framework.ai.core.ocr.volcengine.VolcEngineOcrModel;
+import com.volcengine.ark.runtime.service.ArkService;
+import org.springframework.ai.audio.transcription.TranscriptionModel;
+import java.time.Duration;
 import com.qiji.cps.module.ai.framework.ai.core.reasoning.AiRequestBodyPatcher;
 import com.qiji.cps.module.ai.util.AiReasoningUtils;
 import com.alibaba.cloud.ai.autoconfigure.dashscope.DashScopeEmbeddingAutoConfiguration;
@@ -44,6 +66,8 @@ import io.milvus.client.MilvusServiceClient;
 import io.qdrant.client.QdrantClient;
 import io.qdrant.client.QdrantGrpcClient;
 import lombok.SneakyThrows;
+import com.google.common.annotations.VisibleForTesting;
+import org.springframework.http.HttpHeaders;
 import org.springframework.ai.anthropic.AnthropicChatModel;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.chat.model.ChatModel;
@@ -296,7 +320,7 @@ public class AiModelFactoryImpl implements AiModelFactory {
     }
 
     @Override
-    public ImageModel getOrCreateImageModel(AiPlatformEnum platform, String rawApiKey, String rawUrl) {
+    public ImageModel getOrCreateImageModel(AiPlatformEnum platform, String rawApiKey, String rawUrl, String model) {
         String apiKey = resolveSpringPlaceholders(rawApiKey);
         String url = resolveSpringPlaceholders(rawUrl);
         // noinspection EnhancedSwitchMigration
@@ -308,7 +332,7 @@ public class AiModelFactoryImpl implements AiModelFactory {
             case SILICON_FLOW:
                 return buildSiliconFlowImageModel(apiKey, url);
             case STABLE_DIFFUSION:
-                return buildStabilityAiImageModel(apiKey, url);
+                return buildStabilityAiImageModel(apiKey, url, model);
             default:
                 throw new IllegalArgumentException(StrUtil.format("未知平台({})", platform));
         }
@@ -332,7 +356,105 @@ public class AiModelFactoryImpl implements AiModelFactory {
         final String apiKey = resolveSpringPlaceholders(rawApiKey);
         final String url = resolveSpringPlaceholders(rawUrl);
         String cacheKey = buildClientCacheKey(SunoApi.class, AiPlatformEnum.SUNO.getPlatform(), apiKey, url);
-        return Singleton.get(cacheKey, (Func0<SunoApi>) () -> new SunoApi(url));
+        return Singleton.get(cacheKey, (Func0<SunoApi>) () -> new SunoApi(url, apiKey));
+    }
+
+    @Override
+    public ArkService getOrCreateArkService(String rawApiKey, String rawUrl) {
+        final String apiKey = resolveSpringPlaceholders(rawApiKey);
+        final String url = resolveSpringPlaceholders(rawUrl);
+        String cacheKey = buildClientCacheKey(ArkService.class, AiPlatformEnum.DOU_BAO.getPlatform(), apiKey, url);
+        return Singleton.get(cacheKey, (Func0<ArkService>) () -> {
+            ArkService.Builder builder = ArkService.builder().apiKey(apiKey).timeout(Duration.ofMinutes(3));
+            if (StrUtil.isNotEmpty(url)) {
+                builder.baseUrl(url);
+            }
+            return builder.build();
+        });
+    }
+
+    @Override
+    @SuppressWarnings("EnhancedSwitchMigration")
+    public AiSpeechModel getOrCreateTextToSpeechModel(AiPlatformEnum platform, String rawApiKey, String rawUrl,
+                                                              String model) {
+        final String apiKey = resolveSpringPlaceholders(rawApiKey);
+        final String url = resolveSpringPlaceholders(rawUrl);
+        String cacheKey = buildClientCacheKey(AiSpeechModel.class, platform, apiKey, url, model);
+        return Singleton.get(cacheKey, (Func0<AiSpeechModel>) () -> {
+            switch (platform) {
+                case TONG_YI:
+                    return new TongYiSpeechModel(url, apiKey, model);
+                case MINI_MAX:
+                    return new MiniMaxSpeechModel(url, apiKey, model);
+                case DOU_BAO: // 豆包语音的 API Key，不是火山方舟的
+                    return new DouBaoSpeechModel(url, apiKey, model);
+                case YI_YAN: // 百度智能云短文本语音合成，使用百度智能云的 API Key
+                    return new BaiduSpeechModel(url, apiKey, model);
+                case HUN_YUAN: // 腾讯云长文本语音合成（原生为异步任务），密钥为 SecretId|SecretKey
+                    return new TencentSpeechModel(new TencentTtsApi(apiKey, url));
+                case DEEP_SEEK: // DeepSeek 整段合成，模型只用于本地标识
+                    return new DeepSeekSpeechModel(url, apiKey, model);
+                default:
+                    throw new IllegalArgumentException(StrUtil.format("平台({})不支持语音合成", platform));
+            }
+        });
+    }
+
+    @Override
+    @SuppressWarnings("EnhancedSwitchMigration")
+    public TranscriptionModel getOrCreateTranscriptionModel(AiPlatformEnum platform, String rawApiKey, String rawUrl,
+                                                            String model) {
+        final String apiKey = resolveSpringPlaceholders(rawApiKey);
+        final String url = resolveSpringPlaceholders(rawUrl);
+        String cacheKey = buildClientCacheKey(TranscriptionModel.class, platform, apiKey, url, model);
+        return Singleton.get(cacheKey, (Func0<TranscriptionModel>) () -> {
+            switch (platform) {
+                case DEEP_SEEK: // DeepSeek 没有模型参数
+                    return new DeepSeekTranscriptionModel(url, apiKey);
+                case TONG_YI: // 阿里云百炼的录音文件识别，模型如 qwen3-asr-flash
+                    return new TongYiTranscriptionModel(url, apiKey, model);
+                case HUN_YUAN: // 腾讯云一句话识别，模型为引擎类型（如 16k_zh），密钥为 SecretId|SecretKey
+                    return new TencentTranscriptionModel(url, apiKey, model);
+                case YI_YAN: // 百度短语音识别标准版，模型为 dev_pid（如 1537），使用百度智能云的 API Key
+                    return new BaiduTranscriptionModel(url, apiKey, model);
+                default:
+                    throw new IllegalArgumentException(StrUtil.format("平台({})不支持语音识别", platform));
+            }
+        });
+    }
+
+    @Override
+    public TencentTtsApi getOrCreateTencentTtsApi(String rawApiKey, String rawUrl) {
+        final String apiKey = resolveSpringPlaceholders(rawApiKey);
+        final String url = resolveSpringPlaceholders(rawUrl);
+        String cacheKey = buildClientCacheKey(TencentTtsApi.class, AiPlatformEnum.HUN_YUAN.getPlatform(), apiKey, url);
+        return Singleton.get(cacheKey, (Func0<TencentTtsApi>) () -> new TencentTtsApi(apiKey, url));
+    }
+
+    @Override
+    @SuppressWarnings("EnhancedSwitchMigration")
+    public OcrModel getOrCreateOcrModel(AiPlatformEnum platform, String rawApiKey, String rawUrl, String model) {
+        final String apiKey = resolveSpringPlaceholders(rawApiKey);
+        final String url = resolveSpringPlaceholders(rawUrl);
+        String cacheKey = buildClientCacheKey(OcrModel.class, platform, apiKey, url, model);
+        return Singleton.get(cacheKey, (Func0<OcrModel>) () -> {
+            switch (platform) {
+                case TONG_YI:
+                    return new TongYiOcrModel(apiKey, url, model);
+                case SILICON_FLOW:
+                    return new SiliconFlowOcrModel(apiKey, url, model);
+                case HUN_YUAN:
+                    return new TencentOcrModel(apiKey, url, model);
+                case YI_YAN:
+                    return new BaiduOcrModel(apiKey, url, model);
+                case DOU_BAO:
+                    return new VolcEngineOcrModel(apiKey, url, model);
+                case DEEP_SEEK:
+                    return new DeepSeekOcrModel(apiKey, url, model);
+                default:
+                    throw new IllegalArgumentException(StrUtil.format("平台({})不支持文字识别", platform));
+            }
+        });
     }
 
     @Override
@@ -434,8 +556,15 @@ public class AiModelFactoryImpl implements AiModelFactory {
         return buildDeepSeekChatModel(apiKey, null);
     }
 
+    @VisibleForTesting
+    static DeepSeekApi.Builder buildDeepSeekApiBuilder(String apiKey) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.set(HttpHeaders.ACCEPT_ENCODING, "identity");
+        return DeepSeekApi.builder().apiKey(apiKey).headers(headers);
+    }
+
     private static DeepSeekChatModel buildDeepSeekChatModel(String apiKey, AiRequestBodyPatcher patcher) {
-        DeepSeekApi deepSeekApi = AiRequestBodyPatcher.configure(DeepSeekApi.builder().apiKey(apiKey), patcher).build();
+        DeepSeekApi deepSeekApi = AiRequestBodyPatcher.configure(buildDeepSeekApiBuilder(apiKey), patcher).build();
         DeepSeekChatOptions options = DeepSeekChatOptions.builder().model(DeepSeekApi.DEFAULT_CHAT_MODEL)
                 .temperature(0.7).build();
         return DeepSeekChatModel.builder()
@@ -630,9 +759,10 @@ public class AiModelFactoryImpl implements AiModelFactory {
     /**
      * 可参考 {@link StabilityAiImageAutoConfiguration} 的 stabilityAiImageModel 方法
      */
-    private StabilityAiImageModel buildStabilityAiImageModel(String apiKey, String url) {
+    private StabilityAiImageModel buildStabilityAiImageModel(String apiKey, String url, String model) {
         url = StrUtil.blankToDefault(url, StabilityAiApi.DEFAULT_BASE_URL);
-        StabilityAiApi stabilityAiApi = new StabilityAiApi(apiKey, StabilityAiApi.DEFAULT_IMAGE_MODEL, url);
+        model = StrUtil.blankToDefault(model, StabilityAiApi.DEFAULT_IMAGE_MODEL);
+        StabilityAiApi stabilityAiApi = new StabilityAiApi(apiKey, model, url);
         return new StabilityAiImageModel(stabilityAiApi);
     }
 

@@ -24,7 +24,9 @@ import com.qiji.cps.module.ai.framework.ai.core.model.yiyan.YiYanChatModel;
 import com.qiji.cps.module.ai.framework.ai.core.model.zhipu.ZhiPuChatModel;
 import com.qiji.cps.module.ai.framework.ai.core.reasoning.AiRequestBodyPatcher;
 import com.qiji.cps.module.ai.framework.ai.core.webserch.AiWebSearchClient;
+import com.qiji.cps.module.ai.framework.ai.core.webserch.baidu.AiBaiduWebSearchClient;
 import com.qiji.cps.module.ai.framework.ai.core.webserch.bocha.AiBoChaWebSearchClient;
+import com.qiji.cps.module.ai.framework.ai.core.webserch.deepseek.AiDeepSeekWebSearchClient;
 import com.qiji.cps.module.ai.tool.method.PersonService;
 import com.alibaba.cloud.ai.dashscope.api.DashScopeApi;
 import com.alibaba.cloud.ai.dashscope.api.DashScopeImageApi;
@@ -583,7 +585,15 @@ public class AiAutoConfiguration {
     @Bean
     @ConditionalOnProperty(value = "qiji.ai.web-search.enable", havingValue = "true")
     public AiWebSearchClient webSearchClient(QijiAiProperties qijiAiProperties) {
-        return new AiBoChaWebSearchClient(qijiAiProperties.getWebSearch().getApiKey());
+        QijiAiProperties.WebSearch properties = qijiAiProperties.getWebSearch();
+        switch (properties.getPlatform()) {
+            case BOCHA:
+                return new AiBoChaWebSearchClient(properties.getApiKey());
+            case BAIDU:
+                return new AiBaiduWebSearchClient(properties.getApiKey());
+            default:
+                return new AiDeepSeekWebSearchClient(properties.getApiKey());
+        }
     }
 
     // ========== MCP 相关 ==========

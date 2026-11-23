@@ -1,8 +1,13 @@
 package com.qiji.cps.module.ai.service.model;
 
+import com.qiji.cps.module.ai.dal.dataobject.model.AiApiKeyDO;
 import com.qiji.cps.module.ai.framework.ai.core.model.midjourney.api.MidjourneyApi;
+import com.qiji.cps.module.ai.framework.ai.core.model.speech.AiSpeechModel;
 import com.qiji.cps.module.ai.framework.ai.core.model.suno.api.SunoApi;
+import com.qiji.cps.module.ai.framework.ai.core.model.tencent.api.TencentTtsApi;
 import com.qiji.cps.module.ai.framework.ai.core.model.jev.TypeSafeJevClient;
+import com.qiji.cps.module.ai.framework.ai.core.ocr.OcrModel;
+import com.volcengine.ark.runtime.service.ArkService;
 import com.qiji.cps.framework.common.pojo.PageResult;
 import com.qiji.cps.module.ai.controller.admin.model.vo.model.AiModelPageReqVO;
 import com.qiji.cps.module.ai.controller.admin.model.vo.model.AiModelSaveReqVO;
@@ -10,6 +15,7 @@ import com.qiji.cps.module.ai.dal.dataobject.model.AiModelDO;
 import com.qiji.cps.module.ai.enums.model.AiPlatformEnum;
 import dev.tinyflow.core.Tinyflow;
 import jakarta.validation.Valid;
+import org.springframework.ai.audio.transcription.TranscriptionModel;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.image.ImageModel;
 import org.springframework.ai.vectorstore.VectorStore;
@@ -149,11 +155,76 @@ public interface AiModelService {
     MidjourneyApi getMidjourneyApi(Long id);
 
     /**
+     * 获得 MidjourneyApi 对象
+     *
+     * @param apiKey API 密钥
+     * @return MidjourneyApi 对象
+     */
+    MidjourneyApi getMidjourneyApi(AiApiKeyDO apiKey);
+
+    /**
+     * 获得 ArkService 对象
+     *
+     * @param id 编号
+     * @return ArkService 对象
+     */
+    ArkService getArkService(Long id);
+
+    /**
      * 获得 SunoApi 对象
      *
      * @return SunoApi 对象
      */
     SunoApi getSunoApi();
+
+    /**
+     * 获得 SunoApi 对象
+     *
+     * @param apiKey API 密钥
+     * @return SunoApi 对象
+     */
+    SunoApi getSunoApi(AiApiKeyDO apiKey);
+
+    /**
+     * 获得 AiSpeechModel 对象
+     *
+     * @param apiKey API 密钥
+     * @param model 模型标识
+     * @return AiSpeechModel 对象
+     */
+    AiSpeechModel getTextToSpeechModel(AiApiKeyDO apiKey, String model);
+
+    /**
+     * 获得语音识别的 TranscriptionModel 对象
+     *
+     * @param apiKey API 密钥
+     * @param model 模型标识
+     * @return TranscriptionModel 对象
+     */
+    TranscriptionModel getTranscriptionModel(AiApiKeyDO apiKey, String model);
+
+    /**
+     * 获得 TencentTtsApi 对象
+     *
+     * @param apiKey API 密钥
+     * @return TencentTtsApi 对象
+     */
+    TencentTtsApi getTencentTtsApi(AiApiKeyDO apiKey);
+
+    /**
+     * 获得 OcrModel 对象
+     *
+     * @param id 编号
+     * @return OcrModel 对象
+     */
+    OcrModel getOcrModel(Long id);
+
+    /**
+     * 获得可用的文字识别模型列表
+     *
+     * @return 模型列表
+     */
+    List<AiModelDO> getOcrModelList();
 
     /**
      * 获得 VectorStore 对象

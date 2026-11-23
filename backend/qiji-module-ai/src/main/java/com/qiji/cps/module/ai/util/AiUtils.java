@@ -101,7 +101,7 @@ public class AiUtils {
             case TONG_YI, DEEP_SEEK, ZHI_PU, XING_HUO, DOU_BAO, HUN_YUAN, SILICON_FLOW,
                     MINI_MAX, MOONSHOT, BAI_CHUAN, STEP_FUN, MI_MO, OPENAI, AZURE_OPENAI, ANTHROPIC, GEMINI,
                     OLLAMA, GROK -> true;
-            case YI_YAN, STABLE_DIFFUSION, MIDJOURNEY, SUNO, JEV -> false;
+            case YI_YAN, STABLE_DIFFUSION, MIDJOURNEY, SUNO, JEV, KLING -> false;
         };
     }
 

@@ -1,6 +1,7 @@
 package com.qiji.cps.module.member.controller.admin.user;
 
 import cn.hutool.core.collection.CollUtil;
+import com.qiji.cps.framework.common.enums.CommonStatusEnum;
 import com.qiji.cps.framework.common.pojo.CommonResult;
 import com.qiji.cps.framework.common.pojo.PageResult;
 import com.qiji.cps.module.member.controller.admin.user.vo.*;
@@ -21,6 +22,7 @@ import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Size;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
@@ -32,6 +34,7 @@ import java.util.Set;
 import java.util.stream.Collectors;
 
 import static com.qiji.cps.framework.common.pojo.CommonResult.success;
+import static com.qiji.cps.framework.common.util.collection.CollectionUtils.convertList;
 import static com.qiji.cps.framework.common.util.collection.CollectionUtils.convertSet;
 import static com.qiji.cps.framework.web.core.util.WebFrameworkUtils.getLoginUserId;
 
@@ -85,6 +88,37 @@ public class MemberUserController {
         return success(true);
     }
 
+    @GetMapping("/select-page")
+    @Operation(summary = "获得可选择的会员分页")
+    @PreAuthorize("@ss.hasPermission('member:user:query')")
+    public CommonResult<PageResult<MemberUserRespVO>> getUserSelectPage(@Valid MemberUserPageReqVO pageReqVO) {
+        pageReqVO.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        PageResult<MemberUserDO> pageResult = memberUserService.getUserPage(pageReqVO);
+        return success(new PageResult<>(convertList(pageResult.getList(), this::convertUserSelectRespVO),
+                pageResult.getTotal()));
+    }
+
+    @GetMapping("/list-by-ids")
+    @Operation(summary = "获得会员用户列表")
+    @Parameter(name = "ids", description = "用户编号集合", required = true, example = "1024,2048")
+    @PreAuthorize("@ss.hasPermission('member:user:query')")
+    public CommonResult<List<MemberUserRespVO>> getUserList(@RequestParam("ids") @Size(max = 100) Collection<Long> ids) {
+        List<MemberUserDO> users = memberUserService.getUserList(ids);
+        return success(convertList(users, this::convertUserSelectRespVO));
+    }
+
+    private MemberUserRespVO convertUserSelectRespVO(MemberUserDO user) {
+        if (user == null) {
+            return null;
+        }
+        MemberUserRespVO respVO = new MemberUserRespVO();
+        respVO.setId(user.getId());
+        respVO.setNickname(user.getNickname());
+        respVO.setAvatar(user.getAvatar());
+        respVO.setMobile(user.getMobile());
+        return respVO;
+    }
+
     @GetMapping("/get")
     @Operation(summary = "获得会员用户")
     @Parameter(name = "id", description = "编号", required = true, example = "1024")
@@ -96,7 +130,7 @@ public class MemberUserController {
         }
         MemberUserRespVO userVO = MemberUserConvert.INSTANCE.convert03(user);
         if (user.getLevelId() != null) {
-            MemberLevelDO level = memberLevelService.getLevel(userVO.getId());
+            MemberLevelDO level = memberLevelService.getLevel(userVO.getLevelId());
             if (level != null) {
                 userVO.setLevelName(level.getName());
             }

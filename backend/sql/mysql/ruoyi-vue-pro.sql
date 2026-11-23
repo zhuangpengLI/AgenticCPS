@@ -3690,6 +3690,9 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' A
 INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
 SELECT 'cps', 'v2.1.12', '2026-10-28 22:01:10', 'cps-update.sql', '初始化唯品会开放平台（VOP）官方OpenAPI供应商配置与推广位PID绑定', 'SUCCESS', 0, b'0', 'system', 'system'
 WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.12' AND `schema_update_time` = '2026-10-28 22:01:10');
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'ai', 'v2.2.2', '2026-11-23 16:35:56', 'ai-update.sql', '同步合并 upstream AI 模块（短剧制作、语音识别、文字识别、AI PPT、语音合成与AI视频全量表结构）', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'ai' AND `version` = 'v2.2.2' AND `schema_update_time` = '2026-11-23 16:35:56');
 COMMIT;
 
 

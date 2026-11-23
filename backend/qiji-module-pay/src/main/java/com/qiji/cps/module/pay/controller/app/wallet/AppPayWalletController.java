@@ -19,9 +19,6 @@ import jakarta.annotation.Resource;
 import static com.qiji.cps.framework.common.pojo.CommonResult.success;
 import static com.qiji.cps.framework.security.core.util.SecurityFrameworkUtils.getLoginUserId;
 
-/**
- * @author jason
- */
 @Tag(name = "用户 APP - 钱包")
 @RestController
 @RequestMapping("/pay/wallet")

@@ -51,4 +51,8 @@ public interface SocialUserApi {
      */
     SocialUserRespDTO getSocialUserByCode(Integer userType, Integer socialType, String code, String state);
 
+    default SocialUserRespDTO getSocialUserByCode(Integer userType, Integer socialType, String code, String state, String redirectUri) {
+        return getSocialUserByCode(userType, socialType, code, state);
+    }
+
 }

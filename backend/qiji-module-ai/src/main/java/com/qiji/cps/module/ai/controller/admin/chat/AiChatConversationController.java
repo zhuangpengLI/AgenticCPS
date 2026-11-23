@@ -15,7 +15,7 @@ import com.qiji.cps.module.ai.service.chat.AiChatConversationService;
 import com.qiji.cps.module.ai.service.chat.AiChatMessageService;
 import com.qiji.cps.module.ai.service.chat.tool.AiChatToolAction;
 import com.qiji.cps.module.ai.service.chat.tool.AiChatToolActionService;
-import com.fhs.core.trans.anno.TransMethodResult;
+import org.dromara.core.trans.anno.TransMethodResult;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;

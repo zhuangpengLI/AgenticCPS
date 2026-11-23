@@ -12,7 +12,7 @@ import static com.qiji.cps.module.pay.dal.redis.RedisKeyConstants.PAY_NOTIFY_LOC
 /**
  * 支付通知的锁 Redis DAO
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @Repository
 public class PayNotifyLockRedisDAO {

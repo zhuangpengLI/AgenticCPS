@@ -12,7 +12,7 @@ import java.util.Map;
 /**
  * 支付客户端，用于对接各支付渠道的 SDK，实现发起支付、退款等功能
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 public interface PayClient<Config> {
 
@@ -57,6 +57,14 @@ public interface PayClient<Config> {
      * @return 支付订单信息
      */
     PayOrderRespDTO getOrder(String outTradeNo);
+
+    /**
+     * 关闭支付订单
+     *
+     * @param outTradeNo 外部订单号
+     * @return 关闭结果
+     */
+    PayOrderRespDTO closeOrder(String outTradeNo);
 
     // ============ 退款相关 ==========
 

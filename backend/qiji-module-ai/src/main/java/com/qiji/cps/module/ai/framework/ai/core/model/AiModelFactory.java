@@ -2,8 +2,13 @@ package com.qiji.cps.module.ai.framework.ai.core.model;
 
 import com.qiji.cps.module.ai.enums.model.AiPlatformEnum;
 import com.qiji.cps.module.ai.framework.ai.core.model.midjourney.api.MidjourneyApi;
+import com.qiji.cps.module.ai.framework.ai.core.model.speech.AiSpeechModel;
 import com.qiji.cps.module.ai.framework.ai.core.model.suno.api.SunoApi;
+import com.qiji.cps.module.ai.framework.ai.core.model.tencent.api.TencentTtsApi;
 import com.qiji.cps.module.ai.framework.ai.core.model.jev.TypeSafeJevClient;
+import com.qiji.cps.module.ai.framework.ai.core.ocr.OcrModel;
+import com.volcengine.ark.runtime.service.ArkService;
+import org.springframework.ai.audio.transcription.TranscriptionModel;
 import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.embedding.EmbeddingModel;
 import org.springframework.ai.image.ImageModel;
@@ -81,7 +86,11 @@ public interface AiModelFactory {
      * @param url API URL
      * @return ImageModel 对象
      */
-    ImageModel getOrCreateImageModel(AiPlatformEnum platform, String apiKey, String url);
+    ImageModel getOrCreateImageModel(AiPlatformEnum platform, String apiKey, String url, String model);
+
+    default ImageModel getOrCreateImageModel(AiPlatformEnum platform, String apiKey, String url) {
+        return getOrCreateImageModel(platform, apiKey, url, null);
+    }
 
     /**
      * 基于指定配置，获得 MidjourneyApi 对象
@@ -104,6 +113,57 @@ public interface AiModelFactory {
      * @return SunoApi 对象
      */
     SunoApi getOrCreateSunoApi(String apiKey, String url);
+
+    /**
+     * 基于指定配置，获得火山方舟 ArkService 对象（豆包 Seedream 绘图）
+     *
+     * @param apiKey API Key
+     * @param url API URL，允许空
+     * @return ArkService 对象
+     */
+    ArkService getOrCreateArkService(String apiKey, String url);
+
+    /**
+     * 基于指定配置，获得语音合成的 AiSpeechModel 对象
+     *
+     * @param platform 平台
+     * @param apiKey API KEY
+     * @param url API URL，允许空
+     * @param model 模型标识
+     * @return AiSpeechModel 对象
+     */
+    AiSpeechModel getOrCreateTextToSpeechModel(AiPlatformEnum platform, String apiKey, String url, String model);
+
+    /**
+     * 基于指定配置，获得语音识别的 TranscriptionModel 对象
+     *
+     * @param platform 平台
+     * @param apiKey API KEY
+     * @param url API URL，允许空
+     * @param model 模型标识
+     * @return TranscriptionModel 对象
+     */
+    TranscriptionModel getOrCreateTranscriptionModel(AiPlatformEnum platform, String apiKey, String url, String model);
+
+    /**
+     * 基于指定配置，获得腾讯云语音合成 TencentTtsApi 对象
+     *
+     * @param apiKey API KEY
+     * @param url API URL
+     * @return TencentTtsApi 对象
+     */
+    TencentTtsApi getOrCreateTencentTtsApi(String apiKey, String url);
+
+    /**
+     * 基于指定配置，获得文字识别的 OcrModel 对象
+     *
+     * @param platform 平台
+     * @param apiKey API KEY
+     * @param url API URL
+     * @param model 模型标识
+     * @return OcrModel 对象
+     */
+    OcrModel getOrCreateOcrModel(AiPlatformEnum platform, String apiKey, String url, String model);
 
     /**
      * 基于指定配置，获得 EmbeddingModel 对象

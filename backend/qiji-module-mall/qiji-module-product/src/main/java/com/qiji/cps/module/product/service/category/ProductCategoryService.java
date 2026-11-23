@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * 商品分类 Service 接口
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 public interface ProductCategoryService {
 

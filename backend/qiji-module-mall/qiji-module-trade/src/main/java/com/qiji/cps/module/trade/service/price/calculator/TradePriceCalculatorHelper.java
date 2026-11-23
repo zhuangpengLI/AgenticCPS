@@ -1,6 +1,7 @@
 package com.qiji.cps.module.trade.service.price.calculator;
 
 import cn.hutool.core.lang.Assert;
+import cn.hutool.core.util.ObjectUtil;
 import cn.hutool.core.util.StrUtil;
 import com.qiji.cps.framework.common.util.collection.CollectionUtils;
 import com.qiji.cps.module.product.api.sku.dto.ProductSkuRespDTO;
@@ -24,7 +25,7 @@ import static java.util.Collections.singletonList;
  *
  * 主要实现对 {@link TradePriceCalculateRespBO} 计算结果的操作
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 public class TradePriceCalculatorHelper {
 
@@ -61,7 +62,7 @@ public class TradePriceCalculatorHelper {
             // spu 信息
             orderItem.setSpuName(spu.getName()).setCategoryId(spu.getCategoryId())
                     .setDeliveryTypes(spu.getDeliveryTypes()).setDeliveryTemplateId(spu.getDeliveryTemplateId())
-                    .setGivePoint(spu.getGiveIntegral()).setUsePoint(0);
+                    .setGivePoint(ObjectUtil.defaultIfNull(spu.getGiveIntegral(), 0)).setUsePoint(0);
             if (StrUtil.isBlank(orderItem.getPicUrl())) {
                 orderItem.setPicUrl(spu.getPicUrl());
             }

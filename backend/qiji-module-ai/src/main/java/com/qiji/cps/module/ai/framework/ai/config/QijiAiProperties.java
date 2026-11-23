@@ -322,6 +322,11 @@ public class QijiAiProperties {
 
         private boolean enable;
 
+        /**
+         * 平台，默认 DeepSeek
+         */
+        private com.qiji.cps.module.ai.framework.ai.core.webserch.AiWebSearchPlatformEnum platform = com.qiji.cps.module.ai.framework.ai.core.webserch.AiWebSearchPlatformEnum.DEEPSEEK;
+
         private String apiKey;
 
     }

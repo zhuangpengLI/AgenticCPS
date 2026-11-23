@@ -15,7 +15,7 @@ import com.qiji.cps.module.trade.enums.order.TradeOrderTypeEnum;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
+import com.baomidou.mybatisplus.extension.handlers.Jackson3TypeHandler;
 import lombok.*;
 
 import java.time.LocalDateTime;
@@ -25,7 +25,7 @@ import java.util.Map;
 /**
  * 交易订单 DO
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @TableName(value = "trade_order", autoResultMap = true)
 @KeySequence("trade_order_seq") // 用于 Oracle、PostgreSQL、Kingbase、DB2、H2 数据库的主键自增。如果是 MySQL 等数据库，可不写。
@@ -304,7 +304,7 @@ public class TradeOrderDO extends BaseDO {
      *
      * 目的：用于订单支付后赠送优惠券
      */
-    @TableField(typeHandler = JacksonTypeHandler.class)
+    @TableField(typeHandler = Jackson3TypeHandler.class)
     private Map<Long, Integer> giveCouponTemplateCounts;
     /**
      * 赠送的优惠劵编号

@@ -8,18 +8,17 @@ import com.qiji.cps.module.pay.framework.pay.core.client.PayClientConfig;
 import com.qiji.cps.framework.tenant.core.db.TenantBaseDO;
 import com.qiji.cps.module.pay.dal.dataobject.app.PayAppDO;
 import com.qiji.cps.module.pay.framework.pay.core.client.impl.NonePayClientConfig;
-import com.qiji.cps.module.pay.framework.pay.core.client.impl.alipay.AlipayAppPayClient;
 import com.qiji.cps.module.pay.framework.pay.core.client.impl.alipay.AlipayPayClientConfig;
 import com.qiji.cps.module.pay.framework.pay.core.client.impl.weixin.WxPayClientConfig;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
 import com.baomidou.mybatisplus.extension.handlers.AbstractJsonTypeHandler;
-import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
 import com.fasterxml.jackson.core.type.TypeReference;
 import lombok.*;
 
 import java.lang.reflect.Field;
+import java.util.Map;
 
 /**
  * 支付渠道 DO
@@ -27,7 +26,7 @@ import java.lang.reflect.Field;
  *
  * 即 PayAppDO : PayChannelDO = 1 : n
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @TableName(value = "pay_channel", autoResultMap = true)
 @KeySequence("pay_channel_seq") // 用于 Oracle、PostgreSQL、Kingbase、DB2、H2 数据库的主键自增。如果是 MySQL 等数据库，可不写。
@@ -94,8 +93,15 @@ public class PayChannelDO extends TenantBaseDO {
             }
 
             // 兼容老版本的包路径
-            String className = JsonUtils.parseObject(json, "@class", String.class);
-            className = StrUtil.subAfter(className, ".", true);
+            Map<String, Object> values = JsonUtils.parseObjectQuietly(json, new TypeReference<Map<String, Object>>() {});
+            Object type = values != null ? values.get("@class") : null;
+            if (!(type instanceof String)) {
+                throw new IllegalArgumentException("缺少 PayClientConfig 类型");
+            }
+            String className = StrUtil.subAfter((String) type, ".", true);
+            if (StrUtil.isEmpty(className)) {
+                throw new IllegalArgumentException("缺少 PayClientConfig 类型");
+            }
             switch (className) {
                 case "AlipayPayClientConfig":
                     return JsonUtils.parseObject2(json, AlipayPayClientConfig.class);
@@ -104,7 +110,7 @@ public class PayChannelDO extends TenantBaseDO {
                 case "NonePayClientConfig":
                     return JsonUtils.parseObject2(json, NonePayClientConfig.class);
                 default:
-                    throw new IllegalArgumentException("未知的 PayClientConfig 类型：" + json);
+                    throw new IllegalArgumentException("未知的 PayClientConfig 类型");
             }
         }
 

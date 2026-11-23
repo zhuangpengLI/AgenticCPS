@@ -11,7 +11,7 @@ import java.util.List;
 /**
  * 优惠劵 Response DTO
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @Data
 public class CouponRespDTO {

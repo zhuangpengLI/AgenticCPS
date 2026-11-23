@@ -21,7 +21,10 @@ public enum AiModelTypeEnum implements ArrayValuable<Integer> {
     VIDEO(4, "视频"),
     EMBEDDING(5, "向量"),
     RERANK(6, "重排序"),
-    EVALUATION(7, "评估");
+    MUSIC(7, "音乐"),
+    OCR(8, "文字识别"),
+    ASR(9, "语音识别"),
+    EVALUATION(10, "评估");
 
     /**
      * 类型

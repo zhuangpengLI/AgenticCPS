@@ -21,8 +21,14 @@ public class MemberUserPageReqVO extends PageParam {
     @Schema(description = "手机号", example = "15601691300")
     private String mobile;
 
+    @Schema(description = "邮箱", example = "member@iocoder.cn")
+    private String email;
+
     @Schema(description = "用户昵称", example = "李四")
     private String nickname;
+
+    @Schema(description = "状态", example = "0")
+    private Integer status;
 
     @Schema(description = "最后登录时间")
     @DateTimeFormat(pattern = FORMAT_YEAR_MONTH_DAY_HOUR_MINUTE_SECOND)

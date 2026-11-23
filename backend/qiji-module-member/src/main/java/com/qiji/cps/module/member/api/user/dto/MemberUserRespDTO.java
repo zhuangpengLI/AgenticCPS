@@ -55,5 +55,13 @@ public class MemberUserRespDTO {
      * 积分
      */
     private Integer point;
+    /**
+     * 邮箱
+     */
+    private String email;
+    /**
+     * 个人简介
+     */
+    private String introduction;
 
 }

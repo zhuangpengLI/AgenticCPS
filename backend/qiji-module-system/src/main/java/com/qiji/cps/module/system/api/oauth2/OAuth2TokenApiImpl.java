@@ -36,6 +36,11 @@ public class OAuth2TokenApiImpl implements OAuth2TokenCommonApi {
     }
 
     @Override
+    public void removeAccessToken(Long userId, Integer userType) {
+        oauth2TokenService.removeAccessToken(userId, userType);
+    }
+
+    @Override
     public OAuth2AccessTokenRespDTO removeAccessToken(String accessToken) {
         OAuth2AccessTokenDO accessTokenDO = oauth2TokenService.removeAccessToken(accessToken);
         return BeanUtils.toBean(accessTokenDO, OAuth2AccessTokenRespDTO.class);

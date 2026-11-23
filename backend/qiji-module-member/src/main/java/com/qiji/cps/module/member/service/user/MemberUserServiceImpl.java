@@ -8,6 +8,7 @@ import com.qiji.cps.framework.common.enums.CommonStatusEnum;
 import com.qiji.cps.framework.common.enums.UserTypeEnum;
 import com.qiji.cps.framework.common.pojo.PageResult;
 import com.qiji.cps.framework.common.util.object.BeanUtils;
+import com.qiji.cps.framework.common.biz.system.oauth2.OAuth2TokenCommonApi;
 import com.qiji.cps.module.member.controller.admin.user.vo.MemberUserPageReqVO;
 import com.qiji.cps.module.member.controller.admin.user.vo.MemberUserUpdatePasswordReqVO;
 import com.qiji.cps.module.member.controller.admin.user.vo.MemberUserUpdateReqVO;
@@ -39,6 +40,7 @@ import java.util.List;
 import static com.qiji.cps.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static com.qiji.cps.framework.common.util.servlet.ServletUtils.getClientIP;
 import static com.qiji.cps.module.member.enums.ErrorCodeConstants.*;
+import static com.qiji.cps.module.member.enums.ErrorCodeConstants.USER_EMAIL_USED;
 
 /**
  * 会员 User Service 实现类
@@ -58,6 +60,8 @@ public class MemberUserServiceImpl implements MemberUserService {
 
     @Resource
     private SocialClientApi socialClientApi;
+    @Resource
+    private OAuth2TokenCommonApi oauth2TokenApi;
 
     @Resource
     private PasswordEncoder passwordEncoder;
@@ -89,6 +93,37 @@ public class MemberUserServiceImpl implements MemberUserService {
 
     @Override
     @Transactional(rollbackFor = Exception.class)
+    public MemberUserDO createUserForRegister(String mobile, String nickname, String password,
+                                              String registerIp, Integer terminal) {
+        validateMobileUnique(null, mobile);
+
+        MemberUserDO user = new MemberUserDO();
+        user.setMobile(mobile);
+        user.setStatus(CommonStatusEnum.ENABLE.getStatus());
+        user.setPassword(encodePassword(password));
+        user.setRegisterIp(registerIp).setRegisterTerminal(terminal);
+        user.setNickname(nickname);
+        if (StrUtil.isEmpty(nickname)) {
+            user.setNickname("用户" + RandomUtil.randomNumbers(6));
+        }
+        memberUserMapper.insert(user);
+
+        sendUserCreateMessageAfterCommit(user.getId());
+        return user;
+    }
+
+    private void sendUserCreateMessageAfterCommit(Long userId) {
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+
+            @Override
+            public void afterCommit() {
+                memberUserProducer.sendUserCreateMessage(userId);
+            }
+
+        });
+    }
+
+    @Override
     public MemberUserDO createUser(String nickname, String avtar, String registerIp, Integer terminal) {
         return createUser(null, nickname, avtar, registerIp, terminal);
     }
@@ -111,14 +146,7 @@ public class MemberUserServiceImpl implements MemberUserService {
         memberUserMapper.insert(user);
 
         // 发送 MQ 消息：用户创建
-        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
-
-            @Override
-            public void afterCommit() {
-                memberUserProducer.sendUserCreateMessage(user.getId());
-            }
-
-        });
+        sendUserCreateMessageAfterCommit(user.getId());
         return user;
     }
 
@@ -143,8 +171,13 @@ public class MemberUserServiceImpl implements MemberUserService {
 
     @Override
     public void updateUser(Long userId, AppMemberUserUpdateReqVO reqVO) {
+        validateUserExists(userId);
+        validateEmailUnique(userId, reqVO.getEmail());
         MemberUserDO updateObj = BeanUtils.toBean(reqVO, MemberUserDO.class).setId(userId);
         memberUserMapper.updateById(updateObj);
+        if (CommonStatusEnum.isDisable(updateObj.getStatus())) {
+            oauth2TokenApi.removeAccessToken(updateObj.getId(), UserTypeEnum.MEMBER.getValue());
+        }
     }
 
     @Override
@@ -249,10 +282,14 @@ public class MemberUserServiceImpl implements MemberUserService {
         validateUserExists(updateReqVO.getId());
         // 校验手机唯一
         validateMobileUnique(updateReqVO.getId(), updateReqVO.getMobile());
+        validateEmailUnique(updateReqVO.getId(), updateReqVO.getEmail());
 
         // 更新
         MemberUserDO updateObj = MemberUserConvert.INSTANCE.convert(updateReqVO);
         memberUserMapper.updateById(updateObj);
+        if (CommonStatusEnum.isDisable(updateObj.getStatus())) {
+            oauth2TokenApi.removeAccessToken(updateObj.getId(), UserTypeEnum.MEMBER.getValue());
+        }
     }
 
     @VisibleForTesting
@@ -265,6 +302,23 @@ public class MemberUserServiceImpl implements MemberUserService {
             throw exception(USER_NOT_EXISTS);
         }
         return user;
+    }
+
+    @VisibleForTesting
+    void validateEmailUnique(Long id, String email) {
+        if (StrUtil.isBlank(email)) {
+            return;
+        }
+        MemberUserDO user = memberUserMapper.selectByEmail(email);
+        if (user == null) {
+            return;
+        }
+        if (id == null) {
+            throw exception(USER_EMAIL_USED, email);
+        }
+        if (!user.getId().equals(id)) {
+            throw exception(USER_EMAIL_USED, email);
+        }
     }
 
     @VisibleForTesting

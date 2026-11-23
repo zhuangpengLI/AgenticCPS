@@ -27,7 +27,7 @@ public class TradeConfigController {
     @Resource
     private TradeConfigService tradeConfigService;
 
-    @Value("${qiji.tencent-lbs-key}")
+    @Value("${qiji.tencent-lbs-key:${yudao.tencent-lbs-key:}}")
     private String tencentLbsKey;
 
     @PutMapping("/save")
