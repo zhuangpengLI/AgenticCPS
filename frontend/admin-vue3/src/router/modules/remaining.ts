@@ -766,11 +766,23 @@ const remainingRouter: AppRouteRecordRaw[] = [
         }
       },
       {
+        path: 'skill-legacy',
+        component: () => import('@/views/ai/skillLegacy/index.vue'),
+        name: 'AiSkillLegacy',
+        meta: {
+          title: '业务 Skills 编排（兼容）',
+          hidden: true,
+          canTo: true,
+          noCache: false
+        }
+      },
+      {
         path: 'skill-package',
         component: () => import('@/views/ai/skillPackage/index.vue'),
         name: 'AiSkillPackage',
         meta: {
-          title: '文件型 Skills',
+          title: 'Skills 管理',
+          hidden: true,
           icon: 'ep:folder-opened',
           noCache: false
         }
@@ -784,7 +796,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
           hidden: true,
           canTo: true,
           noCache: true,
-          activeMenu: '/ai/skill-package'
+          activeMenu: '/ai/skill'
         }
       },
       ...aiMediaRoutes

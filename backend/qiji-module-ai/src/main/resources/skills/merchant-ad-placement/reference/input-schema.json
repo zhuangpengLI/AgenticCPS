@@ -1,0 +1,104 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agenticcps.local/schemas/skills/merchant-ad-placement/input-schema.json",
+  "title": "商家投放策略用户输入契约",
+  "description": "定义商家投放分析、素材策划与待确认转链诉求的标准入参。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["productNeed"],
+  "properties": {
+    "productNeed": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 120,
+      "description": "待推广的商品名称、型号或品类"
+    },
+    "campaignGoal": {
+      "type": "string",
+      "enum": ["increase_conversion", "clear_inventory", "maximize_rebate", "new_product_launch", "brand_exposure"],
+      "default": "increase_conversion",
+      "description": "投放目标"
+    },
+    "targetAudience": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "目标人群描述，例如：高校学生、新锐宝妈、职场通勤人群"
+    },
+    "channels": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["community", "short_video", "live_stream", "article", "app_push"]
+      },
+      "uniqueItems": true,
+      "minItems": 1,
+      "maxItems": 5,
+      "description": "计划投放的分发渠道"
+    },
+    "preferredPlatforms": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["taobao", "jd", "pdd", "douyin"]
+      },
+      "uniqueItems": true,
+      "minItems": 1,
+      "maxItems": 4,
+      "description": "偏好商品来源平台"
+    },
+    "priceMin": {
+      "type": "number",
+      "minimum": 0,
+      "description": "目标商品最低券后价（元）"
+    },
+    "priceMax": {
+      "type": "number",
+      "minimum": 0,
+      "description": "目标商品最高券后价（元）"
+    },
+    "adBudget": {
+      "type": "number",
+      "minimum": 0,
+      "description": "参考推广预算（元），仅用于预算分配方案测算，不触发真实扣费"
+    },
+    "needPromotionLink": {
+      "type": "boolean",
+      "default": false,
+      "description": "是否计划进一步生成推广链接（触发前仍须用户确认）"
+    },
+    "selectedGoods": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platformCode", "goodsId"],
+      "properties": {
+        "platformCode": {
+          "type": "string",
+          "enum": ["taobao", "jd", "pdd", "douyin"]
+        },
+        "goodsId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "goodsSign": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "adzoneId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "description": "拟申请转链的目标商品标识"
+    },
+    "outputFormat": {
+      "type": "string",
+      "enum": ["markdown", "json"],
+      "default": "markdown",
+      "description": "输出格式，默认中文 Markdown"
+    }
+  }
+}

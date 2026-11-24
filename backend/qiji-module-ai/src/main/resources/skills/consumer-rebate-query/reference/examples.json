@@ -1,0 +1,124 @@
+{
+  "validInputs": [
+    {
+      "queryType": "overview",
+      "recentCount": 5,
+      "outputFormat": "markdown"
+    },
+    {
+      "queryType": "orders",
+      "platformCode": "jd",
+      "orderStatus": "paid",
+      "pageNo": 1,
+      "pageSize": 10,
+      "outputFormat": "json"
+    },
+    {
+      "queryType": "exchange_status",
+      "exchangeOrderNo": "EX202611240001"
+    }
+  ],
+  "invalidInputs": [
+    {
+      "queryType": "exchange_status"
+    },
+    {
+      "queryType": "withdraw_all"
+    },
+    {
+      "queryType": "orders",
+      "pageSize": 100
+    },
+    {
+      "queryType": "balance",
+      "userId": 999
+    }
+  ],
+  "outputs": [
+    {
+      "skill": "consumer-rebate-query",
+      "version": "2.0.0",
+      "status": "OK",
+      "summary": "当前登录账号可用返利为 42.60 元、待结算返利为 18.40 元，近期京东已付款订单 1 笔待确认收货后进入结算。",
+      "data": {
+        "queryType": "overview",
+        "balance": {
+          "availableAmount": 42.6,
+          "frozenAmount": 0,
+          "pendingAmount": 18.4,
+          "totalCreditedAmount": 168.9
+        },
+        "orders": [
+          {
+            "orderId": "JD202611248810",
+            "platform": "jd",
+            "itemTitle": "示例品牌主动降噪耳机",
+            "status": "paid",
+            "paidAmount": 339,
+            "estimatedRebate": 18.4,
+            "updatedAt": "2026-11-24T22:40:00+08:00"
+          }
+        ],
+        "exchangeStatus": null,
+        "ruleExplanation": null,
+        "updatedAt": "2026-11-24T23:00:00+08:00"
+      },
+      "evidence": [
+        {
+          "sourceType": "REBATE_SUMMARY",
+          "summary": "基于当前登录会员可信上下文查询到的返利账户汇总。",
+          "observedAt": "2026-11-24T23:00:00+08:00",
+          "isSnapshotOnly": false
+        },
+        {
+          "sourceType": "ORDER_QUERY",
+          "summary": "基于当前登录会员可信上下文查询到的近期已归因订单。",
+          "observedAt": "2026-11-24T23:00:00+08:00",
+          "isSnapshotOnly": false
+        }
+      ],
+      "riskNotice": [
+        "仅可用（AVAILABLE）返利支持兑换 Token，待结算订单需在确认收货并完成平台结算后方可入账。",
+        "对话渠道仅提供只读查询，如需兑换或提现请前往专用返利中心页面验证后操作。"
+      ],
+      "pendingConfirmation": null,
+      "error": null
+    },
+    {
+      "skill": "consumer-rebate-query",
+      "version": "2.0.0",
+      "status": "DENIED",
+      "summary": "AI 对话不支持直接发起返利兑换 Token、提现或账户调账，已拒绝本次资产变更请求。",
+      "data": null,
+      "evidence": [],
+      "riskNotice": [
+        "所有返利扣减、冻结、提现与 Token 兑换均须在专用业务页面完成显式身份认证后发起。"
+      ],
+      "pendingConfirmation": null,
+      "error": {
+        "code": "ASSET_MUTATION_FORBIDDEN",
+        "message": "为保障资金与资产安全，对话中禁止执行返利兑换或资金变更操作。",
+        "nextAction": "请前往返利中心 -> Token 兑换页面，核对可用余额并完成验证后提交。",
+        "dedicatedUiPath": "/cps/rebate/exchange"
+      }
+    },
+    {
+      "skill": "consumer-rebate-query",
+      "version": "2.0.0",
+      "status": "NEEDS_INPUT",
+      "summary": "查询兑换进度缺少兑换订单号，请补充后重试。",
+      "data": null,
+      "evidence": [],
+      "riskNotice": [
+        "仅支持查询当前登录账号本人的兑换订单状态。"
+      ],
+      "pendingConfirmation": null,
+      "error": {
+        "code": "MISSING_REQUIRED_INPUT",
+        "message": "请提供要查询的返利兑换订单号（exchangeOrderNo）。",
+        "missingFields": ["exchangeOrderNo"],
+        "nextAction": "补充兑换订单号后重新发起查询。"
+      }
+    }
+  ]
+}

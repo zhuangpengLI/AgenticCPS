@@ -1,9 +1,11 @@
 package com.qiji.cps.framework.mybatis.core.type;
 
 import cn.hutool.core.lang.Assert;
+import cn.hutool.crypto.CryptoException;
 import cn.hutool.crypto.SecureUtil;
 import cn.hutool.crypto.symmetric.AES;
 import cn.hutool.extra.spring.SpringUtil;
+import lombok.extern.slf4j.Slf4j;
 import org.apache.ibatis.type.BaseTypeHandler;
 import org.apache.ibatis.type.JdbcType;
 
@@ -18,6 +20,7 @@ import java.sql.SQLException;
  *
  * @author AgenticCPS源码
  */
+@Slf4j
 public class EncryptTypeHandler extends BaseTypeHandler<String> {
 
     private static final String ENCRYPTOR_PROPERTY_NAME = "mybatis-plus.encryptor.password";
@@ -48,10 +51,16 @@ public class EncryptTypeHandler extends BaseTypeHandler<String> {
     }
 
     private static String decrypt(String value) {
-        if (value == null) {
-            return null;
+        if (value == null || value.isEmpty()) {
+            return value;
         }
-        return getEncryptor().decryptStr(value);
+        AES encryptor = getEncryptor();
+        try {
+            return encryptor.decryptStr(value);
+        } catch (CryptoException | IllegalArgumentException ex) {
+            log.warn("[decrypt][字段解密失败，降级返回原值，请检查是否写入明文或密钥不一致({})]", ex.getMessage());
+            return value;
+        }
     }
 
     public static String encrypt(String rawValue) {

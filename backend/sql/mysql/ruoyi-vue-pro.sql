@@ -3717,6 +3717,9 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'ai' AN
 INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
 SELECT 'ai', 'v2.2.6', '2026-11-24 20:55:57', 'ai-update.sql', '合并模板文件型Skills技能包管理、角色绑定与只读对话能力', 'SUCCESS', 0, b'0', 'system', 'system'
 WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'ai' AND `version` = 'v2.2.6' AND `schema_update_time` = '2026-11-24 20:55:57');
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'ai', 'v2.2.7', '2026-11-24 22:11:59', 'ai-update.sql', '现有Skills菜单默认使用新版文件管理界面并兼容旧查询维护权限', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'ai' AND `version` = 'v2.2.7' AND `schema_update_time` = '2026-11-24 22:11:59');
 COMMIT;
 
 

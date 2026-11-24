@@ -1,0 +1,88 @@
+formatVersion: 1
+executionMode: REFERENCE_ONLY
+skill: skill-creator
+version: "2.0.0"
+riskLevel: READ_ONLY
+confirmationPolicy: NONE
+notice: "本文件为模型按需读取的元技能参考流程规范，不会被服务器作为可执行脚本运行。"
+
+identityPolicy:
+  source: TRUSTED_SERVER_CONTEXT_ONLY
+  rejectedInputFields:
+    - memberId
+    - userId
+    - tenantId
+    - allowMutation
+    - toolContext
+    - member_id
+    - user_id
+    - tenant_id
+
+toolDependencies:
+  - name: read_skill
+    riskLevel: READ_ONLY
+    optional: true
+    purpose: 审计或升级时读取当前角色已授权技能包的 SKILL.md 与文件清单
+    parameterMap:
+      skillName: name
+  - name: read_skill_file
+    riskLevel: READ_ONLY
+    optional: true
+    purpose: 审计或升级时按相对路径读取技能包内的流程与契约文件
+    parameterMap:
+      skillName: name
+
+steps:
+  - id: validate_blueprint_request
+    name: 校验设计/审计意图与红线
+    mode: READ_ONLY
+    description: 校验输入符合 reference/input-schema.json；检查是否企图设计对话资金/资产变更（ASSET_WRITE）或后台越权（ADMIN）技能。
+    guardrails:
+      - 缺少 goal 时返回 NEEDS_INPUT。
+      - 检测到越权身份字段时返回 DENIED（UNTRUSTED_IDENTITY）。
+      - 要求在 AI 对话中直接执行资金/返利/Token 变更、SQL 执行或凭证修改时返回 DENIED（POLICY_VIOLATION），并给出专用 UI 方案。
+    outputKey: validatedSpecRequest
+
+  - id: inspect_existing_skill_if_needed
+    name: 按需读取现有技能包（审计或升级模式）
+    mode: READ_ONLY
+    description: 在 audit 或 upgrade 模式下，若提供已授权的 skillName，可调用 read_skill 与 read_skill_file 读取现存资产进行逐项比对。
+    tools:
+      - read_skill
+      - read_skill_file
+    guardrails:
+      - 只能读取当前会话已授权技能包，不得尝试路径穿越或越租户访问。
+      - 本技能不执行任何写库、改文件或授予角色绑定操作。
+    outputKey: existingArtifacts
+
+  - id: build_package_blueprint
+    name: 生成新版六件套蓝图与合规清单
+    mode: DRAFT
+    description: 输出标准目录结构、SKILL.md 头信息与正文要点、REFERENCE_ONLY 流程草案、输入输出 Schema 约束、确认策略和验收测试用例清单。
+    guardrails:
+      - 强制包含 additionalProperties: false 与身份字段拒绝清单。
+      - 强制区分 OK 与非 OK 状态，避免失败响应冒充成功数据。
+      - 对外输出模板禁止暴露内部工具编码、MCP 标识与密钥。
+    outputKey: skillBlueprint
+
+  - id: render_creator_output
+    name: 输出设计蓝图或合规审计报告
+    mode: READ_ONLY
+    description: 默认按 reference/output-template.md 输出中文设计/审计报告；要求 JSON 时严格遵循 reference/output-schema.json。
+    guardrails:
+      - 明确提示新技能包仍需通过人工评审、契约测试与管理员受控发布流程上线。
+    outputKey: finalOutput
+
+onFailure:
+  MISSING_REQUIRED_INPUT:
+    status: NEEDS_INPUT
+    action: 提示补充技能业务目标（goal）以及期望的适用场景或风险级别。
+  UNTRUSTED_IDENTITY:
+    status: DENIED
+    action: 拒绝包含越权身份或权限覆盖字段的请求。
+  POLICY_VIOLATION:
+    status: DENIED
+    action: 拒绝生成违反零资产变更、直接 SQL 或绕过确认策略的不合规技能，并说明合规改造方向。
+  SKILL_NOT_ACCESSIBLE:
+    status: FAILED
+    action: 说明指定技能包不存在或当前角色未授权读取，无法完成在线审计。

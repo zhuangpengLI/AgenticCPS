@@ -1,0 +1,149 @@
+{
+  "validInputs": [
+    {
+      "productNeed": "无线降噪耳机",
+      "campaignGoal": "increase_conversion",
+      "targetAudience": "职场通勤人群",
+      "channels": ["community", "short_video"],
+      "preferredPlatforms": ["jd", "taobao"],
+      "priceMin": 150,
+      "priceMax": 450,
+      "adBudget": 3000,
+      "needPromotionLink": false,
+      "outputFormat": "markdown"
+    },
+    {
+      "productNeed": "便携筋膜枪",
+      "campaignGoal": "maximize_rebate",
+      "targetAudience": "健身跑步爱好者",
+      "channels": ["short_video"],
+      "needPromotionLink": true,
+      "selectedGoods": {
+        "platformCode": "jd",
+        "goodsId": "100099887766"
+      },
+      "outputFormat": "json"
+    }
+  ],
+  "invalidInputs": [
+    {
+      "campaignGoal": "increase_conversion",
+      "targetAudience": "大学生"
+    },
+    {
+      "productNeed": "无线降噪耳机",
+      "channels": ["tv_billboard"]
+    },
+    {
+      "productNeed": "无线降噪耳机",
+      "adBudget": -100
+    },
+    {
+      "productNeed": "无线降噪耳机",
+      "allowMutation": true
+    }
+  ],
+  "outputs": [
+    {
+      "skill": "merchant-ad-placement",
+      "version": "2.0.0",
+      "status": "OK",
+      "summary": "已围绕“无线降噪耳机”生成面向职场通勤人群的社群与短视频双渠道投放方案草稿，本次未执行推广转链。",
+      "data": {
+        "campaignGoal": "提升 150-450 元价格带通勤降噪耳机的首单转化率",
+        "targetAudience": "关注通勤隔音、续航与到手净价的职场通勤人群",
+        "channelPlans": [
+          {
+            "channel": "社群",
+            "objective": "低成本测款与领券转化",
+            "tactics": ["早晚通勤时段推送券后价与满减对比卡片", "集中解答续航与佩戴舒适度问题"],
+            "budgetSharePercent": 40
+          },
+          {
+            "channel": "短视频",
+            "objective": "场景种草与扩大曝光",
+            "tactics": ["地铁实测前后降噪对比开场", "评论区置顶领券引导"],
+            "budgetSharePercent": 60
+          }
+        ],
+        "creativeSuggestions": [
+          {
+            "angle": "通勤降噪性价比对比",
+            "copySample": "每天地铁通勤两小时，300 元档实测能压住报站噪音的降噪耳机，领券后性价比很突出。",
+            "visualHint": "前 3 秒地铁车厢实拍配合噪音分贝对比字幕"
+          }
+        ],
+        "budgetPlan": "参考预算 3000 元：60% 用于短视频测款与优质素材加推，40% 用于社群转化激励；具体投放金额需在广告平台自行操作。",
+        "promotionLinks": []
+      },
+      "evidence": [
+        {
+          "sourceType": "GOODS_DETAIL",
+          "summary": "基于商品深度分析接口获取的京东与淘宝价格带、优惠券及销量分布。",
+          "observedAt": "2026-11-24T23:05:00+08:00",
+          "isSnapshotOnly": true
+        },
+        {
+          "sourceType": "STRATEGY_ADVICE",
+          "summary": "基于推广策略分析生成的社群与短视频人群触达建议。",
+          "observedAt": "2026-11-24T23:05:01+08:00",
+          "isSnapshotOnly": true
+        }
+      ],
+      "riskNotice": [
+        "本方案为运营策略草稿，不构成保底成交或保底收益承诺，也不触发任何广告扣费。",
+        "如需生成归因推广链接，请先确认具体平台与商品编号。"
+      ],
+      "pendingConfirmation": null,
+      "error": null
+    },
+    {
+      "skill": "merchant-ad-placement",
+      "version": "2.0.0",
+      "status": "PENDING_CONFIRMATION",
+      "summary": "生成归因推广链接属于写入操作，请先确认目标平台与商品编号后再执行。",
+      "data": null,
+      "evidence": [
+        {
+          "sourceType": "PLATFORM_SEARCH",
+          "summary": "已核对拟转链商品标识（京东 100099887766）。",
+          "observedAt": "2026-11-24T23:06:00+08:00",
+          "isSnapshotOnly": true
+        }
+      ],
+      "riskNotice": [
+        "转链操作将写入当前登录账号的推广归因记录，确认前尚未生成链接。"
+      ],
+      "pendingConfirmation": {
+        "actionType": "GENERATE_PROMOTION_LINK",
+        "riskLevel": "ATTRIBUTION_WRITE",
+        "targetSummary": "京东平台商品 100099887766（便携筋膜枪）",
+        "confirmationPrompt": "请确认是否使用当前登录会话的默认推广位为京东商品 100099887766 生成推广返利链接？",
+        "parametersPreview": {
+          "platformCode": "jd",
+          "goodsId": "100099887766",
+          "goodsSign": null,
+          "adzoneId": null
+        }
+      },
+      "error": null
+    },
+    {
+      "skill": "merchant-ad-placement",
+      "version": "2.0.0",
+      "status": "DENIED",
+      "summary": "禁止在对话中执行资金扣费、佣金改写或返利资产变更操作。",
+      "data": null,
+      "evidence": [],
+      "riskNotice": [
+        "资产与佣金规则变更必须通过专用管理页面及权限审批完成。"
+      ],
+      "pendingConfirmation": null,
+      "error": {
+        "code": "ASSET_MUTATION_FORBIDDEN",
+        "message": "AI 对话不支持直接扣费、调整佣金比例或变更返利资产。",
+        "nextAction": "请前往对应业务管理页面完成受控操作。"
+      }
+    }
+  ]
+}

@@ -1,0 +1,152 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agenticcps.local/schemas/skills/consumer-rebate-query/output-schema.json",
+  "title": "消费者返利查询结构化输出契约",
+  "description": "仅承载只读账户、订单、兑换进度与规则说明；任何失败或拒绝状态不得伪造成功账户数据。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "skill",
+    "version",
+    "status",
+    "summary",
+    "data",
+    "evidence",
+    "riskNotice",
+    "pendingConfirmation",
+    "error"
+  ],
+  "properties": {
+    "skill": { "const": "consumer-rebate-query" },
+    "version": { "const": "2.0.0" },
+    "status": {
+      "type": "string",
+      "enum": ["OK", "NEEDS_INPUT", "PENDING_CONFIRMATION", "DENIED", "FAILED"]
+    },
+    "summary": { "type": "string", "minLength": 1, "maxLength": 500 },
+    "data": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["queryType", "balance", "orders", "exchangeStatus", "ruleExplanation", "updatedAt"],
+      "properties": {
+        "queryType": {
+          "type": "string",
+          "enum": ["overview", "orders", "balance", "exchange_status", "rule_explain"]
+        },
+        "balance": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["availableAmount", "frozenAmount", "pendingAmount"],
+          "properties": {
+            "availableAmount": { "type": ["number", "null"], "minimum": 0 },
+            "frozenAmount": { "type": ["number", "null"], "minimum": 0 },
+            "pendingAmount": { "type": ["number", "null"], "minimum": 0 },
+            "totalCreditedAmount": { "type": ["number", "null"], "minimum": 0 }
+          }
+        },
+        "orders": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["orderId", "platform", "status", "estimatedRebate"],
+            "properties": {
+              "orderId": { "type": "string", "minLength": 1 },
+              "platform": { "type": "string", "enum": ["taobao", "jd", "pdd", "douyin"] },
+              "itemTitle": { "type": ["string", "null"] },
+              "status": {
+                "type": "string",
+                "enum": ["ordered", "paid", "received", "settled", "rebate_received", "refunded", "invalid"]
+              },
+              "paidAmount": { "type": ["number", "null"], "minimum": 0 },
+              "estimatedRebate": { "type": ["number", "null"], "minimum": 0 },
+              "updatedAt": { "type": ["string", "null"] }
+            }
+          }
+        },
+        "exchangeStatus": {
+          "type": ["object", "null"],
+          "additionalProperties": false,
+          "required": ["exchangeOrderNo", "status"],
+          "properties": {
+            "exchangeOrderNo": { "type": "string", "minLength": 1 },
+            "status": { "type": "string", "minLength": 1 },
+            "amount": { "type": ["number", "null"], "minimum": 0 },
+            "failureReason": { "type": ["string", "null"] },
+            "updatedAt": { "type": ["string", "null"] }
+          }
+        },
+        "ruleExplanation": { "type": ["string", "null"] },
+        "updatedAt": { "type": ["string", "null"] }
+      }
+    },
+    "evidence": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["sourceType", "summary", "isSnapshotOnly"],
+        "properties": {
+          "sourceType": { "type": "string", "enum": ["ORDER_QUERY", "REBATE_SUMMARY", "REBATE_BALANCE", "EXCHANGE_STATUS", "REBATE_RULE"] },
+          "summary": { "type": "string", "minLength": 1 },
+          "observedAt": { "type": ["string", "null"] },
+          "isSnapshotOnly": { "type": "boolean" }
+        }
+      }
+    },
+    "riskNotice": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "minLength": 1 }
+    },
+    "pendingConfirmation": { "type": "null" },
+    "error": {
+      "type": ["object", "null"],
+      "additionalProperties": false,
+      "required": ["code", "message"],
+      "properties": {
+        "code": {
+          "type": "string",
+          "enum": ["MISSING_REQUIRED_INPUT", "UNTRUSTED_IDENTITY", "ASSET_MUTATION_FORBIDDEN", "TOOL_UNAUTHORIZED_OR_UNAVAILABLE", "RECORD_NOT_FOUND"]
+        },
+        "message": { "type": "string", "minLength": 1 },
+        "missingFields": {
+          "type": "array",
+          "items": { "type": "string", "minLength": 1 }
+        },
+        "nextAction": { "type": "string", "minLength": 1 },
+        "dedicatedUiPath": { "type": "string", "minLength": 1 }
+      }
+    }
+  },
+  "allOf": [
+    {
+      "if": { "properties": { "status": { "const": "OK" } } },
+      "then": {
+        "properties": {
+          "data": { "type": "object" },
+          "error": { "type": "null" },
+          "pendingConfirmation": { "type": "null" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "status": { "enum": ["NEEDS_INPUT", "DENIED", "FAILED"] } } },
+      "then": {
+        "properties": {
+          "data": { "type": "null" },
+          "error": { "type": "object" },
+          "pendingConfirmation": { "type": "null" }
+        }
+      }
+    },
+    {
+      "if": { "properties": { "status": { "const": "PENDING_CONFIRMATION" } } },
+      "then": {
+        "properties": {
+          "status": { "not": { "const": "PENDING_CONFIRMATION" } }
+        }
+      }
+    }
+  ]
+}

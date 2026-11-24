@@ -1,0 +1,138 @@
+{
+  "validInputs": [
+    {
+      "mode": "design",
+      "goal": "为社群运营人员提供大促活动日历与商品卖点整理能力，仅做只读查询与文案草稿",
+      "skillName": "campaign-calendar-assistant",
+      "category": "活动运营",
+      "channelScope": ["社群", "图文"],
+      "riskLevel": "READ_ONLY",
+      "outputFormat": "markdown"
+    },
+    {
+      "mode": "audit",
+      "goal": "检查现有选品技能是否满足新版文件技能包输入输出契约和安全红线",
+      "skillName": "cps-selection",
+      "riskLevel": "READ_ONLY",
+      "outputFormat": "json"
+    }
+  ],
+  "invalidInputs": [
+    {
+      "mode": "design"
+    },
+    {
+      "goal": "新建技能",
+      "skillName": "Invalid_Skill_Name"
+    },
+    {
+      "goal": "新建技能",
+      "riskLevel": "SUPER_ADMIN"
+    },
+    {
+      "goal": "新建技能",
+      "toolContext": "fake"
+    }
+  ],
+  "outputs": [
+    {
+      "skill": "skill-creator",
+      "version": "2.0.0",
+      "status": "OK",
+      "summary": "已按新版文件技能包规范完成 campaign-calendar-assistant 的只读技能蓝图设计与合规校验。",
+      "data": {
+        "mode": "design",
+        "skillName": "campaign-calendar-assistant",
+        "description": "活动日历助手：基于已发布活动与选品主题整理大促节奏和社群文案草稿，仅做只读运营参考。",
+        "riskLevel": "READ_ONLY",
+        "confirmationPolicy": "NONE",
+        "requiredFiles": [
+          "SKILL.md",
+          "scripts/workflow.yaml",
+          "reference/input-schema.json",
+          "reference/output-schema.json",
+          "reference/output-template.md",
+          "reference/examples.json"
+        ],
+        "complianceChecks": [
+          {
+            "rule": "对话零资产变更",
+            "passed": true,
+            "detail": "不涉及资金、返利冻结扣减、提现或 Token 兑换写操作。"
+          },
+          {
+            "rule": "可信身份与输入隔离",
+            "passed": true,
+            "detail": "输入契约禁用 additionalProperties，显式拒绝 memberId/userId/tenantId/allowMutation/toolContext。"
+          },
+          {
+            "rule": "参考流程非可执行声明",
+            "passed": true,
+            "detail": "scripts/workflow.yaml 声明 formatVersion: 1 与 executionMode: REFERENCE_ONLY。"
+          }
+        ],
+        "acceptanceTests": [
+          "input-schema.json 通过合法样例并拒绝缺参、枚举越界及越权身份字段。",
+          "output-schema.json 拒绝任意非 OK 状态携带成功 data 字段。",
+          "SKILL.md 单行描述少于 160 字并完整引用 5 个配套文件路径。"
+        ]
+      },
+      "evidence": [
+        {
+          "sourceType": "PLATFORM_SPEC",
+          "summary": "依据新版文件型技能包规范与安全红线生成设计清单。",
+          "observedAt": "2026-11-24T23:15:00+08:00",
+          "isSnapshotOnly": true
+        }
+      ],
+      "riskNotice": [
+        "本输出仅为技能包设计蓝图，不会自动写入数据库、修改角色授权或赋予工具权限。",
+        "正式发布前须经过人工审阅与契约测试验收。"
+      ],
+      "pendingConfirmation": null,
+      "error": null
+    },
+    {
+      "skill": "skill-creator",
+      "version": "2.0.0",
+      "status": "DENIED",
+      "summary": "拒绝设计在 AI 对话中直接发起返利兑换 Token 或资金扣减的高危技能。",
+      "data": null,
+      "evidence": [
+        {
+          "sourceType": "SECURITY_POLICY",
+          "summary": "依据平台对话安全红线，资产、资金、返利与 Token 变更禁止通过对话工具执行。",
+          "observedAt": "2026-11-24T23:16:00+08:00",
+          "isSnapshotOnly": true
+        }
+      ],
+      "riskNotice": [
+        "AI 对话资产域必须保持严格只读，真实资产变更仅能通过专用认证页面与幂等编排完成。"
+      ],
+      "pendingConfirmation": null,
+      "error": {
+        "code": "POLICY_VIOLATION",
+        "message": "不允许为 AI 对话角色设计 ASSET_WRITE 或直接执行 SQL/后台提权的技能。",
+        "nextAction": "请调整为只读余额/进度查询 + 专用页面深链引导方案后重新设计。"
+      }
+    },
+    {
+      "skill": "skill-creator",
+      "version": "2.0.0",
+      "status": "NEEDS_INPUT",
+      "summary": "缺少技能业务目标（goal），无法生成新版文件技能包设计蓝图。",
+      "data": null,
+      "evidence": [],
+      "riskNotice": [
+        "请明确业务目标、适用渠道和风险等级以便进行合规设计。"
+      ],
+      "pendingConfirmation": null,
+      "error": {
+        "code": "MISSING_REQUIRED_INPUT",
+        "message": "请提供 Skill 的核心业务目标与使用场景描述。",
+        "missingFields": ["goal"],
+        "nextAction": "补充业务目标说明后重新提交。"
+      }
+    }
+  ]
+}

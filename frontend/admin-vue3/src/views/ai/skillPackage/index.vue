@@ -1,7 +1,8 @@
 <template>
+  <h2 class="mb-16px mt-0">Skills 管理</h2>
   <el-alert
     class="mb-12px"
-    title="文件型 Skills：管理 SKILL.md 与配套文件，可独立绑定到聊天角色。业务 Skills 编排继续在原 Skills 管理中配置。"
+    title="管理 SKILL.md 与配套文件，可在角色管理中引用技能。"
     type="info"
     :closable="false"
   />

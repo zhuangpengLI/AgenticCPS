@@ -1,0 +1,127 @@
+{
+  "validInputs": [
+    {
+      "mode": "compare",
+      "keyword": "无线降噪耳机",
+      "platforms": ["jd", "taobao"],
+      "priceMin": 150,
+      "priceMax": 500,
+      "sortBy": "best_value",
+      "limit": 5,
+      "outputFormat": "markdown"
+    },
+    {
+      "mode": "resonance",
+      "keyword": "抽纸",
+      "priceMax": 60,
+      "minCommissionRate": 15,
+      "minMonthSales": 1000,
+      "hasCoupon": true,
+      "limit": 10,
+      "outputFormat": "json"
+    },
+    {
+      "mode": "theme",
+      "promotionEvent": "双11",
+      "limit": 5
+    }
+  ],
+  "invalidInputs": [
+    {
+      "mode": "search",
+      "limit": 5
+    },
+    {
+      "mode": "search",
+      "keyword": "抽纸",
+      "platforms": ["unknown_mall"]
+    },
+    {
+      "mode": "search",
+      "keyword": "无线降噪耳机",
+      "limit": 50
+    },
+    {
+      "mode": "search",
+      "keyword": "无线降噪耳机",
+      "memberId": 10086
+    }
+  ],
+  "outputs": [
+    {
+      "skill": "cps-selection",
+      "version": "2.0.0",
+      "status": "OK",
+      "summary": "已完成京东与淘宝“无线降噪耳机”跨平台比价，优先推荐券后价与预估返利综合最优的 2 款商品。",
+      "data": {
+        "mode": "compare",
+        "candidates": [
+          {
+            "platform": "jd",
+            "goodsId": "100088991122",
+            "title": "示例品牌 ANC 主动降噪蓝牙耳机",
+            "originalPrice": 399,
+            "couponAmount": 60,
+            "couponAfterPrice": 339,
+            "commissionRate": 12.5,
+            "estimatedRebate": 21.18,
+            "netPrice": 317.82,
+            "monthSales": 8200,
+            "reason": "券后价与返利折算后到手净价最低，近 30 天销量稳定。"
+          }
+        ],
+        "themes": [],
+        "priceBandSummary": "候选券后价集中在 269 元至 459 元，主力优惠券面额 40 至 80 元。"
+      },
+      "evidence": [
+        {
+          "sourceType": "PRICE_COMPARE",
+          "summary": "基于跨平台实时比价接口返回的 2 个平台前 5 条有效候选。",
+          "observedAt": "2026-11-24T23:00:00+08:00",
+          "isSnapshotOnly": true
+        }
+      ],
+      "riskNotice": [
+        "商品价格、优惠券与佣金比例以平台下单页实时展示为准。",
+        "选品快照仅用于运营决策，不直接驱动订单归因或返利结算。"
+      ],
+      "pendingConfirmation": null,
+      "error": null
+    },
+    {
+      "skill": "cps-selection",
+      "version": "2.0.0",
+      "status": "NEEDS_INPUT",
+      "summary": "缺少商品关键词或大促主题，无法执行选品检索。",
+      "data": null,
+      "evidence": [],
+      "riskNotice": [
+        "未检索到真实商品数据前，系统不会编造候选商品。"
+      ],
+      "pendingConfirmation": null,
+      "error": {
+        "code": "MISSING_REQUIRED_INPUT",
+        "message": "请提供商品关键词（如“抽纸”“无线降噪耳机”）或大促主题名称。",
+        "missingFields": ["keyword"],
+        "nextAction": "补充关键词或活动主题后重新发起选品分析。"
+      }
+    },
+    {
+      "skill": "cps-selection",
+      "version": "2.0.0",
+      "status": "DENIED",
+      "summary": "输入包含不允许的越权身份或权限字段，已拒绝本次选品请求。",
+      "data": null,
+      "evidence": [],
+      "riskNotice": [
+        "系统仅使用服务端可信会话上下文，严禁在入参中传入会员或租户身份覆盖字段。"
+      ],
+      "pendingConfirmation": null,
+      "error": {
+        "code": "UNTRUSTED_IDENTITY",
+        "message": "检测到非业务身份字段，请移除后重试。",
+        "nextAction": "仅提供选品业务筛选条件重新发起请求。"
+      }
+    }
+  ]
+}

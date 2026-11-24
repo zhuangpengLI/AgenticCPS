@@ -27,6 +27,8 @@ test('Vue Router accepts all existing CPS routes and new short-drama editors', (
   expect(router.resolve('/cps/goods/detail').matched).not.toHaveLength(0)
   expect(router.hasRoute('AiMcpCenter')).toBe(true)
   expect(router.hasRoute('AiSkillCenter')).toBe(true)
+  expect(router.resolve({ name: 'AiSkillCenter' }).path).toBe('/ai/skill')
+  expect(router.resolve({ name: 'AiSkillLegacy' }).path).toBe('/ai/skill-legacy')
   // Database navigation uses the name Ai; it must not remove hidden CPS/AI routes.
   router.addRoute({ path: '/ai', name: 'Ai', component: {}, children: [
     { path: 'drama', name: 'AiDrama', component: {} }

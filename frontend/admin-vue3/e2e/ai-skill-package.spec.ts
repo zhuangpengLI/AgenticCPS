@@ -38,6 +38,15 @@ async function bootstrap(page: Page) {
                   component: 'ai/model/chatRole/index',
                   componentName: 'AiChatRole',
                   visible: true
+                },
+                {
+                  id: 9902,
+                  name: 'Skills 管理',
+                  type: 2,
+                  path: 'skills',
+                  component: 'ai/skill/index',
+                  componentName: 'AiSkillFromCachedMenu',
+                  visible: true
                 }
               ]
             }
@@ -50,52 +59,60 @@ async function bootstrap(page: Page) {
   })
 }
 
-test('文件型 Skills 独立列出并编辑 SKILL.md，固定节点不能重命名或删除', async ({ page }) => {
-  await bootstrap(page)
-  let saved: unknown
-  const skill = {
-    id: 12,
-    name: 'order-analysis',
-    description: '分析订单',
-    version: '1.0.0',
-    status: 0,
-    fileCount: 1
-  }
-  const file = {
-    id: 31,
-    skillId: 12,
-    parentId: 0,
-    name: 'SKILL.md',
-    type: 2,
-    fileType: 'md',
-    locked: true,
-    sort: 0,
-    content: '# 分析订单'
-  }
-  await page.route('**/admin-api/ai/skill-package/**', async (route) => {
-    const data = new URL(route.request().url()).pathname.endsWith('/page')
-      ? { list: [skill], total: 1 }
-      : skill
-    await route.fulfill({ json: { code: 200, data, msg: '' } })
+for (const entry of ['/ai/skill', '/skill-test/skills', '/ai/skill-package']) {
+  test(`${entry} 使用新版 Skills 管理并编辑 SKILL.md，固定节点不能重命名或删除`, async ({
+    page
+  }) => {
+    await bootstrap(page)
+    let saved: unknown
+    const skill = {
+      id: 12,
+      name: 'order-analysis',
+      description: '分析订单',
+      version: '1.0.0',
+      status: 0,
+      fileCount: 1
+    }
+    const file = {
+      id: 31,
+      skillId: 12,
+      parentId: 0,
+      name: 'SKILL.md',
+      type: 2,
+      fileType: 'md',
+      locked: true,
+      sort: 0,
+      content: '# 分析订单'
+    }
+    await page.route('**/admin-api/ai/skill-package/**', async (route) => {
+      const data = new URL(route.request().url()).pathname.endsWith('/page')
+        ? { list: [skill], total: 1 }
+        : skill
+      await route.fulfill({ json: { code: 200, data, msg: '' } })
+    })
+    await page.route('**/admin-api/ai/skill-package-file/**', async (route) => {
+      const path = new URL(route.request().url()).pathname
+      if (path.endsWith('/update-content')) saved = route.request().postDataJSON()
+      const data = path.endsWith('/list') ? [file] : path.endsWith('/get') ? file : true
+      await route.fulfill({ json: { code: 200, data, msg: '' } })
+    })
+    await page.goto(entry, { waitUntil: 'domcontentloaded' })
+    await expect(page.getByRole('columnheader', { name: '文件数', exact: true })).toBeVisible()
+    await expect(page.getByRole('button', { name: '版本与发布', exact: true })).toHaveCount(0)
+    await expect(page.getByRole('cell', { name: 'order-analysis', exact: true })).toBeVisible()
+    await page.getByRole('button', { name: '文件管理', exact: true }).click()
+    await expect(page).toHaveURL(/\/ai\/skill-package\/file\/12$/, { timeout: 60_000 })
+    await page.getByRole('treeitem').filter({ hasText: 'SKILL.md' }).click()
+    await expect(page.getByRole('textbox')).toHaveValue('# 分析订单')
+    await expect(page.getByTestId('skill-package-rename')).toBeDisabled()
+    await expect(page.getByTestId('skill-package-delete')).toBeDisabled()
+    await page.getByRole('textbox').fill('# 订单分析流程')
+    await page.getByRole('button', { name: '保存内容', exact: true }).click()
+    await expect.poll(() => saved).toEqual({ id: 31, content: '# 订单分析流程' })
+    await page.locator('.el-page-header__back').click()
+    await expect(page).toHaveURL(/\/ai\/skill$/)
   })
-  await page.route('**/admin-api/ai/skill-package-file/**', async (route) => {
-    const path = new URL(route.request().url()).pathname
-    if (path.endsWith('/update-content')) saved = route.request().postDataJSON()
-    const data = path.endsWith('/list') ? [file] : path.endsWith('/get') ? file : true
-    await route.fulfill({ json: { code: 200, data, msg: '' } })
-  })
-  await page.goto('/ai/skill-package', { waitUntil: 'domcontentloaded' })
-  await expect(page.getByRole('cell', { name: 'order-analysis', exact: true })).toBeVisible()
-  await page.getByRole('button', { name: '文件管理', exact: true }).click()
-  await expect(page).toHaveURL(/\/ai\/skill-package\/file\/12$/, { timeout: 60_000 })
-  await page.getByRole('treeitem').filter({ hasText: 'SKILL.md' }).click()
-  await expect(page.getByRole('textbox')).toHaveValue('# 分析订单')
-  await expect(page.getByTestId('skill-package-rename')).toBeDisabled()
-  await expect(page.getByTestId('skill-package-delete')).toBeDisabled()
-  await page.getByRole('textbox').fill('# 订单分析流程')
-  await page.getByRole('button', { name: '保存内容', exact: true }).click()
-  await expect.poll(() => saved).toEqual({ id: 31, content: '# 订单分析流程' })
-})
+}
 
 test('角色单独绑定文件型 Skills，保留原业务 Skills 和不可用的历史绑定', async ({ page }) => {
   await bootstrap(page)

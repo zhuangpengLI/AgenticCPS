@@ -50,7 +50,7 @@ const { delView } = useTagsViewStore() // 视图操作
 const { push, currentRoute } = useRouter() // 路由
 const close = () => {
   delView(unref(currentRoute))
-  push({ name: 'AiSkillPackage' })
+  push('/ai/skill')
 }
 
 /** 初始化 **/
