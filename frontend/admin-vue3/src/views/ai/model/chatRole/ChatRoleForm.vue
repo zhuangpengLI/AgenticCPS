@@ -239,6 +239,33 @@
               </div>
             </el-form-item>
 
+            <el-form-item label="文件型 Skills" prop="packageSkillIds">
+              <el-select
+                v-model="formData.packageSkillIds"
+                data-testid="role-package-skills"
+                placeholder="请选择文件型 Skill（支持多选）"
+                clearable
+                multiple
+                collapse-tags
+                collapse-tags-tooltip
+                :max-collapse-tags="3"
+                class="!w-full"
+              >
+                <el-option
+                  v-for="item in packageSkillList"
+                  :key="item.id"
+                  :label="item.name"
+                  :value="item.id!"
+                >
+                  <span>{{ item.name }}</span>
+                  <span class="ml-8px text-12px text-gray-400">{{ item.description }}</span>
+                </el-option>
+              </el-select>
+              <div class="text-12px text-gray-400 mt-1">
+                引用 SKILL.md 与配套说明文件；文件中的脚本仅作为资料，不执行服务器命令。
+              </div>
+            </el-form-item>
+
             <el-form-item label="MCP 策略" prop="mcpPolicyId">
               <el-select
                 v-model="formData.mcpPolicyId"
@@ -465,6 +492,7 @@ import { AiModelTypeEnum } from '@/views/ai/utils/constants'
 import { KnowledgeApi, KnowledgeVO } from '@/api/ai/knowledge/knowledge'
 import { ToolApi, ToolVO } from '@/api/ai/model/tool'
 import { SkillApi, SkillVO } from '@/api/ai/skill'
+import { SkillApi as SkillPackageApi, type SkillVO as SkillPackageVO } from '@/api/ai/skillPackage'
 import { McpApi, McpPolicyVO } from '@/api/ai/mcp'
 
 /** AI 聊天角色 表单 */
@@ -516,6 +544,7 @@ const formData = ref({
   audience: undefined as string | undefined,
   channelScope: undefined as string | undefined,
   skillIds: [] as number[],
+  packageSkillIds: [] as number[],
   mcpPolicyId: undefined,
   riskLevel: 'READ_ONLY',
   allowMutation: false
@@ -525,6 +554,7 @@ const formRef = ref() // 表单 Ref
 const models = ref([] as ModelVO[]) // 聊天模型列表
 const knowledgeList = ref([] as KnowledgeVO[]) // 知识库列表
 const toolList = ref([] as ToolVO[]) // 工具列表
+const packageSkillList = ref<SkillPackageVO[]>([])
 const skillList = ref([] as SkillVO[]) // 已发布 Skill 列表
 const mcpPolicies = ref([] as McpPolicyVO[])
 
@@ -570,7 +600,7 @@ const locateErrorTab = (errors: Record<string, any>) => {
 
   const basicFields = ['name', 'avatar', 'category', 'sort', 'description', 'status']
   const promptFields = ['systemMessage', 'modelId']
-  const capabilityFields = ['toolIds', 'knowledgeIds', 'skillIds', 'mcpPolicyId', 'mcpClientNames']
+  const capabilityFields = ['toolIds', 'knowledgeIds', 'skillIds', 'packageSkillIds', 'mcpPolicyId', 'mcpClientNames']
   const governanceFields = [
     'publicStatus',
     'memberEnabled',
@@ -626,6 +656,7 @@ const open = async (type: string, id?: number, title?: string) => {
   // 获取工具列表
   toolList.value = await ToolApi.getToolSimpleList()
   if (!isUser.value) {
+    packageSkillList.value = await SkillPackageApi.getSkillSimpleList()
     const skillPage = await SkillApi.getPage({ pageNo: 1, pageSize: 100, status: 0 })
     skillList.value = (skillPage.list || []).filter(
       (item: SkillVO) => (item.currentVersion || 0) > 0
@@ -697,6 +728,7 @@ const resetForm = () => {
     audience: undefined as string | undefined,
     channelScope: undefined as string | undefined,
     skillIds: [],
+    packageSkillIds: [],
     mcpPolicyId: undefined,
     riskLevel: 'READ_ONLY',
     allowMutation: false

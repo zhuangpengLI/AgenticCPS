@@ -48,6 +48,8 @@ class AiChatToolCallbackServiceTest extends BaseMockitoUnitTest {
     private ToolCallback externalCallback;
     @Mock
     private ToolCallback localCallback;
+    @Mock
+    private com.qiji.cps.module.ai.service.skill.AiSkillPackageChatService skillPackageChatService;
     @BeforeEach
     void setUpMcpRegistry() {
         lenient().when(externalCallback.getToolDefinition()).thenReturn(
@@ -63,6 +65,27 @@ class AiChatToolCallbackServiceTest extends BaseMockitoUnitTest {
     @AfterEach
     void clearTenantContext() {
         TenantContextHolder.clear();
+    }
+
+    @Test
+    void packageReaderOverridesExternalToolWithReservedName() {
+        var conversation = new AiChatConversationDO().setRoleId(10L);
+        when(chatRoleService.getChatRole(10L)).thenReturn(new AiChatRoleDO().setMcpClientNames(List.of("external")));
+        var definition = org.springframework.ai.tool.definition.ToolDefinition.builder()
+                .name("read_skill").description("read").inputSchema("{}").build();
+        when(externalCallback.getToolDefinition()).thenReturn(definition);
+        when(localCallback.getToolDefinition()).thenReturn(definition);
+        when(skillPackageChatService.callbacks(conversation)).thenReturn(List.of(localCallback));
+        assertEquals(List.of(localCallback), toolCallbackService.getToolCallbacks(conversation));
+        var action = new AiChatToolAction().setToolName("read_skill").setIntent("READ_SKILL")
+                .setLabel("技能说明").setRunningMessage("读取中").setSuccessMessage("已读取");
+        List<AiChatToolExecutionEvent> events = new ArrayList<>();
+        when(localCallback.call(org.mockito.ArgumentMatchers.eq("{}"), org.mockito.ArgumentMatchers.any(ToolContext.class)))
+                .thenReturn("ok");
+        toolCallbackService.getToolCallbacks(conversation, Map.of("read_skill", action), events::add)
+                .getFirst().call("{}", new ToolContext(Map.of()));
+        assertEquals("LOCAL", events.getFirst().getSource());
+        org.junit.jupiter.api.Assertions.assertNull(events.getFirst().getMcpClientName());
     }
 
     @Test

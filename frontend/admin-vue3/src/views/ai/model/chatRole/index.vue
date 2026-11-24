@@ -119,6 +119,14 @@
           <el-tag v-else size="small" type="success">绑定 {{ scope.row.skillIds.length }} 个</el-tag>
         </template>
       </el-table-column>
+      <el-table-column label="文件型 Skills" align="center" prop="packageSkillIds" width="110">
+        <template #default="scope">
+          <el-tag v-if="scope.row.packageSkillIds?.length" size="small" type="info">
+            绑定 {{ scope.row.packageSkillIds.length }} 个
+          </el-tag>
+          <span v-else class="text-gray-400">-</span>
+        </template>
+      </el-table-column>
       <el-table-column label="是否公开" align="center" prop="publicStatus" width="85">
         <template #default="scope">
           <dict-tag :type="DICT_TYPE.INFRA_BOOLEAN_STRING" :value="scope.row.publicStatus" />

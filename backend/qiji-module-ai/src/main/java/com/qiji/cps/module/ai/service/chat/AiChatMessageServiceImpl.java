@@ -558,8 +558,10 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
                                Map<String, Object> reasoningOptions) {
         List<Message> chatMessages = new ArrayList<>();
         // 1.1 System Context 角色设定
-        if (StrUtil.isNotBlank(conversation.getSystemMessage())) {
-            chatMessages.add(new SystemMessage(conversation.getSystemMessage()));
+        String systemMessage = StrUtil.blankToDefault(
+                toolCallbackService.appendSkillPackagePrompt(conversation, conversation.getSystemMessage()), conversation.getSystemMessage());
+        if (StrUtil.isNotBlank(systemMessage)) {
+            chatMessages.add(new SystemMessage(systemMessage));
         }
         if (requestedAction != null) {
             chatMessages.add(new SystemMessage(buildToolIntentMessage(requestedAction, sendReqVO.getIntentRequestId())));

@@ -43,6 +43,8 @@ public class AiChatToolCallbackService {
 
     @Resource
     private AiChatRoleService chatRoleService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private com.qiji.cps.module.ai.service.skill.AiSkillPackageChatService skillPackageChatService;
     @Resource
     private AiToolService toolService;
     @Resource
@@ -60,8 +62,10 @@ public class AiChatToolCallbackService {
                                                Map<String, AiChatToolAction> actionsByToolName,
                                                AiChatToolExecutionListener listener) {
         if (conversation.getEffectiveCapabilitySnapshot() != null && capabilityRuntime != null) {
-            Map<String, ToolSource> sources = snapshotToolSources(conversation);
-            return capabilityRuntime.callbacks(conversation).stream().map(callback -> {
+            Map<String, ToolSource> sources = new java.util.HashMap<>(snapshotToolSources(conversation));
+            List<ToolCallback> callbacks = new ArrayList<>(capabilityRuntime.callbacks(conversation));
+            addSkillPackageCallbacks(conversation, callbacks, sources);
+            return callbacks.stream().map(callback -> {
                 AiChatToolAction action = actionsByToolName.get(callback.getToolDefinition().name());
                 ToolSource source = sources.get(callback.getToolDefinition().name());
                 return action == null ? callback : new ObservableToolCallback(callback, action, source, listener);
@@ -83,6 +87,7 @@ public class AiChatToolCallbackService {
             addLocalCallbacks(chatRole, toolCallbacks, sources);
             addExternalMcpCallbacks(chatRole, toolCallbacks, sources);
         }
+        addSkillPackageCallbacks(conversation, toolCallbacks, sources);
         if (CollUtil.isEmpty(actionsByToolName)) {
             return toolCallbacks;
         }
@@ -91,6 +96,21 @@ public class AiChatToolCallbackService {
             ToolSource source = sources.get(callback.getToolDefinition().name());
             return action == null ? callback : new ObservableToolCallback(callback, action, source, listener);
         }).toList();
+    }
+
+    private void addSkillPackageCallbacks(AiChatConversationDO conversation, List<ToolCallback> callbacks,
+                                         Map<String, ToolSource> sources) {
+        if (skillPackageChatService == null) return;
+        for (ToolCallback callback : skillPackageChatService.callbacks(conversation)) {
+            // Package reader names are reserved for the audited read-only implementation.
+            callbacks.removeIf(existing -> existing.getToolDefinition().name().equals(callback.getToolDefinition().name()));
+            addCallbackIfAbsent(callback, callbacks);
+            sources.put(callback.getToolDefinition().name(), new ToolSource("LOCAL", null, null, null));
+        }
+    }
+
+    public String appendSkillPackagePrompt(AiChatConversationDO conversation, String systemMessage) {
+        return skillPackageChatService == null ? systemMessage : skillPackageChatService.appendPrompt(conversation, systemMessage);
     }
 
     private Map<String, ToolSource> snapshotToolSources(AiChatConversationDO conversation) {

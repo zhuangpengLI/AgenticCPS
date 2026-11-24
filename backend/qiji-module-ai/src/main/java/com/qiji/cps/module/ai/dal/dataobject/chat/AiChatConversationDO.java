@@ -67,6 +67,8 @@ public class AiChatConversationDO extends BaseDO {
     private String effectiveCapabilitySnapshot;
     /** 创建会话时固定的 Skill 快照（JSON） */
     private String skillSnapshot;
+    /** 会话创建时授权的文件型技能包编号快照。 */
+    private String packageSkillSnapshot;
     /** 创建会话时固定的 MCP 策略快照（JSON） */
     private String mcpPolicySnapshot;
     /**

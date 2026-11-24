@@ -3714,6 +3714,9 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'ai' AN
 INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
 SELECT 'ai', 'v2.2.5', '2026-11-24 10:30:38', 'ai-update.sql', '补齐图片音乐写作导图新版工作台与管理入口', 'SUCCESS', 0, b'0', 'system', 'system'
 WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'ai' AND `version` = 'v2.2.5' AND `schema_update_time` = '2026-11-24 10:30:38');
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'ai', 'v2.2.6', '2026-11-24 20:55:57', 'ai-update.sql', '合并模板文件型Skills技能包管理、角色绑定与只读对话能力', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'ai' AND `version` = 'v2.2.6' AND `schema_update_time` = '2026-11-24 20:55:57');
 COMMIT;
 
 

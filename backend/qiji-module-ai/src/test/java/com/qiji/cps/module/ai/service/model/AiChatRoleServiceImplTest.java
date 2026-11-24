@@ -29,6 +29,28 @@ class AiChatRoleServiceImplTest extends BaseMockitoUnitTest {
 
     @Mock
     private AiChatRoleMapper chatRoleMapper;
+    @Mock
+    private com.qiji.cps.module.ai.dal.mysql.model.AiChatRoleVersionMapper roleVersionMapper;
+    @Mock
+    private com.qiji.cps.module.ai.service.skill.AiSkillPackageService skillPackageService;
+
+    @Test
+    void partialRoleUpdatePreservesPackageBindingsAndVersionSnapshot() {
+        AiChatRoleDO existing = role(1L, true, false, 0).setVersion(2).setSkillIds(List.of(7L))
+                .setPackageSkillIds(List.of(8L));
+        when(chatRoleMapper.selectOne(any(com.qiji.cps.framework.mybatis.core.query.LambdaQueryWrapperX.class)))
+                .thenReturn(existing);
+        chatRoleService.updateChatRole(new com.qiji.cps.module.ai.controller.admin.model.vo.chatRole.AiChatRoleSaveReqVO()
+                .setId(1L).setName("renamed"));
+        var captor = org.mockito.ArgumentCaptor.forClass(AiChatRoleDO.class);
+        org.mockito.Mockito.verify(chatRoleMapper).updateById(captor.capture());
+        assertEquals(List.of(7L), captor.getValue().getSkillIds());
+        assertEquals(List.of(8L), captor.getValue().getPackageSkillIds());
+        var versionCaptor = org.mockito.ArgumentCaptor.forClass(com.qiji.cps.module.ai.dal.dataobject.model.AiChatRoleVersionDO.class);
+        org.mockito.Mockito.verify(roleVersionMapper).insert(versionCaptor.capture());
+        org.junit.jupiter.api.Assertions.assertTrue(versionCaptor.getValue().getDefinitionSnapshot().contains("\"packageSkillIds\":[8]"));
+        org.mockito.Mockito.verify(skillPackageService).validateSkillListEnable(List.of(8L));
+    }
 
     @Test
     void getMemberEnabledChatRoleList_includesPublishedRolesWithSkills() {

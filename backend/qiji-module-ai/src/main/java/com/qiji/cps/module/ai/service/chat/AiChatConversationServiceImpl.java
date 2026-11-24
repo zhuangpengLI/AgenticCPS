@@ -152,6 +152,8 @@ public class AiChatConversationServiceImpl implements AiChatConversationService 
     }
 
     private void applyCapabilitySnapshot(AiChatConversationDO conversation, AiChatRoleDO role) {
+        conversation.setPackageSkillSnapshot(com.qiji.cps.framework.common.util.json.JsonUtils.toJsonString(
+                role == null || role.getPackageSkillIds() == null ? java.util.List.of() : role.getPackageSkillIds()));
         if (capabilitySnapshotService != null) capabilitySnapshotService.capture(conversation, role);
     }
 

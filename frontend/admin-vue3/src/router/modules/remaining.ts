@@ -765,6 +765,28 @@ const remainingRouter: AppRouteRecordRaw[] = [
           noCache: false
         }
       },
+      {
+        path: 'skill-package',
+        component: () => import('@/views/ai/skillPackage/index.vue'),
+        name: 'AiSkillPackage',
+        meta: {
+          title: '文件型 Skills',
+          icon: 'ep:folder-opened',
+          noCache: false
+        }
+      },
+      {
+        path: 'skill-package/file/:skillId',
+        component: () => import('@/views/ai/skillPackage/file/index.vue'),
+        name: 'AiSkillPackageFile',
+        meta: {
+          title: '技能文件管理',
+          hidden: true,
+          canTo: true,
+          noCache: true,
+          activeMenu: '/ai/skill-package'
+        }
+      },
       ...aiMediaRoutes
     ]
   },

@@ -67,6 +67,8 @@ public class AiChatRoleSaveReqVO {
 
     @Schema(description = "绑定的 Skill 编号列表", example = "1,2")
     private List<Long> skillIds;
+    @Schema(description = "绑定的文件型技能包编号")
+    private List<Long> packageSkillIds;
 
     @Schema(description = "MCP 权限策略编号", example = "1")
     private Long mcpPolicyId;

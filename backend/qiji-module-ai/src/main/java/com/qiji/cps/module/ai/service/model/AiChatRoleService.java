@@ -148,6 +148,8 @@ public interface AiChatRoleService {
      */
     List<AiChatRoleDO> getChatRoleListByName(String name);
 
+    List<AiChatRoleDO> getChatRoleListByPackageSkillIds(Collection<Long> packageSkillIds);
+
     /**
      * 获得可在聊天框选择的已发布公开角色。
      *

@@ -78,7 +78,7 @@
 | `qiji-module-member` | 会员体系。 |
 | `qiji-module-pay` | 支付、钱包、转账相关。 |
 | `qiji-module-mall` | 商城模块，含 product / promotion / trade / statistics。 |
-| `qiji-module-ai` | AI 模块，Spring AI、模型接入、工具上下文等。 |
+| `qiji-module-ai` | AI 模块，Spring AI、模型接入、工具上下文等。文件型 Skills 管理与角色绑定见 [技能包合并说明](ai-skill-package-merge.md)。 |
 | `qiji-module-cps` | CPS 返利核心模块，本项目重点。 |
 | `qiji-module-report` / `qiji-module-mp` | 报表、微信公众号等扩展模块。 |
 

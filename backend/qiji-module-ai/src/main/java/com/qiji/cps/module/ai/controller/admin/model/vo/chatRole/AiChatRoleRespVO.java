@@ -60,6 +60,8 @@ public class AiChatRoleRespVO implements VO {
     @Schema(description = "引用的 MCP Client 名字列表", example = "filesystem")
     private List<String> mcpClientNames;
     private List<Long> skillIds;
+    @Schema(description = "绑定的文件型技能包编号")
+    private List<Long> packageSkillIds;
     private Long mcpPolicyId;
     private String riskLevel;
     private Integer version;
