@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qiji.cps.framework.common.exception.ServiceException;
 import com.qiji.cps.module.cps.client.CpsApiVendorClient;
 import com.qiji.cps.module.cps.client.CpsPlatformClientFactory;
+import com.qiji.cps.module.cps.client.CpsVendorException;
+import com.qiji.cps.module.cps.client.CpsVendorCapability;
 import com.qiji.cps.module.cps.client.dto.CpsVendorConfig;
 import com.qiji.cps.module.cps.controller.admin.onboarding.vo.CpsPlatformOnboardingCheckRespVO;
 import com.qiji.cps.module.cps.enums.onboarding.CpsPlatformOnboardingStatusEnum;
@@ -149,6 +151,20 @@ class CpsPlatformOnboardingConnectionTesterTest {
         assertFalse(result.isSuccess());
         assertEquals("好单库唯品会超级搜索接口检测失败：请确认 APIKEY 有效并检查网络配置",
                 result.getItems().get(0).getMessage());
+    }
+
+    @Test
+    void testVendor_taobaoAdzoneFailure_shouldExplainOwnershipWithoutRawResponse() {
+        when(clientFactory.getVendorClient("official", "taobao")).thenReturn(backupClient);
+        when(backupClient.testConnection(any())).thenThrow(CpsVendorException.upstreamRejected(
+                "official", "taobao", CpsVendorCapability.GOODS_SEARCH, "4", "raw-secret token rejected"));
+
+        var result = tester.testVendor("taobao", 5L, "official");
+
+        assertFalse(result.isSuccess());
+        assertTrue(result.getItems().get(0).getMessage().contains("推广位"));
+        assertTrue(result.getItems().get(0).getMessage().contains("AppKey"));
+        assertFalse(result.toString().contains("raw-secret"));
     }
 
     @Test

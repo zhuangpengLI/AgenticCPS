@@ -220,7 +220,8 @@ service.interceptors.response.use(
             '<div>5 分钟搭建本地环境</div>'
         })
       return Promise.reject(new Error(msg))
-    } else if (code !== 200) {
+    } else if (code !== 0 && code !== result_code) {
+      // CommonResult 的成功码为 0，同时兼容配置的成功码。
       if (msg === '无效的刷新令牌') {
         // hard coding：忽略这个提示，直接登出
         console.log(msg)

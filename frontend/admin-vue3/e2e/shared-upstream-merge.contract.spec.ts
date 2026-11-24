@@ -124,6 +124,12 @@ test('request errors honor silent mode and authentication headers honor opt-outs
     '@/utils/encrypt': { ApiEncrypt: { getEncryptHeader: () => 'encrypt' } }
   }, { useI18n: () => ({ t: (key: string) => key }) })
   expect(api.service).toBeDefined()
+  // The real backend CommonResult uses 0; legacy integrations still return 200.
+  for (const code of [0, 200, undefined]) {
+    const response = { code, data: { total: 276, cards: [{ id: 101 }] }, msg: '' }
+    expect(await onResponse({ data: response, headers: {}, config: {} })).toEqual(response)
+  }
+  expect(messages).toHaveLength(0)
   const authenticated = beforeRequest({ url: '/cps/order/page', method: 'get', headers: new axios.AxiosHeaders() })
   expect(authenticated.headers.Authorization).toBe('Bearer session-token')
   expect(authenticated.headers['tenant-id']).toBe(1)

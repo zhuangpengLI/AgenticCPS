@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page, Route } from '@playwright/test'
 
-const ok = (data: unknown) => ({ code: 200, data, msg: '' })
+const ok = (data: unknown) => ({ code: 0, data, msg: '' })
 
 const activityCards = [
   {

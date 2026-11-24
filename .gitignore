@@ -5,3 +5,4 @@
 官方文档/
 backend/sql/module/
 releases/*
+.env

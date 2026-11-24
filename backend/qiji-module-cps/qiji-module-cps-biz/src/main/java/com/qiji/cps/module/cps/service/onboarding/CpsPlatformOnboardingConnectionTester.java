@@ -4,6 +4,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qiji.cps.module.cps.client.CpsApiVendorClient;
 import com.qiji.cps.module.cps.client.CpsPlatformClientFactory;
+import com.qiji.cps.module.cps.client.CpsVendorException;
 import com.qiji.cps.module.cps.client.dto.CpsVendorConfig;
 import com.qiji.cps.module.cps.controller.admin.onboarding.vo.CpsPlatformOnboardingCheckRespVO;
 import com.qiji.cps.module.cps.enums.onboarding.CpsPlatformOnboardingStatusEnum;
@@ -66,13 +67,14 @@ public class CpsPlatformOnboardingConnectionTester {
                 continue;
             }
             String vendorCode = normalize(vendor.getVendorCode());
-            boolean passed = testVendor(vendor, vendorCode, normalizedPlatform);
+            ConnectionCheck check = testVendor(vendor, vendorCode, normalizedPlatform);
+            boolean passed = check.passed();
             allPassed &= passed;
             items.add(CpsPlatformOnboardingCheckRespVO.Item.builder()
                     .code(passed ? "VENDOR_CONNECTION_OK" : "VENDOR_CONNECTION_FAILED")
                     .fieldPath("vendors." + vendorCode)
                     .section(describeVendor(vendor, vendorCode, normalizedPrimaryVendor))
-                    .message(connectionMessage(passed, vendorCode, normalizedPlatform))
+                    .message(check.message())
                     .build());
         }
 
@@ -115,13 +117,14 @@ public class CpsPlatformOnboardingConnectionTester {
                             .message("供应商不存在或未启用")
                             .build());
         }
-        boolean passed = testVendor(vendor, vendorCode, normalizedPlatform);
+        ConnectionCheck check = testVendor(vendor, vendorCode, normalizedPlatform);
+        boolean passed = check.passed();
         return CpsPlatformOnboardingCheckRespVO.of(passed, List.of(
                 CpsPlatformOnboardingCheckRespVO.Item.builder()
                         .code(passed ? "VENDOR_CONNECTION_OK" : "VENDOR_CONNECTION_FAILED")
                         .fieldPath("vendors." + vendorCode)
                         .section(describeVendor(vendor, vendorCode, primaryVendorCode))
-                        .message(connectionMessage(passed, vendorCode, normalizedPlatform))
+                        .message(check.message())
                         .build()));
     }
 
@@ -159,17 +162,31 @@ public class CpsPlatformOnboardingConnectionTester {
         return response;
     }
 
-    private boolean testVendor(CpsOnboardingVendor vendor, String vendorCode,
+    private record ConnectionCheck(boolean passed, String message) { }
+
+    private ConnectionCheck testVendor(CpsOnboardingVendor vendor, String vendorCode,
                                String platformCode) {
         try {
             CpsApiVendorClient client = clientFactory.getVendorClient(vendorCode, platformCode);
             if (client == null) {
-                return false;
+                return new ConnectionCheck(false, connectionMessage(false, vendorCode, platformCode));
             }
-            return client.testConnection(toVendorConfig(vendor, platformCode));
+            boolean passed = client.testConnection(toVendorConfig(vendor, platformCode));
+            return new ConnectionCheck(passed, connectionMessage(passed, vendorCode, platformCode));
+        } catch (CpsVendorException failure) {
+            // Map only recognized codes to fixed text; upstream messages can contain submitted secrets.
+            if ("official".equals(vendorCode) && "taobao".equals(platformCode)) {
+                String message = switch (failure.getUpstreamCode() == null ? "" : failure.getUpstreamCode()) {
+                    case "4" -> "淘宝官方推广位无效或不属于当前 AppKey，请填写该应用所属账号的 PID/adzoneId";
+                    case "11" -> "淘宝官方应用缺少搜索接口权限，请在淘宝联盟开放平台申请对应权限";
+                    default -> connectionMessage(false, vendorCode, platformCode);
+                };
+                return new ConnectionCheck(false, message);
+            }
+            return new ConnectionCheck(false, connectionMessage(false, vendorCode, platformCode));
         } catch (Exception ignored) {
             // Raw vendor exception messages may contain submitted credentials.
-            return false;
+            return new ConnectionCheck(false, connectionMessage(false, vendorCode, platformCode));
         }
     }
 

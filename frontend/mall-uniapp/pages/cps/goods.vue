@@ -300,7 +300,7 @@
 <script setup>
   import { reactive } from 'vue';
   import { onLoad, onReachBottom } from '@dcloudio/uni-app';
-  import { concat } from 'lodash-es';
+  import { concat } from '@/sheep/helper/lodash';
   import sheep from '@/sheep';
   import { showAuthModal } from '@/sheep/hooks/useModal';
   import { resetPagination } from '@/sheep/helper/utils';

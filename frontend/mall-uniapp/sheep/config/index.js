@@ -1,4 +1,5 @@
 import packageInfo from '@/package.json';
+import { getWxEnvVersion } from '@/sheep/helper/env';
 
 const { version } = packageInfo;
 
@@ -7,8 +8,13 @@ export let baseUrl;
 if (process.env.NODE_ENV === 'development') {
   baseUrl = import.meta.env.SHOPRO_DEV_BASE_URL;
 } else {
+  // 小程序体验版可独立指定接口地址；H5 保留同源部署回退。
+  const configuredBaseUrl =
+    getWxEnvVersion() === 'trial'
+      ? import.meta.env.SHOPRO_TRIAL_BASE_URL || import.meta.env.SHOPRO_BASE_URL
+      : import.meta.env.SHOPRO_BASE_URL;
   baseUrl =
-    import.meta.env.SHOPRO_BASE_URL ||
+    configuredBaseUrl ||
     (typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '');
 }
 if (typeof baseUrl === 'undefined') {

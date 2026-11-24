@@ -312,7 +312,7 @@
 <script setup>
   import { reactive, computed, watch } from 'vue';
   import { onLoad, onReachBottom } from '@dcloudio/uni-app';
-  import { concat } from 'lodash-es';
+  import { concat } from '@/sheep/helper/lodash';
   import sheep from '@/sheep';
   import { resetPagination } from '@/sheep/helper/utils';
   import {
