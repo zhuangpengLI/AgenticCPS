@@ -12,6 +12,7 @@ import {
   setToken
 } from '@/utils/auth'
 import errorCode from './errorCode'
+import { isCanceledByRequestCancellation, throwIfRequestCanceled } from './requestCancellation'
 
 import { resetRouter } from '@/router'
 import { deleteUserCache } from '@/hooks/web/useCache'
@@ -52,14 +53,13 @@ const service: AxiosInstance = axios.create({
 // request拦截器
 service.interceptors.request.use(
   (config: InternalAxiosRequestConfig) => {
-    // 是否需要设置 token
-    let isToken = (config!.headers || {}).isToken === false
-    whiteList.some((v) => {
-      if (config.url && config.url.indexOf(v) > -1) {
-        return (isToken = false)
-      }
-    })
-    if (getAccessToken() && !isToken) {
+    const isVisitTenant = config.headers.get('isVisitTenant') !== false
+    if (isVisitTenant) config.headers.delete('isVisitTenant')
+    else config.headers.delete('visit-tenant-id')
+    // 白名单和显式关闭认证的请求不注入当前会话 token。
+    const isToken =
+      config.headers.isToken !== false && !whiteList.some((url) => config.url?.includes(url))
+    if (getAccessToken() && isToken) {
       config.headers.Authorization = 'Bearer ' + getAccessToken() // 让每个请求携带自定义token
     }
     // 设置租户
@@ -68,7 +68,7 @@ service.interceptors.request.use(
       if (tenantId) config.headers['tenant-id'] = tenantId
       // 只有登录时，才设置 visit-tenant-id 访问租户
       const visitTenantId = getVisitTenantId()
-      if (config.headers.Authorization && visitTenantId) {
+      if (config.headers.Authorization && visitTenantId && isVisitTenant) {
         config.headers['visit-tenant-id'] = visitTenantId
       }
     }
@@ -115,6 +115,7 @@ service.interceptors.response.use(
   async (response: AxiosResponse<any>) => {
     let { data } = response
     const config = response.config
+    throwIfRequestCanceled(config)
     if (!data) {
       // 返回“[HTTP]请求没有返回值”;
       throw new Error()
@@ -139,16 +140,17 @@ service.interceptors.response.use(
     // 未设置状态码则默认成功状态
     // 二进制数据则直接返回，例如说 Excel 导出
     if (
-      response.request.responseType === 'blob' ||
-      response.request.responseType === 'arraybuffer'
+      (config.responseType || response.request?.responseType) === 'blob' ||
+      (config.responseType || response.request?.responseType) === 'arraybuffer'
     ) {
       // 注意：如果导出的响应为 json，说明可能失败了，不直接返回进行下载
       if (response.data.type !== 'application/json') {
         return response.data
       }
       data = await new Response(response.data).json()
+      throwIfRequestCanceled(config)
     }
-    const code = data.code || result_code
+    const code = data.code ?? result_code
     // 获取错误信息
     const msg = data.msg || errorCode[code] || errorCode['default']
     if (ignoreMsgs.indexOf(msg) !== -1) {
@@ -157,11 +159,11 @@ service.interceptors.response.use(
     } else if (code === 401) {
       // 如果未认证，并且未进行刷新令牌，说明可能是访问令牌过期了
       if (!isRefreshToken) {
-        isRefreshToken = true
         // 1. 如果获取不到刷新令牌，则只能执行登出操作
         if (!getRefreshToken()) {
           return handleAuthorized()
         }
+        isRefreshToken = true
         // 2. 进行刷新访问令牌
         try {
           const refreshTokenRes = await refreshToken()
@@ -193,6 +195,9 @@ service.interceptors.response.use(
         return new Promise((resolve) => {
           requestList.push(() => {
             config.headers!.Authorization = 'Bearer ' + getAccessToken() // 让每个请求携带自定义token 请根据实际情况自行修改
+            if ((config!.headers || {}).isEncrypt) {
+              ;(config!.headers || {}).isEncrypted = true
+            }
             resolve(service(config))
           })
         })
@@ -229,6 +234,9 @@ service.interceptors.response.use(
     }
   },
   (error: AxiosError) => {
+    if (axios.isCancel(error) || isCanceledByRequestCancellation(error)) {
+      return Promise.reject(error)
+    }
     console.log('err' + error) // for debug
     let { message } = error
     const { t } = useI18n()

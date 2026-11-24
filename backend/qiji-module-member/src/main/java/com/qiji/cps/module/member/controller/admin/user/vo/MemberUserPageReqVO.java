@@ -18,6 +18,9 @@ import static com.qiji.cps.framework.common.util.date.DateUtils.FORMAT_YEAR_MONT
 @ToString(callSuper = true)
 public class MemberUserPageReqVO extends PageParam {
 
+    @Schema(description = "会员编号", example = "1024")
+    private Long id;
+
     @Schema(description = "手机号", example = "15601691300")
     private String mobile;
 

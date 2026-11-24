@@ -32,6 +32,7 @@
 ### 前端入口
 
 - 管理后台：`frontend/admin-vue3`
+  - 2026-11-24 前端主线同步：Vue 3.5.41 / Vite 8.2.1 / TypeScript 6.0.3 / Element Plus 2.14.4；Node `^22.22.1 || >=24.11.0`，pnpm `10.28.0`。新增 AI 媒体与短剧前端，执行与验收记录见 [前端同步记录](comparisons/2026-11-24-admin-upstream/merge-execution.md)。
   - 入口/构建：Vite + Vue3，`package.json` 脚本包括 `dev`、`ts:check`、`build:prod`、`e2e`。
   - 本地 API：`.env.local` / `.env.dev` 中 `VITE_API_URL=/admin-api`。
 - 移动管理端：`frontend/admin-uniapp`

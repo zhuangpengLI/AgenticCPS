@@ -90,7 +90,7 @@ const initGiveCouponList = async () => {
     return
   }
   const tempLateIds = Object.keys(rewardRule.value.giveCouponTemplateCounts!)
-  const data = await CouponTemplateApi.getCouponTemplateList(tempLateIds)
+  const data = await CouponTemplateApi.getCouponTemplateList(tempLateIds as unknown as number[])
   if (!data) {
     return
   }

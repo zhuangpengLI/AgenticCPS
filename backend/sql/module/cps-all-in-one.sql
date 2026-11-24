@@ -1,7 +1,7 @@
 -- ============================================================
 -- CPS联盟返利系统 - 完整数据库建表脚本（All-in-One）
--- Version: 2.1.12
--- Date: 2026-10-28 22:01:10
+-- Version: 2.1.13
+-- Date: 2026-11-24 01:04:00
 -- Description: 新库全量初始化脚本，整合 CPS 核心表、P0 返利兑换、活动中心、选品库、CPX 扩展表、结构版本与更新时间追踪表、菜单与权限。
 -- Maintenance:
 --   1. 本文件只保存新库全量脚本。
@@ -358,7 +358,7 @@ CREATE TABLE `cps_refund_report_import` (
   `id` bigint NOT NULL AUTO_INCREMENT COMMENT '导入批次ID',
   `import_batch_no` varchar(64) DEFAULT NULL COMMENT '导入批次号（兼容旧字段）',
   `batch_no` varchar(64) DEFAULT NULL COMMENT '导入批次号',
-  `platform_code` varchar(32) NOT NULL COMMENT '平台编码',
+  `platform_code` varchar(32) DEFAULT NULL COMMENT '平台编码（兼容历史导入记录）',
   `vendor_code` varchar(64) DEFAULT NULL COMMENT '供应商编码',
   `source_file_name` varchar(255) DEFAULT NULL COMMENT '来源文件名',
   `file_name` varchar(255) DEFAULT NULL COMMENT '文件名',
@@ -391,6 +391,7 @@ CREATE TABLE `cps_refund_report_detail` (
   `refund_time` datetime DEFAULT NULL, `platform_status` varchar(64) DEFAULT NULL,
   `order_id` bigint DEFAULT NULL COMMENT '本地订单ID', `match_status` varchar(32) NOT NULL COMMENT 'MATCHED/ORDER_NOT_FOUND/PENDING_REVIEW/AMOUNT_DIFF',
   `difference_summary` varchar(512) DEFAULT NULL, `raw_summary` varchar(2000) DEFAULT NULL,
+  `difference_reason` varchar(500) DEFAULT NULL COMMENT '差异原因（兼容现有服务）', `asset_ledger_id` bigint DEFAULT NULL COMMENT '资产流水ID（仅存储业务关联）',
   `idempotency_key` varchar(160) NOT NULL, `version` int NOT NULL DEFAULT 0,
   `creator` varchar(64) DEFAULT NULL, `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
   `updater` varchar(64) DEFAULT NULL, `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
@@ -2316,3 +2317,10 @@ CREATE TABLE `cps_split_rule` (
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='CPS多级分账与提成规则配置表';
 
 CREATE OR REPLACE VIEW `cps_schema_version` AS SELECT * FROM `system_schema_version` WHERE `module` = 'cps';
+
+-- 修改时间：2026-11-24 01:04:00
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.13', '2026-11-24 01:04:00', 'cps-update.sql', '补齐退款报表兼容字段并保留历史导入和现有业务写入契约', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (
+  SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.13' AND `schema_update_time` = '2026-11-24 01:04:00'
+);

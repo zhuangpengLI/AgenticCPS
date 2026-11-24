@@ -429,7 +429,7 @@
           ><el-option
             label="只读，无需确认"
             value="NONE"
-            :disabled="selectedSkill?.riskLevel && selectedSkill.riskLevel !== 'READ_ONLY'" /><el-option
+            :disabled="!!selectedSkill?.riskLevel && selectedSkill.riskLevel !== 'READ_ONLY'" /><el-option
             label="需要用户确认"
             value="REQUIRED" /></el-select></el-form-item
       ><el-form-item label="变更说明"><el-input v-model="version.changeLog" /></el-form-item

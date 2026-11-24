@@ -54,6 +54,13 @@ async function mockAdminBootstrapAndMenu(page: Page, permissions = [
   'cps:platform-onboarding:update', 'cps:platform-onboarding:test',
   'cps:platform-onboarding:publish', 'cps:platform-onboarding:delete'
 ]) {
+  // Bootstrap is isolated from a local backend and cannot enter real token-refresh loops.
+  await page.route('**/admin-api/system/dict-data/simple-list', (route) => route.fulfill({
+    contentType: 'application/json', body: JSON.stringify(ok([]))
+  }))
+  await page.route('**/admin-api/system/notify-message/get-unread-count', (route) => route.fulfill({
+    contentType: 'application/json', body: JSON.stringify(ok(0))
+  }))
   await page.addInitScript(() => {
     const expires = Date.now() + 60 * 60 * 1000
     const put = (key: string, value: unknown) => localStorage.setItem(key, JSON.stringify({ c: Date.now(), e: expires, v: JSON.stringify(value) }))

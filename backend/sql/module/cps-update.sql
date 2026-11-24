@@ -2475,3 +2475,94 @@ SELECT 'cps', 'v2.1.12', '2026-10-28 21:55:00', 'cps-update.sql', '初始化唯�
 WHERE NOT EXISTS (
   SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.12' AND `schema_update_time` = '2026-10-28 21:55:00'
 );
+
+-- ============================================================
+-- 修改时间：2026-11-24 01:04:00
+-- 目的：补齐退款报表兼容字段，保留历史字段、已有数据和现有写入契约
+-- ============================================================
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'platform_code'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `platform_code` varchar(32) DEFAULT NULL COMMENT ''平台编码（兼容历史导入记录）'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'vendor_code'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `vendor_code` varchar(64) DEFAULT NULL COMMENT ''供应商编码'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'source_file_name'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `source_file_name` varchar(255) DEFAULT NULL COMMENT ''来源文件名'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'file_size'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `file_size` bigint DEFAULT NULL COMMENT ''文件大小（字节）'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'report_period'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `report_period` varchar(32) DEFAULT NULL COMMENT ''报表周期'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'difference_rows'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `difference_rows` int NOT NULL DEFAULT 0 COMMENT ''差异/待审核行数'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'invalid_rows'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `invalid_rows` int NOT NULL DEFAULT 0 COMMENT ''无效行数'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'imported_time'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `imported_time` datetime DEFAULT NULL COMMENT ''完成时间'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'version'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `version` int NOT NULL DEFAULT 0 COMMENT ''乐观锁版本号'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_detail' AND column_name = 'vendor_code'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_detail` ADD COLUMN `vendor_code` varchar(64) DEFAULT NULL, ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_detail' AND column_name = 'commission_amount'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_detail` ADD COLUMN `commission_amount` decimal(18,2) DEFAULT NULL COMMENT ''退款佣金'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_detail' AND column_name = 'platform_status'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_detail` ADD COLUMN `platform_status` varchar(64) DEFAULT NULL, ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_detail' AND column_name = 'difference_summary'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_detail` ADD COLUMN `difference_summary` varchar(512) DEFAULT NULL, ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_detail' AND column_name = 'raw_summary'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_detail` ADD COLUMN `raw_summary` varchar(2000) DEFAULT NULL, ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_detail' AND column_name = 'version'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_detail` ADD COLUMN `version` int NOT NULL DEFAULT 0, ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+-- ============================================================
+-- 修改时间：2026-11-24 01:04:00
+-- 目的：补齐退款报表兼容字段并保留历史导入和现有业务写入契约
+-- ============================================================
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.13', '2026-11-24 01:04:00', 'cps-update.sql', '补齐退款报表兼容字段并保留历史导入和现有业务写入契约', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (
+  SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.13' AND `schema_update_time` = '2026-11-24 01:04:00'
+);
+
+SET FOREIGN_KEY_CHECKS = 1;

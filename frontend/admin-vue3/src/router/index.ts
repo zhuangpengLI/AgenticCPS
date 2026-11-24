@@ -20,13 +20,14 @@ const router = createRouter({
 })
 
 export const resetRouter = (): void => {
-  const resetWhiteNameList = ['Redirect', 'Login', 'NoFound', 'Home']
   router.getRoutes().forEach((route) => {
     const { name } = route
-    if (name && !resetWhiteNameList.includes(name as string)) {
+    if (name !== undefined && name !== null) {
       router.hasRoute(name) && router.removeRoute(name)
     }
   })
+  // Restore the complete static route tree after dropping a previous user's permissions.
+  remainingRouter.forEach((route) => router.addRoute(route as RouteRecordRaw))
 }
 
 export const setupRouter = (app: App<Element>) => {

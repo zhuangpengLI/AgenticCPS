@@ -377,6 +377,11 @@ export const fenToYuan = (price: string | number): string => {
   return formatToFraction(price)
 }
 
+/** 分转元，供数值输入控件使用。 */
+export const fenToYuanNumber = (price: string | number): number => {
+  return Number(fenToYuan(price))
+}
+
 /**
  * 计算环比
  *

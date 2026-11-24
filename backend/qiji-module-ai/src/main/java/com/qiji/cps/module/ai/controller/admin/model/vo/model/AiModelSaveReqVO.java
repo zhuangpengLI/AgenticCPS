@@ -36,6 +36,12 @@ public class AiModelSaveReqVO {
     @NotEmpty(message = "模型名字不能为空")
     private String name;
 
+    @Schema(description = "模型简介")
+    private String description;
+
+    @Schema(description = "模型图标地址")
+    private String iconUrl;
+
     @Schema(description = "模型标识", requiredMode = Schema.RequiredMode.REQUIRED, example = "gpt-3.5-turbo-0125")
     @NotEmpty(message = "模型标识不能为空")
     private String model;

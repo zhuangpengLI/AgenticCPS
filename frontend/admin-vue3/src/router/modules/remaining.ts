@@ -1,4 +1,5 @@
 import { Layout } from '@/utils/routerHelper'
+import { aiMediaRoutes } from './aiMedia'
 
 const { t } = useI18n()
 /**
@@ -36,7 +37,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
   {
     path: '/redirect',
     component: Layout,
-    name: 'Redirect',
+    name: 'RedirectRoot',
     children: [
       {
         path: '/redirect/:path(.*)',
@@ -646,7 +647,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
   {
     path: '/ai',
     component: Layout,
-    name: 'Ai',
+    name: 'AiStatic',
     meta: {
       hidden: true
     },
@@ -764,6 +765,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
           noCache: false
         }
       },
+      ...aiMediaRoutes
     ]
   },
   {

@@ -28,6 +28,10 @@ export interface StringDictDataType extends DictDataType {
   value: string
 }
 
+export interface BooleanDictDataType extends DictDataType {
+  value: boolean
+}
+
 export const getDictOptions = (dictType: string) => {
   return dictStore.getDictByType(dictType) || []
 }
@@ -62,8 +66,8 @@ export const getStrDictOptions = (dictType: string) => {
   return dictOption
 }
 
-export const getBoolDictOptions = (dictType: string) => {
-  const dictOption: DictDataType[] = []
+export const getBoolDictOptions = (dictType: string): BooleanDictDataType[] => {
+  const dictOption: BooleanDictDataType[] = []
   const dictOptions: DictDataType[] = getDictOptions(dictType)
   dictOptions.forEach((dict: DictDataType) => {
     dictOption.push({
@@ -250,5 +254,20 @@ export enum DICT_TYPE {
   IOT_OTA_TASK_STATUS = 'iot_ota_task_status', // IoT OTA 任务状态
   IOT_OTA_TASK_RECORD_STATUS = 'iot_ota_task_record_status', // IoT OTA 记录状态
   IOT_MODBUS_MODE = 'iot_modbus_mode', // IoT Modbus 工作模式
-  IOT_MODBUS_FRAME_FORMAT = 'iot_modbus_frame_format' // IoT Modbus 帧格式
+  IOT_MODBUS_FRAME_FORMAT = 'iot_modbus_frame_format', // IoT Modbus 帧格式
+
+  // Media capabilities merged from the approved template.
+  AI_IMAGE_MODE = 'ai_image_mode', // AI 绘图生成方式
+  AI_VIDEO_STATUS = 'ai_video_status', // AI 视频状态
+  AI_VIDEO_TYPE = 'ai_video_type', // AI 视频创作类型
+  AI_DRAMA_STATUS = 'ai_drama_status', // AI 短剧生成状态
+  AI_DRAMA_PROJECT_STATUS = 'ai_drama_project_status', // AI 短剧项目状态
+  AI_DRAMA_STYLE = 'ai_drama_style', // AI 短剧画风
+  AI_DRAMA_CHARACTER_ROLE_LEVEL = 'ai_drama_character_role_level', // AI 短剧角色等级
+  AI_DRAMA_CHARACTER_COSTUME_TIER = 'ai_drama_character_costume_tier', // AI 短剧角色服装华丽度
+  AI_DRAMA_SCENE_TYPE = 'ai_drama_scene_type', // AI 短剧镜头场景类型
+  AI_DRAMA_TASK_TYPE = 'ai_drama_task_type', // AI 短剧生成任务类型
+  AI_PPT_STATUS = 'ai_ppt_status', // AI PPT 状态
+  AI_REQUEST_LOG_BIZ_TYPE = 'ai_request_log_biz_type', // AI 请求日志业务类型
+  AI_REQUEST_LOG_STATUS = 'ai_request_log_status', // AI 请求日志状态
 }

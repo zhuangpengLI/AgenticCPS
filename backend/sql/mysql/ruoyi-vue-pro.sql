@@ -3693,6 +3693,27 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' A
 INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
 SELECT 'ai', 'v2.2.2', '2026-11-23 16:35:56', 'ai-update.sql', '同步合并 upstream AI 模块（短剧制作、语音识别、文字识别、AI PPT、语音合成与AI视频全量表结构）', 'SUCCESS', 0, b'0', 'system', 'system'
 WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'ai' AND `version` = 'v2.2.2' AND `schema_update_time` = '2026-11-23 16:35:56');
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'member', 'v2.0.1', '2026-11-24 00:49:52', 'member-update.sql', '补齐会员邮箱和个人简介字段，修复会员查询缺列报错', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'member' AND `version` = 'v2.0.1' AND `schema_update_time` = '2026-11-24 00:49:52');
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'ai', 'v2.2.3', '2026-11-24 01:01:32', 'ai-update.sql', '全量核对AI实体，补齐请求和媒体字段、新功能表及兼容类型索引', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'ai' AND `version` = 'v2.2.3' AND `schema_update_time` = '2026-11-24 01:01:32');
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'mall', 'v2.1.1', '2026-11-24 01:01:32', 'mall-update.sql', '修复商品SKU更新人字段数值类型与字符串映射不一致', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'mall' AND `version` = 'v2.1.1' AND `schema_update_time` = '2026-11-24 01:01:32');
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.13', '2026-11-24 01:04:00', 'cps-update.sql', '补齐退款报表兼容字段并保留历史导入和现有业务写入契约', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.13' AND `schema_update_time` = '2026-11-24 01:04:00');
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'report', 'v2.0.0', '2026-11-24 01:04:00', 'report-update.sql', '初始化已启用GoView报表项目表结构', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'report' AND `version` = 'v2.0.0' AND `schema_update_time` = '2026-11-24 01:04:00');
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'ai', 'v2.2.4', '2026-11-24 09:51:31', 'ai-update.sql', '同步新版AI媒体与短剧前端入口权限和后端枚举字典', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'ai' AND `version` = 'v2.2.4' AND `schema_update_time` = '2026-11-24 09:51:31');
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'ai', 'v2.2.5', '2026-11-24 10:30:38', 'ai-update.sql', '补齐图片音乐写作导图新版工作台与管理入口', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'ai' AND `version` = 'v2.2.5' AND `schema_update_time` = '2026-11-24 10:30:38');
 COMMIT;
 
 

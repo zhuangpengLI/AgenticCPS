@@ -250,7 +250,7 @@
                   v-for="policy in mcpPolicies"
                   :key="policy.id"
                   :label="policy.name || policy.code || `策略 ${policy.id}`"
-                  :value="policy.id"
+                  :value="policy.id ?? ''"
                 />
               </el-select>
               <div class="text-12px text-gray-400 mt-1">
@@ -500,7 +500,7 @@ const formData = ref({
   modelId: undefined,
   name: undefined,
   avatar: undefined,
-  category: undefined,
+  category: undefined as string | undefined,
   sort: undefined,
   description: undefined,
   systemMessage: undefined,
@@ -513,8 +513,8 @@ const formData = ref({
   presetCode: undefined,
   roleType: 'CUSTOM',
   publishStatus: 'DRAFT',
-  audience: undefined,
-  channelScope: undefined,
+  audience: undefined as string | undefined,
+  channelScope: undefined as string | undefined,
   skillIds: [] as number[],
   mcpPolicyId: undefined,
   riskLevel: 'READ_ONLY',
@@ -681,7 +681,7 @@ const resetForm = () => {
     modelId: undefined,
     name: undefined,
     avatar: undefined,
-    category: undefined,
+    category: undefined as string | undefined,
     sort: undefined,
     description: undefined,
     systemMessage: undefined,
@@ -694,8 +694,8 @@ const resetForm = () => {
     presetCode: undefined,
     roleType: 'CUSTOM',
     publishStatus: 'DRAFT',
-    audience: undefined,
-    channelScope: undefined,
+    audience: undefined as string | undefined,
+    channelScope: undefined as string | undefined,
     skillIds: [],
     mcpPolicyId: undefined,
     riskLevel: 'READ_ONLY',
