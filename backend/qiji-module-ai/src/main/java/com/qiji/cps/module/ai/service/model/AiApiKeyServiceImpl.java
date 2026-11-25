@@ -1,5 +1,6 @@
 package com.qiji.cps.module.ai.service.model;
 
+import cn.hutool.core.util.StrUtil;
 import com.qiji.cps.framework.common.enums.CommonStatusEnum;
 import com.qiji.cps.framework.common.pojo.PageResult;
 import com.qiji.cps.framework.common.util.object.BeanUtils;
@@ -12,6 +13,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 
 import java.util.List;
+import java.util.Objects;
 
 import static com.qiji.cps.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static com.qiji.cps.module.ai.enums.ErrorCodeConstants.API_KEY_DISABLE;
@@ -41,10 +43,35 @@ public class AiApiKeyServiceImpl implements AiApiKeyService {
     @Override
     public void updateApiKey(AiApiKeySaveReqVO updateReqVO) {
         // 校验存在
-        validateApiKeyExists(updateReqVO.getId());
+        AiApiKeyDO existing = validateApiKeyExists(updateReqVO.getId());
         // 更新
         AiApiKeyDO updateObj = BeanUtils.toBean(updateReqVO, AiApiKeyDO.class);
+        String incomingKey = updateReqVO.getApiKey();
+        if (StrUtil.isBlank(incomingKey) || Objects.equals(incomingKey.trim(), maskApiKey(existing.getApiKey()))) {
+            updateObj.setApiKey(existing.getApiKey());
+        }
         apiKeyMapper.updateById(updateObj);
+    }
+
+    /**
+     * 对 API 密钥进行中间脱敏展示，保留前后少量字符用于识别
+     */
+    public static String maskApiKey(String apiKey) {
+        if (StrUtil.isBlank(apiKey)) {
+            return apiKey;
+        }
+        String value = apiKey.trim();
+        int length = value.length();
+        if (length >= 12) {
+            return value.substring(0, 6) + "****" + value.substring(length - 4);
+        }
+        if (length >= 7) {
+            return value.substring(0, 3) + "****" + value.substring(length - 3);
+        }
+        if (length >= 3) {
+            return value.substring(0, 1) + "****" + value.substring(length - 1);
+        }
+        return "****";
     }
 
     @Override

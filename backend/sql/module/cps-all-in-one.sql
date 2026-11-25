@@ -1,7 +1,7 @@
 -- ============================================================
 -- CPS联盟返利系统 - 完整数据库建表脚本（All-in-One）
--- Version: 2.1.13
--- Date: 2026-11-24 01:04:00
+-- Version: 2.1.14
+-- Date: 2026-11-24 23:49:30
 -- Description: 新库全量初始化脚本，整合 CPS 核心表、P0 返利兑换、活动中心、选品库、CPX 扩展表、结构版本与更新时间追踪表、菜单与权限。
 -- Maintenance:
 --   1. 本文件只保存新库全量脚本。
@@ -676,11 +676,11 @@ CREATE TABLE `cps_transfer_record` (
   `activity_id`        bigint                DEFAULT NULL COMMENT '活动ID',
   `attribution_type`   varchar(32)           DEFAULT NULL COMMENT '归因令牌类型',
   `attribution_token`  varchar(64)           DEFAULT NULL COMMENT '不透明归因令牌',
-  `original_content`   varchar(500)          DEFAULT NULL COMMENT '原始口令/链接',
+  `original_content`   text                          COMMENT '原始口令/链接',
   `item_id`            varchar(64)           DEFAULT NULL COMMENT '商品ID',
   `item_title`         varchar(512)          DEFAULT NULL COMMENT '商品标题',
-  `promotion_url`      varchar(500)          DEFAULT NULL COMMENT '推广链接',
-  `tao_command`        varchar(500)          DEFAULT NULL COMMENT '生成的淘口令',
+  `promotion_url`      text                          COMMENT '推广链接',
+  `tao_command`        text                          COMMENT '生成的淘口令',
   `platform_order_id`  varchar(64)           DEFAULT NULL COMMENT '关联的订单号',
   `adzone_id`          varchar(128)          DEFAULT NULL COMMENT '推广位ID',
   `expire_time`        datetime              DEFAULT NULL COMMENT '过期时间',
@@ -2323,4 +2323,11 @@ INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, 
 SELECT 'cps', 'v2.1.13', '2026-11-24 01:04:00', 'cps-update.sql', '补齐退款报表兼容字段并保留历史导入和现有业务写入契约', 'SUCCESS', 0, b'0', 'system', 'system'
 WHERE NOT EXISTS (
   SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.13' AND `schema_update_time` = '2026-11-24 01:04:00'
+);
+
+-- 修改时间：2026-11-24 23:49:30
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.14', '2026-11-24 23:49:30', 'cps-update.sql', '扩容cps_transfer_record转链链接及口令字段为TEXT，修复长推广链接入库超长截断报错', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (
+  SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.14' AND `schema_update_time` = '2026-11-24 23:49:30'
 );

@@ -2565,4 +2565,63 @@ WHERE NOT EXISTS (
   SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.13' AND `schema_update_time` = '2026-11-24 01:04:00'
 );
 
+-- ============================================================
+-- 修改时间：2026-11-24 23:49:30
+-- 目的：扩容 cps_transfer_record 表 promotion_url、original_content、tao_command 字段为 TEXT，修复长推广链接转链落库超长截断报错
+-- ============================================================
+SET @schema_alignment_sql := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'cps_transfer_record'
+      AND column_name = 'promotion_url'
+      AND LOWER(data_type) = 'text'
+  ),
+  'SELECT 1',
+  'ALTER TABLE `cps_transfer_record` MODIFY COLUMN `promotion_url` text COMMENT ''推广链接'''
+);
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'cps_transfer_record'
+      AND column_name = 'original_content'
+      AND LOWER(data_type) = 'text'
+  ),
+  'SELECT 1',
+  'ALTER TABLE `cps_transfer_record` MODIFY COLUMN `original_content` text COMMENT ''原始口令/链接'''
+);
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'cps_transfer_record'
+      AND column_name = 'tao_command'
+      AND LOWER(data_type) = 'text'
+  ),
+  'SELECT 1',
+  'ALTER TABLE `cps_transfer_record` MODIFY COLUMN `tao_command` text COMMENT ''生成的淘口令'''
+);
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+-- ============================================================
+-- 修改时间：2026-11-24 23:49:30
+-- 目的：扩容cps_transfer_record转链链接及口令字段为TEXT，修复长推广链接入库超长截断报错
+-- ============================================================
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.14', '2026-11-24 23:49:30', 'cps-update.sql', '扩容cps_transfer_record转链链接及口令字段为TEXT，修复长推广链接入库超长截断报错', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (
+  SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.14' AND `schema_update_time` = '2026-11-24 23:49:30'
+);
+
 SET FOREIGN_KEY_CHECKS = 1;

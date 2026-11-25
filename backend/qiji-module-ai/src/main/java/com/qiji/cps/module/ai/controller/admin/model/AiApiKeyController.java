@@ -9,6 +9,7 @@ import com.qiji.cps.module.ai.controller.admin.model.vo.apikey.AiApiKeySaveReqVO
 import com.qiji.cps.module.ai.controller.admin.model.vo.model.AiModelRespVO;
 import com.qiji.cps.module.ai.dal.dataobject.model.AiApiKeyDO;
 import com.qiji.cps.module.ai.service.model.AiApiKeyService;
+import com.qiji.cps.module.ai.service.model.AiApiKeyServiceImpl;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -62,7 +63,11 @@ public class AiApiKeyController {
     @PreAuthorize("@ss.hasPermission('ai:api-key:query')")
     public CommonResult<AiApiKeyRespVO> getApiKey(@RequestParam("id") Long id) {
         AiApiKeyDO apiKey = apiKeyService.getApiKey(id);
-        return success(BeanUtils.toBean(apiKey, AiApiKeyRespVO.class));
+        AiApiKeyRespVO respVO = BeanUtils.toBean(apiKey, AiApiKeyRespVO.class);
+        if (respVO != null) {
+            respVO.setApiKey(AiApiKeyServiceImpl.maskApiKey(respVO.getApiKey()));
+        }
+        return success(respVO);
     }
 
     @GetMapping("/page")
@@ -70,7 +75,11 @@ public class AiApiKeyController {
     @PreAuthorize("@ss.hasPermission('ai:api-key:query')")
     public CommonResult<PageResult<AiApiKeyRespVO>> getApiKeyPage(@Valid AiApiKeyPageReqVO pageReqVO) {
         PageResult<AiApiKeyDO> pageResult = apiKeyService.getApiKeyPage(pageReqVO);
-        return success(BeanUtils.toBean(pageResult, AiApiKeyRespVO.class));
+        PageResult<AiApiKeyRespVO> respPage = BeanUtils.toBean(pageResult, AiApiKeyRespVO.class);
+        if (respPage != null && respPage.getList() != null) {
+            respPage.getList().forEach(item -> item.setApiKey(AiApiKeyServiceImpl.maskApiKey(item.getApiKey())));
+        }
+        return success(respPage);
     }
 
     @GetMapping("/simple-list")

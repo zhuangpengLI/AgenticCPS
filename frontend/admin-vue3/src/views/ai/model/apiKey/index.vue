@@ -68,7 +68,11 @@
         </template>
       </el-table-column>
       <el-table-column label="名称" align="center" prop="name" />
-      <el-table-column label="密钥" align="center" prop="apiKey" />
+      <el-table-column label="密钥" align="center" prop="apiKey">
+        <template #default="scope">
+          <span>{{ maskApiKey(scope.row.apiKey) }}</span>
+        </template>
+      </el-table-column>
       <el-table-column label="自定义 API URL" align="center" prop="url" />
       <el-table-column label="状态" align="center" prop="status">
         <template #default="scope">
@@ -131,6 +135,19 @@ const queryParams = reactive({
   status: undefined
 })
 const queryFormRef = ref() // 搜索的表单
+
+/** 脱敏展示密钥：省略中间部分，使用 * 号代替 */
+const maskApiKey = (apiKey?: string) => {
+  if (!apiKey) return ''
+  const value = apiKey.trim()
+  if (!value) return ''
+  if (/^\*+$/.test(value) || value.includes('****')) return value
+  const len = value.length
+  if (len >= 12) return `${value.slice(0, 6)}****${value.slice(-4)}`
+  if (len >= 7) return `${value.slice(0, 3)}****${value.slice(-3)}`
+  if (len >= 3) return `${value.slice(0, 1)}****${value.slice(-1)}`
+  return '****'
+}
 
 /** 查询列表 */
 const getList = async () => {

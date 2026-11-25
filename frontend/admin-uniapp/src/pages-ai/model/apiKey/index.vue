@@ -36,7 +36,7 @@
                 {{ item.name || '-' }}
               </view>
               <view class="mt-8rpx text-24rpx text-[#999]">
-                {{ item.apiKey ? `${String(item.apiKey).slice(0, 8)}...` : '-' }}
+                {{ maskApiKey(item.apiKey) || '-' }}
               </view>
             </view>
             <dict-tag :type="DICT_TYPE.COMMON_STATUS" :value="item.status" />
@@ -85,6 +85,31 @@ const { hasAccessByCodes } = useAccess()
 const list = ref<ApiKey[]>([]) // 列表数据
 const queryParams = ref<Record<string, any>>({}) // 查询参数
 const pagingRef = ref<any>() // 分页组件引用
+
+/** 脱敏展示密钥：省略中间部分，使用 * 号代替 */
+function maskApiKey(apiKey?: string) {
+  if (!apiKey) {
+    return ''
+  }
+  const value = String(apiKey).trim()
+  if (!value) {
+    return ''
+  }
+  if (/^\*+$/.test(value) || value.includes('****')) {
+    return value
+  }
+  const len = value.length
+  if (len >= 12) {
+    return `${value.slice(0, 6)}****${value.slice(-4)}`
+  }
+  if (len >= 7) {
+    return `${value.slice(0, 3)}****${value.slice(-3)}`
+  }
+  if (len >= 3) {
+    return `${value.slice(0, 1)}****${value.slice(-1)}`
+  }
+  return '****'
+}
 
 /** 返回上一页 */
 function handleBack() {

@@ -15,7 +15,7 @@
           <text v-else>-</text>
         </wd-cell>
         <wd-cell title="名称" :value="formData?.name || '-'" />
-        <wd-cell title="密钥" :value="formData?.apiKey ? '******' : '-'" />
+        <wd-cell title="密钥" :value="maskApiKey(formData?.apiKey) || '-'" />
         <wd-cell title="API URL" :value="formData?.url || '-'" />
         <wd-cell title="状态">
           <dict-tag :type="DICT_TYPE.COMMON_STATUS" :value="formData?.status" />
@@ -64,6 +64,31 @@ const toast = useToast()
 const dialog = useDialog()
 const formData = ref<ApiKey>() // 详情数据
 const deleting = ref(false) // 删除状态
+
+/** 脱敏展示密钥：省略中间部分，使用 * 号代替 */
+function maskApiKey(apiKey?: string) {
+  if (!apiKey) {
+    return ''
+  }
+  const value = String(apiKey).trim()
+  if (!value) {
+    return ''
+  }
+  if (/^\*+$/.test(value) || value.includes('****')) {
+    return value
+  }
+  const len = value.length
+  if (len >= 12) {
+    return `${value.slice(0, 6)}****${value.slice(-4)}`
+  }
+  if (len >= 7) {
+    return `${value.slice(0, 3)}****${value.slice(-3)}`
+  }
+  if (len >= 3) {
+    return `${value.slice(0, 1)}****${value.slice(-1)}`
+  }
+  return '****'
+}
 
 /** 返回上一页 */
 function handleBack() {

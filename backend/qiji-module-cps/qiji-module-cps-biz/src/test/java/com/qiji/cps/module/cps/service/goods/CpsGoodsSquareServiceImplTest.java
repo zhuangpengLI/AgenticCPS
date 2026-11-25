@@ -434,6 +434,33 @@ class CpsGoodsSquareServiceImplTest {
     }
 
     @Test
+    @DisplayName("generateLink - 超长推广链接完整写入转链记录不截断")
+    void generateLink_preservesLongPromotionUrlOver500Chars() {
+        CpsGoodsSquareLinkReqVO reqVO = buildLinkReqVO();
+        String longPromotionUrl = "https://uland.taobao.com/coupon/edetail?e=" + "a".repeat(800);
+        when(goodsService.resolvePromotionAdzoneId("taobao", 100L, "pid-1")).thenReturn("pid-1");
+        when(goodsService.generatePromotionLink("taobao", "goods-1", null, 100L, "pid-1", "haodanku"))
+                .thenReturn(CpsPromotionLinkResult.builder()
+                        .longUrl(longPromotionUrl)
+                        .tpwd("￥abc￥")
+                        .build());
+        when(transferRecordMapper.insert(any(CpsTransferRecordDO.class))).thenAnswer(invocation -> {
+            CpsTransferRecordDO record = invocation.getArgument(0);
+            record.setId(10L);
+            return 1;
+        });
+
+        var result = service.generateLink(reqVO);
+
+        ArgumentCaptor<CpsTransferRecordDO> captor = ArgumentCaptor.forClass(CpsTransferRecordDO.class);
+        verify(transferRecordMapper).insert(captor.capture());
+        assertEquals("SUCCESS", result.getLinkStatus());
+        assertEquals(10L, result.getTransferRecordId());
+        assertEquals(longPromotionUrl, captor.getValue().getPromotionUrl());
+        assertEquals(longPromotionUrl, result.getLongUrl());
+    }
+
+    @Test
     @DisplayName("generateLink - 平台转链失败不写入无效记录")
     void generateLink_doesNotInsertWhenPlatformReturnsNull() {
         CpsGoodsSquareLinkReqVO reqVO = buildLinkReqVO();
