@@ -36,6 +36,7 @@ class CpsOrderSyncBatchDbTest extends BaseDbUnitTest {
     @EnableTransactionManagement
     static class Config {
         @Bean
+        @org.springframework.context.annotation.Lazy(false)
         TenantLineInnerInterceptor tenantLineInnerInterceptor(MybatisPlusInterceptor interceptor) {
             TenantLineInnerInterceptor tenant = new TenantLineInnerInterceptor(
                     new TenantDatabaseInterceptor(new TenantProperties()));
@@ -52,6 +53,7 @@ class CpsOrderSyncBatchDbTest extends BaseDbUnitTest {
     @Resource private CpsOrderSyncWindowMapper windowMapper;
     @Resource private CpsOrderSyncPolicyMapper policyMapper;
     @Resource private TransactionTemplate transactionTemplate;
+    @Resource private TenantLineInnerInterceptor tenantLineInnerInterceptor;
     @MockitoBean private CpsOrderSyncLockService lockService;
     @MockitoBean private CpsOrderSyncWindowExecutor executor;
     @MockitoBean private CpsPlatformService platformService;
