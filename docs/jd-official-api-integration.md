@@ -41,7 +41,7 @@ SDK 文件位于 `backend/qiji-module-cps/qiji-module-cps-biz/lib/jd-api-sdk-jav
 | --- | --- |
 | `appKey` | 京东联盟网站/APP/社交媒体审核通过后获得的 appkey |
 | `appSecret` | 对应 secretkey |
-| `authToken` | OAuth/access token；未使用授权 token 时可留空 |
+| `authToken` | SDK 的 OAuth/access token 系统参数；未使用时可留空，与订单代查业务参数 `key` 分开 |
 | `apiBaseUrl` | SDK 推荐 `https://api.jd.com/routerjson`；留空时客户端使用该默认值 |
 | `defaultAdzoneId` | 默认推广位/PID；转链时可由请求中的 `adzoneId` 覆盖 |
 
@@ -50,6 +50,8 @@ SDK 文件位于 `backend/qiji-module-cps/qiji-module-cps-biz/lib/jd-api-sdk-jav
 | 配置项 | 作用 |
 | --- | --- |
 | `promotionMode` | `common`（默认）、`social`、`tool`，选择三种转链接口 |
+| `jdOrderQueryMode` | 订单查询模式：`self`（默认）查询当前应用自有订单，不发送业务参数 `key`；`tool` 用于工具商代查推客订单 |
+| `authKey` | `jdOrderQueryMode=tool` 时必填的推客授权 key；`self` 模式忽略此项，不会用 `authToken` 代替 |
 | `unionId` | 远端推广位/PID 管理的默认联盟 ID |
 | `jdEliteId` | 京粉精选接口的 eliteId，默认 `1` |
 | `jdRecommendSceneId` | 猜你喜欢场景 ID，默认 `1` |
@@ -57,6 +59,8 @@ SDK 文件位于 `backend/qiji-module-cps/qiji-module-cps-biz/lib/jd-api-sdk-jav
 | `jdBonusOptType` | 礼金订单查询类型，默认 `1` |
 
 不要把 appKey、secretKey 或 access token 写入源码、SQL 或版本库。
+
+自有订单保持默认 `jdOrderQueryMode=self` 即可；历史配置即使存在 `authKey`，订单查询也不会发送它。工具商代查需明确设置 `jdOrderQueryMode=tool`，并提供非空 `extraConfig.authKey`。未知模式或工具商模式缺少 key 时，本地会明确失败，不会发起有歧义的查询，也不会回退使用 `authToken`。订单模式不改变推广转链或远端推广位接口既有的 key 传参。
 
 商品广场、场景推荐和优惠券查询已统一走现有 CPS 服务入口，不需要新增前端调用方式。京东 PID 支持常见的 `unionId_siteId_positionId` 复合格式，转链时会拆分为 SDK 所需的 `siteId`、`positionId` 和 `pid`，避免把复合 PID 错误当成数值 0。
 
@@ -68,4 +72,18 @@ SDK 文件位于 `backend/qiji-module-cps/qiji-module-cps-biz/lib/jd-api-sdk-jav
 - [京东联盟/JOS 接口总览](https://jos.jd.com/jdunion)：商品、转链、订单接口说明及 Java SDK 建议。
 - [京东 API 调用指南](https://open.healthjd.com/docs/%E6%8E%A5%E5%85%A5%E6%8C%87%E5%8D%97/%E5%BC%80%E6%94%BE%E5%B9%B3%E5%8F%B0-%E4%BA%AC%E4%B8%9CAPI%E8%B0%83%E7%94%A8%E6%8C%87%E5%8D%97/)：`routerjson`、签名和 `360buy_param_json` 调用约定。
 
-`goods.query`、订单行查询及带渠道参数的转链可能需要单独申请；京东会按账号、接口和入/出参白名单控制权限。若接口返回权限错误，应先在京东联盟后台申请开通，而不是修改客户端签名逻辑。
+### 订单行查询授权结论更正（2026-11-26 23:07）
+
+本文此前笼统把订单行查询列入“可能需要单独申请权限”，范围过宽。[京东官方 108188 接口清单](https://union.jd.com/searchResultDetail?articleId=108188) 将 `jd.union.open.order.row.query` 标为非权限接口；[JOS 订单行查询参数说明](https://joshome.jd.com/api/detail?id=16108) 中业务参数 `key` 为可选，仅工具商代查推客订单时使用，该代查场景仍需申请运营工具商权限。查询当前应用自有订单无需申请工具商权限，应省略 `key`；不能仅因携带 key 返回 `1002006`，就认定自有订单接口尚未开通。
+
+2026-11-26 23:07 使用同一组现有凭据、同一时间窗口只读对照：携带当前配置的 `authKey` 返回 `1002006`（授权 key 无权限或错误）；不传 `key` 返回 `200 / success`、0 条订单。这证明本次自有订单查询可以正常响应，不证明真实非空订单已入库、归因或完成退款处理。证据位于 `.omx/validation/order-sync-vendor/live-jd-key-comparison.json`。
+
+`goods.query`、带渠道参数的转链等接口仍应分别核对账号及场景授权；不能把某一接口或工具商代查 key 的权限结论套用到其他接口。本轮不修改生产凭证、不重启运行服务；订单模式源码需重新构建并由运行实例加载后生效。
+
+### 订单查询修复验收（2026-11-26 23:24）
+
+- 修复前，4 项新增回归均失败；最终隔离构建 **82 项测试通过，0 失败、0 错误、0 跳过，BUILD SUCCESS**，记录在 `.omx/validation/order-sync-vendor/jd-key-final.log`。
+- 回归检查实际 SDK 请求：默认/显式 `self` 不携带工具商 key，显式 `tool` 仅使用专用 `authKey`；未知模式和缺 key 的提示不会被通用异常包装隐藏。保留时间类型映射、上游拒绝及脱敏、供应商配置、订单 Job 和分页窗口回归。
+- 使用最终编译的客户端及未修改的现有供应商配置，直接只读查询创建时间（统一类型 1 → 京东 type=1）和更新时间（统一类型 4 → 京东 type=3），两次均返回 **200 / success，0 条，hasMore=false**。
+- 更新时间查询的 `queryResult.requestId` 为 `o_0659ab33_mwxpdfxg_67680584`，脱敏响应在 `.omx/validation/order-sync-vendor/live-jd-self-after-fix.json`。探针不启动 Spring，不调用订单持久化、资产或结算服务；本次证明查询通道恢复，尚未证明真实非空订单入库。
+- 本次无数据库结构或凭证变更；当前存有历史授权 key 的配置可直接使用默认自有订单模式，无需清空 key 或申请工具商权限。

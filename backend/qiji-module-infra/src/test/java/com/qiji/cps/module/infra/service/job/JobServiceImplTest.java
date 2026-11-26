@@ -14,6 +14,7 @@ import jakarta.annotation.Resource;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 import org.quartz.SchedulerException;
+import org.springframework.beans.factory.NoSuchBeanDefinitionException;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
@@ -25,8 +26,10 @@ import static com.qiji.cps.framework.test.core.util.RandomUtils.randomString;
 import static com.qiji.cps.module.infra.enums.ErrorCodeConstants.*;
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mockStatic;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 
@@ -208,7 +211,10 @@ public class JobServiceImplTest extends BaseDbUnitTest {
         jobMapper.insert(normalJob);
         jobMapper.insert(stoppedJob);
 
-        jobService.syncJob();
+        try (MockedStatic<SpringUtil> springUtil = mockStatic(SpringUtil.class)) {
+            springUtil.when(() -> SpringUtil.getBean(anyString())).thenReturn(jobLogCleanJob);
+            jobService.syncJob();
+        }
 
         verify(schedulerManager, times(2)).deleteJob(anyString());
         verify(schedulerManager).addJob(eq(normalJob.getId()), eq(normalJob.getHandlerName()),
@@ -218,6 +224,47 @@ public class JobServiceImplTest extends BaseDbUnitTest {
                 eq(stoppedJob.getHandlerParam()), eq(stoppedJob.getCronExpression()),
                 eq(stoppedJob.getRetryCount()), eq(stoppedJob.getRetryInterval()));
         verify(schedulerManager).pauseJob(eq(stoppedJob.getHandlerName()));
+    }
+
+    @Test
+    public void testSyncJob_missingHandlerIsRemovedFromQuartzAndValidJobsStillSync() throws SchedulerException {
+        JobDO missingJob = randomPojo(JobDO.class, o -> o.setHandlerName("iotDeviceOfflineCheckJob"));
+        JobDO validJob = randomPojo(JobDO.class, o -> o.setStatus(JobStatusEnum.NORMAL.getStatus()));
+        jobMapper.insert(missingJob);
+        jobMapper.insert(validJob);
+
+        try (MockedStatic<SpringUtil> springUtil = mockStatic(SpringUtil.class)) {
+            springUtil.when(() -> SpringUtil.getBean(missingJob.getHandlerName()))
+                    .thenThrow(new NoSuchBeanDefinitionException(missingJob.getHandlerName()));
+            springUtil.when(() -> SpringUtil.getBean(validJob.getHandlerName())).thenReturn(jobLogCleanJob);
+            jobService.syncJob();
+        }
+
+        verify(schedulerManager).deleteJob(missingJob.getHandlerName());
+        verify(schedulerManager, never()).addJob(eq(missingJob.getId()), anyString(),
+                any(), any(), any(), any());
+        verify(schedulerManager, never()).pauseJob(missingJob.getHandlerName());
+        verify(schedulerManager).addJob(validJob.getId(), validJob.getHandlerName(), validJob.getHandlerParam(),
+                validJob.getCronExpression(), validJob.getRetryCount(), validJob.getRetryInterval());
+        assertNotNull(jobMapper.selectById(missingJob.getId()));
+    }
+
+    @Test
+    public void testSyncJob_wrongBeanTypeIsRemovedFromQuartzWithoutDeletingDefinition() throws SchedulerException {
+        JobDO invalidJob = randomPojo(JobDO.class, o -> o.setStatus(JobStatusEnum.STOP.getStatus()));
+        jobMapper.insert(invalidJob);
+
+        try (MockedStatic<SpringUtil> springUtil = mockStatic(SpringUtil.class)) {
+            springUtil.when(() -> SpringUtil.getBean(invalidJob.getHandlerName())).thenReturn(new Object());
+            jobService.syncJob();
+        }
+
+        verify(schedulerManager).deleteJob(invalidJob.getHandlerName());
+        verify(schedulerManager, never()).addJob(eq(invalidJob.getId()), anyString(),
+                any(), any(), any(), any());
+        verify(schedulerManager, never()).pauseJob(invalidJob.getHandlerName());
+        assertNotNull(jobMapper.selectById(invalidJob.getId()));
+        assertEquals(JobStatusEnum.STOP.getStatus(), jobMapper.selectById(invalidJob.getId()).getStatus());
     }
 
     @Test

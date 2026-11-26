@@ -1,14 +1,23 @@
 package com.qiji.cps.module.cps.service.order;
 
 import cn.hutool.core.util.StrUtil;
+import com.qiji.cps.framework.mybatis.core.query.LambdaQueryWrapperX;
+import com.qiji.cps.module.cps.dal.dataobject.order.CpsOrderSyncBatchDO;
 import com.qiji.cps.module.cps.dal.dataobject.order.CpsOrderSyncFailureDO;
+import com.qiji.cps.module.cps.dal.mysql.order.CpsOrderSyncBatchMapper;
 import com.qiji.cps.module.cps.dal.mysql.order.CpsOrderSyncFailureMapper;
 import jakarta.annotation.Resource;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.time.format.DateTimeParseException;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 @Service
 @Validated
@@ -16,14 +25,22 @@ public class CpsOrderSyncFailureRecoveryServiceImpl implements CpsOrderSyncFailu
 
     static final String STATUS_PENDING = "PENDING";
     static final String STATUS_RETRYING = "RETRYING";
+    static final String STATUS_SUCCESS = "SUCCESS";
     static final String STATUS_DEAD = "DEAD";
     private static final int DEFAULT_MAX_RETRY = 3;
+    private static final LocalDateTime MIN_SYNC_TIME = LocalDateTime.of(2000, 1, 1, 0, 0);
+    private static final DateTimeFormatter REQUEST_TIME_FORMAT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
+    private static final String UNREPLAYABLE_REQUEST_REASON = "UNREPLAYABLE_REQUEST: valid fixed query range required";
+    private static final String RECOVERY_BATCH_FAILED_REASON = "RECOVERY_BATCH_FAILED";
 
     @Resource
     private CpsOrderSyncFailureMapper failureMapper;
-    @Resource private CpsOrderSyncBatchService batchService;
-    @Resource private com.qiji.cps.module.cps.dal.mysql.order.CpsOrderSyncBatchMapper batchMapper;
-    @Resource private org.springframework.transaction.support.TransactionTemplate transactionTemplate;
+    @Resource
+    private CpsOrderSyncBatchService batchService;
+    @Resource
+    private CpsOrderSyncBatchMapper batchMapper;
+    @Resource
+    private TransactionTemplate transactionTemplate;
 
     @Override
     public void recordFailure(CpsOrderSyncFailureRecordCommand command) {
@@ -95,40 +112,109 @@ public class CpsOrderSyncFailureRecoveryServiceImpl implements CpsOrderSyncFailu
     public int compensateDueFailures(Integer limit) {
         List<CpsOrderSyncFailureDO> failures = failureMapper.selectDueRetryFailures(LocalDateTime.now(), limit);
         for (CpsOrderSyncFailureDO failure : failures) {
-            transactionTemplate.executeWithoutResult(tx -> {
-                CpsOrderSyncFailureDO current = failureMapper.selectOne(
-                        new com.qiji.cps.framework.mybatis.core.query.LambdaQueryWrapperX<CpsOrderSyncFailureDO>()
-                                .eq(CpsOrderSyncFailureDO::getId, failure.getId()).last("FOR UPDATE"));
-                if (current == null || "SUCCESS".equals(current.getStatus()) || "DEAD".equals(current.getStatus())) return;
-                if (current.getRecoveryBatchId() == null) {
-                    try {
-                        java.util.Map<String,String> request = new java.util.HashMap<>();
-                        for (String part : java.util.Objects.toString(current.getRequestSnapshot(), "").split(",")) {
-                            int separator = part.indexOf('=');
-                            if (separator > 0) request.put(part.substring(0, separator).trim(), part.substring(separator+1).trim());
-                        }
-                        var format = java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-                        var start = LocalDateTime.parse(request.get("startTime"), format);
-                        var end = LocalDateTime.parse(request.get("endTime"), format);
-                        var batch = batchService.create(current.getPlatformCode(), current.getVendorCode(), "FAILURE_RECOVERY",
-                                Integer.valueOf(current.getQueryType()), start, end);
-                        current.setRecoveryBatchId(batch.getId()); current.setStatus(STATUS_RETRYING);
-                        current.setNextRetryTime(LocalDateTime.now().plusMinutes(1));
-                    } catch (IllegalArgumentException | java.time.format.DateTimeParseException | NullPointerException invalid) {
-                        current.setStatus(STATUS_DEAD); current.setFailureReason("UNREPLAYABLE_REQUEST: valid fixed query range required");
-                    }
-                } else {
-                    var batch = batchMapper.selectById(current.getRecoveryBatchId());
-                    if (batch == null || "DEAD".equals(batch.getStatus()) || "CANCELLED".equals(batch.getStatus())) {
-                        current.setStatus(STATUS_DEAD);
-                        current.setFailureReason("RECOVERY_BATCH_FAILED");
-                    } else if ("SUCCESS".equals(batch.getStatus())) current.setStatus("SUCCESS");
-                    else current.setNextRetryTime(LocalDateTime.now().plusMinutes(1));
-                }
-                failureMapper.updateById(current);
-            });
+            compensateSingleFailure(failure);
         }
         return failures.size();
+    }
+
+    private void compensateSingleFailure(CpsOrderSyncFailureDO failure) {
+        if (failure == null || failure.getId() == null) {
+            return;
+        }
+        if (failure.getRecoveryBatchId() == null) {
+            Long recoveryBatchId;
+            try {
+                ReplayRange range = parseReplayRange(failure);
+                // Execute @Transactional batchService.create outside transactionTemplate so any validation
+                // failure rolls back only its own transaction instead of marking the outer tx rollback-only.
+                CpsOrderSyncBatchDO createdBatch = batchService.create(
+                        failure.getPlatformCode(),
+                        failure.getVendorCode(),
+                        "FAILURE_RECOVERY",
+                        range.queryType(),
+                        range.start(),
+                        range.end());
+                recoveryBatchId = Objects.requireNonNull(createdBatch, "recovery batch must not be null").getId();
+                Objects.requireNonNull(recoveryBatchId, "recovery batch id must not be null");
+            } catch (IllegalArgumentException | DateTimeParseException | NullPointerException invalid) {
+                updateFailureInTransaction(failure.getId(), current -> {
+                    if (current.getRecoveryBatchId() != null) {
+                        syncFromRecoveryBatch(current);
+                    } else {
+                        current.setStatus(STATUS_DEAD);
+                        current.setNextRetryTime(null);
+                        current.setFailureReason(UNREPLAYABLE_REQUEST_REASON);
+                    }
+                });
+                return;
+            }
+            updateFailureInTransaction(failure.getId(), current -> {
+                if (current.getRecoveryBatchId() != null) {
+                    syncFromRecoveryBatch(current);
+                } else {
+                    current.setRecoveryBatchId(recoveryBatchId);
+                    current.setStatus(STATUS_RETRYING);
+                    current.setNextRetryTime(LocalDateTime.now().plusMinutes(1));
+                }
+            });
+            return;
+        }
+        updateFailureInTransaction(failure.getId(), current -> {
+            if (current.getRecoveryBatchId() != null) {
+                syncFromRecoveryBatch(current);
+            }
+        });
+    }
+
+    private void updateFailureInTransaction(Long failureId, java.util.function.Consumer<CpsOrderSyncFailureDO> updater) {
+        transactionTemplate.executeWithoutResult(tx -> {
+            CpsOrderSyncFailureDO current = failureMapper.selectOne(
+                    new LambdaQueryWrapperX<CpsOrderSyncFailureDO>()
+                            .eq(CpsOrderSyncFailureDO::getId, failureId)
+                            .last("FOR UPDATE"));
+            if (current == null || STATUS_SUCCESS.equals(current.getStatus()) || STATUS_DEAD.equals(current.getStatus())) {
+                return;
+            }
+            updater.accept(current);
+            failureMapper.updateById(current);
+        });
+    }
+
+    private void syncFromRecoveryBatch(CpsOrderSyncFailureDO current) {
+        CpsOrderSyncBatchDO batch = batchMapper.selectById(current.getRecoveryBatchId());
+        if (batch == null || STATUS_DEAD.equals(batch.getStatus()) || "CANCELLED".equals(batch.getStatus())) {
+            current.setStatus(STATUS_DEAD);
+            current.setNextRetryTime(null);
+            current.setFailureReason(RECOVERY_BATCH_FAILED_REASON);
+        } else if (STATUS_SUCCESS.equals(batch.getStatus())) {
+            current.setStatus(STATUS_SUCCESS);
+            current.setNextRetryTime(null);
+        } else {
+            current.setNextRetryTime(LocalDateTime.now().plusMinutes(1));
+        }
+    }
+
+    private ReplayRange parseReplayRange(CpsOrderSyncFailureDO failure) {
+        if (StrUtil.isBlank(failure.getPlatformCode())) {
+            throw new IllegalArgumentException("platformCode is required");
+        }
+        Map<String, String> request = new HashMap<>();
+        for (String part : Objects.toString(failure.getRequestSnapshot(), "").split(",")) {
+            int separator = part.indexOf('=');
+            if (separator > 0) {
+                request.put(part.substring(0, separator).trim(), part.substring(separator + 1).trim());
+            }
+        }
+        LocalDateTime start = LocalDateTime.parse(request.get("startTime"), REQUEST_TIME_FORMAT);
+        LocalDateTime end = LocalDateTime.parse(request.get("endTime"), REQUEST_TIME_FORMAT);
+        if (!start.isBefore(end) || start.isBefore(MIN_SYNC_TIME) || end.isBefore(MIN_SYNC_TIME)) {
+            throw new IllegalArgumentException("invalid replay range");
+        }
+        Integer queryType = Integer.valueOf(failure.getQueryType());
+        return new ReplayRange(queryType, start, end);
+    }
+
+    private record ReplayRange(Integer queryType, LocalDateTime start, LocalDateTime end) {
     }
 
     private CpsOrderSyncFailureDO requireFailure(Long id) {

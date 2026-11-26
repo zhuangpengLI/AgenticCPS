@@ -4,6 +4,7 @@ import com.jd.open.api.sdk.JdClient;
 import com.jd.open.api.sdk.request.JdRequest;
 import com.jd.open.api.sdk.response.AbstractResponse;
 import com.qiji.cps.module.cps.client.CpsCouponInfoVendorClient;
+import com.qiji.cps.module.cps.client.CpsVendorException;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSearchRequest;
 import com.qiji.cps.module.cps.client.dto.CpsPromotionLinkRequest;
 import com.qiji.cps.module.cps.client.dto.CpsPromotionLinkResult;
@@ -19,6 +20,9 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JdOfficialVendorClientTest {
@@ -96,7 +100,8 @@ class JdOfficialVendorClientTest {
         CpsOrderQueryRequest request = new CpsOrderQueryRequest();
         request.setQueryType(4);
         request.setPositionIndex("cursor-is-not-an-auth-key");
-        Map<String, Object> params = vendor.buildOrderQueryParams(request, config(Map.of("authKey", "approved-key")));
+        Map<String, Object> params = vendor.buildOrderQueryParams(request,
+                config(Map.of("jdOrderQueryMode", "tool", "authKey", "approved-key")));
         assertEquals(3, params.get("type"));
         assertEquals("approved-key", params.get("key"));
         request.setQueryType(2);
@@ -105,6 +110,94 @@ class JdOfficialVendorClientTest {
         request.setQueryType(3);
         org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
                 () -> vendor.buildOrderQueryParams(request, config(Map.of())));
+    }
+
+    @Test
+    void selfOrdersOmitToolAuthorizationFromSdkRequestDespiteLegacyCredentials() throws Exception {
+        CapturingClient client = new CapturingClient();
+        TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(client);
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        for (Map<String, String> extra : List.of(Map.of("authKey", "legacy-tool-key"),
+                Map.of("jdOrderQueryMode", "self", "authKey", "legacy-tool-key"),
+                Map.of("jdOrderQueryMode", " ", "authKey", "legacy-tool-key"))) {
+            CpsVendorConfig configuration = CpsVendorConfig.builder()
+                    .appKey("app-key").appSecret("app-secret").authToken("oauth-access-token")
+                    .extraConfig(extra).build();
+
+            Map<String, Object> params = vendor.buildOrderQueryParams(request, configuration);
+            assertFalse(params.containsKey("key"));
+            vendor.queryOrderPage(request, configuration);
+
+            var sdkRequest = assertInstanceOf(
+                    com.jd.open.api.sdk.request.kplunion.UnionOpenOrderRowQueryRequest.class, client.lastRequest);
+            assertNull(sdkRequest.getOrderReq().getKey());
+            assertFalse(sdkRequest.getAppJsonParams().contains("legacy-tool-key"));
+            assertFalse(sdkRequest.getAppJsonParams().contains("oauth-access-token"));
+            assertEquals("oauth-access-token", configuration.getAuthToken());
+        }
+    }
+
+    @Test
+    void explicitToolOrderModePassesOnlyItsDedicatedAuthorizationKeyToSdk() {
+        CapturingClient client = new CapturingClient();
+        TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(client);
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        CpsVendorConfig configuration = CpsVendorConfig.builder()
+                .appKey("app-key").appSecret("app-secret").authToken("oauth-is-not-order-key")
+                .extraConfig(Map.of("jdOrderQueryMode", "tool", "authKey", "approved-tool-key")).build();
+
+        vendor.queryOrderPage(request, configuration);
+
+        var sdkRequest = assertInstanceOf(
+                com.jd.open.api.sdk.request.kplunion.UnionOpenOrderRowQueryRequest.class, client.lastRequest);
+        assertEquals("approved-tool-key", sdkRequest.getOrderReq().getKey());
+        assertEquals(3, sdkRequest.getOrderReq().getType());
+    }
+
+    @Test
+    void toolOrderModeRequiresDedicatedKeyAndNeverFallsBackToOauthToken() {
+        CapturingClient client = new CapturingClient();
+        TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(client);
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        for (String key : List.of("", " ")) {
+            CpsVendorConfig configuration = CpsVendorConfig.builder()
+                    .appKey("app-key").appSecret("app-secret").authToken("oauth-is-not-order-key")
+                    .extraConfig(Map.of("jdOrderQueryMode", "tool", "authKey", key)).build();
+
+            CpsVendorException error = assertThrows(CpsVendorException.class,
+                    () -> vendor.queryOrderPage(request, configuration));
+
+            assertTrue(error.getMessage().contains("authKey"));
+            assertFalse(error.getMessage().contains("oauth-is-not-order-key"));
+        }
+        assertTrue(client.methods().isEmpty());
+    }
+
+    @Test
+    void unknownOrderModeFailsBeforeCallingUpstream() {
+        CapturingClient client = new CapturingClient();
+        TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(client);
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+
+        CpsVendorException error = assertThrows(CpsVendorException.class,
+                () -> vendor.queryOrderPage(request, config(Map.of("jdOrderQueryMode", "invalid-mode-secret"))));
+
+        assertTrue(error.getMessage().contains("jdOrderQueryMode"));
+        assertFalse(error.getMessage().contains("invalid-mode-secret"));
+        assertTrue(client.methods().isEmpty());
+    }
+
+    @Test
+    void orderConfigurationAdvertisesModeAndMasksTheToolKey() {
+        var schema = new JdOfficialVendorClient().getConfigSchema();
+
+        assertTrue(schema.getFields().stream().anyMatch(field -> "jdOrderQueryMode".equals(field.getName())
+                && !field.isRequired()));
+        assertEquals("***", schema.maskedSummary(config(Map.of("authKey", "sensitive-key"))).get("authKey"));
     }
 
     @Test
@@ -341,6 +434,7 @@ class JdOfficialVendorClientTest {
 
     private static final class CapturingClient implements JdClient {
         private final List<String> methods = new ArrayList<>();
+        private JdRequest<?> lastRequest;
         private String nextCode = "0";
         private Object nextResponse = null;
 
@@ -348,6 +442,7 @@ class JdOfficialVendorClientTest {
         @SuppressWarnings("unchecked")
         public <T extends AbstractResponse> T execute(JdRequest<T> request) throws Exception {
             methods.add(request.getApiMethod());
+            lastRequest = request;
             if (nextResponse != null) {
                 T res = (T) nextResponse;
                 nextResponse = null;

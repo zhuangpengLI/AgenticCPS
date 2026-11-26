@@ -1,6 +1,6 @@
 # 多平台订单自动化交付与部署
 
-本地代码已实现自动生产工作、分页消费、归因重试、退款差额处理和监控。运行库是否部署、上游权限是否具备、真实订单是否验收，分别以 [验证记录](order-automation-validation.md) 的证据为准。本次未对远程业务库执行迁移、拉单入库或资产操作。
+本地代码已实现自动生产工作、分页消费、归因重试、退款差额处理和监控。功能实现阶段仅进行隔离测试及真实只读探测；随后经用户授权，于 2026-11-26 21:29 将 `106.75.236.70/cps` 升级到 v2.1.15，详见 [数据库迁移记录](diagnostics/2026-11-26-cps-v2.1.15-migration.md)。迁移没有手动触发拉单或资产服务。上游权限与真实订单验收仍以 [验证记录](order-automation-validation.md) 为准。
 
 ## 当前供应商与自动策略
 
@@ -43,7 +43,7 @@ Redis watchdog 平台锁与数据库窗口 CAS/租约共同防止重入。分页
 
 ## 迁移、启停与回滚
 
-1. 上线前将所有实例 `CPS_ORDER_AUTOMATION_ENABLED=false`，并停用相关旧批次消费者，完成数据库备份与当前版本确认。本次现场版本为 v2.1.14。
+1. 后续上线前建议关闭相关自动消费者，完成数据库备份与当前版本确认。本次升级前为 v2.1.14，授权升级后为 v2.1.15；实际采用的在线迁移条件、保护措施与运行状态见迁移记录。
 2. 新库使用唯一基线 [cps-all.sql](../backend/sql/module/cps-all.sql)；原 `cps-all-in-one.sql` 已无损更名，版本工具和可执行引用同步。现有库只应用 [cps-update.sql](../backend/sql/module/cps-update.sql) 末尾 `Autonomous multi-platform order pipeline v2.1.15` 起至最终版本记录的增量，不执行全量初始化，不重跑未审核的早期历史块。
 3. v2.1.15 为字段追加、条件索引、新售后事件表及返利角色兼容调整。已存在的旧策略表通过条件 ALTER 升级。最后一个 DDL 成功后才记录 v2.1.15。确认版本、列、索引、既有订单唯一约束及备份完整性，再启动新代码。
 4. 设置 `CPS_ORDER_AUTOMATION_ENABLED=true`（代码默认值），检查自动策略和窗口自然产生。原有淘宝 Quartz 保留；已有批次执行器可继续使用，和 Spring 自动消费者共享锁。不要复制同名 `cpsOrderSyncJob`。各节点 JVM 时区使用 `Asia/Shanghai`。
@@ -51,7 +51,7 @@ Redis watchdog 平台锁与数据库窗口 CAS/租约共同防止重入。分页
 6. 暂停时先关闭供应商策略，再关闭全局定时器。仅关闭全局定时器并不停止现存 Quartz 批次消费者。运行页通过租约检查退出，保留进度供恢复；必要时通过原批次暂停接口停止存量工作。
 7. 回滚保留新增表、证据、检查点和资金流水，不删除真实账证。未产生新退款流水前，可停消费者后回退兼容旧二进制。已产生差额账证时，停止新旧同步、结算和解冻消费，先修复或验证旧版本能正确理解差额，避免旧全额扣回流程重复扣款；禁止直接 SQL 修余额。
 
-离线结构检查：`python -m unittest script.test.test_order_automation_schema -v`；版本文件核对：`python script/update_schema_version.py --status`。这些检查不能冒充真实 MySQL 迁移成功；本次未对远程业务库应用 SQL。
+离线结构检查：`python -m unittest script.test.test_order_automation_schema -v`；版本文件核对：`python script/update_schema_version.py --status`。这些检查不能代替真实迁移验证。本次授权升级另有 MySQL 隔离重复执行、业务库独立连接结构核验及金额校验的实际证据。
 
 ## 监控与验收
 

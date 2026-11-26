@@ -2,6 +2,7 @@ package com.qiji.cps.module.cps.client;
 
 import com.qiji.cps.module.cps.client.dto.CpsVendorConfig;
 import com.qiji.cps.module.cps.dal.dataobject.platform.CpsPlatformDO;
+import com.qiji.cps.module.cps.dal.dataobject.vendor.CpsApiVendorDO;
 import com.qiji.cps.module.cps.service.platform.CpsPlatformService;
 import com.qiji.cps.module.cps.service.vendor.CpsApiVendorService;
 import jakarta.annotation.PostConstruct;
@@ -171,6 +172,30 @@ public class CpsPlatformClientFactory {
             return null;
         }
         return getVendorClient(vendorCode, platformCode);
+    }
+
+    /**
+     * Select an enabled, tenant-scoped order source before opening checkpoints.
+     * Keep the active supplier when capable; otherwise use configured priority.
+     * A missing configuration is a skip, while an unusable configuration is a failure.
+     */
+    public String resolveOrderSyncVendorCode(String platformCode) {
+        List<CpsApiVendorDO> enabled = vendorService.getEnabledVendorsByPlatform(platformCode);
+        if (enabled.isEmpty()) {
+            return null;
+        }
+        String active = resolveActiveVendorCode(platformCode);
+        List<CpsApiVendorDO> candidates = enabled.stream()
+                .sorted(Comparator.comparing(vendor -> !vendor.getVendorCode().equals(active)))
+                .toList();
+        for (CpsApiVendorDO candidate : candidates) {
+            CpsApiVendorClient client = getVendorClient(candidate.getVendorCode(), platformCode);
+            if (client != null && client.getCapabilities().contains(CpsVendorCapability.ORDER_QUERY)) {
+                return candidate.getVendorCode();
+            }
+        }
+        throw CpsVendorException.capabilityUnsupported(candidates.getFirst().getVendorCode(),
+                platformCode, CpsVendorCapability.ORDER_QUERY);
     }
 
     /**

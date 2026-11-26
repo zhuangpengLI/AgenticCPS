@@ -2,6 +2,8 @@
 
 验证日期：2026-11-26，Asia/Shanghai。
 
+后续状态更新：用户授权的业务库升级已于 **21:29** 完成，数据库现为 **v2.1.15**，详见 [迁移记录](diagnostics/2026-11-26-cps-v2.1.15-migration.md)。下文 15:56、21:05 的 v2.1.14 状态是升级前的历史只读证据。
+
 ## 验收边界
 
 验证分成两部分：隔离环境内证明自动生产任务、分页入库、归因、退款和返利幂等；使用现有账号进行上游只读查询，证明当前接口权限及真实响应适配。上游零条响应不能证明真实订单已落库、归因或退款完成，Quartz 执行成功也不能代替业务同步成功。
@@ -149,4 +151,4 @@ pnpm exec playwright test e2e/cps-order-sync-monitor.contract.spec.ts e2e/cps-pr
 pnpm ts:check
 ```
 
-结构契约命令：`python -m unittest script.test.test_order_automation_schema -v`；部署、迁移、启停、回滚和主要文件清单见 [交付说明](order-automation-deployment.md)。未执行生产迁移、平台改凭证或真实会员资产变更。
+结构契约命令：`python -m unittest script.test.test_order_automation_schema -v`；部署、迁移、启停、回滚和主要文件清单见 [交付说明](order-automation-deployment.md)。上述功能验证阶段没有执行生产迁移；后续用户授权的 v2.1.15 增量升级已单独核验并记录，没有修改平台凭证或调用真实会员资产接口。

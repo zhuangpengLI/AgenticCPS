@@ -129,6 +129,8 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
                 CpsVendorConfigField.optional("defaultAdzoneId", false),
                 CpsVendorConfigField.optional("timeoutMs", false),
                 CpsVendorConfigField.optional("promotionMode", false),
+                CpsVendorConfigField.optional("jdOrderQueryMode", false),
+                CpsVendorConfigField.optional("authKey", true),
                 CpsVendorConfigField.optional("includeBonusOrders", false),
                 CpsVendorConfigField.optional("unionId", false)));
     }
@@ -465,7 +467,18 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
         });
         params.put("startTime", request.getStartTime());
         params.put("endTime", request.getEndTime());
-        params.put("key", firstNonBlank(extra(config, "authKey"), config.getAuthToken()));
+        // key is for tool-provider queries on behalf of another promoter, not self orders.
+        // Legacy authKey/authToken configuration must not opt self queries into that permission gate.
+        String mode = normalizeMode(firstNonBlank(extra(config, "jdOrderQueryMode"), "self"));
+        if ("tool".equals(mode)) {
+            String authKey = extra(config, "authKey");
+            if (!StringUtils.hasText(authKey)) {
+                throw new CpsVendorException("JD tool order queries require extraConfig.authKey");
+            }
+            params.put("key", authKey);
+        } else if (!"self".equals(mode)) {
+            throw new CpsVendorException("JD jdOrderQueryMode must be self or tool");
+        }
         return params;
     }
 
