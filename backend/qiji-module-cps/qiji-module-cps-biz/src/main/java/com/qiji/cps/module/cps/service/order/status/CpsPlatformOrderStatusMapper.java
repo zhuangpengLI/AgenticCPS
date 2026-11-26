@@ -26,6 +26,13 @@ public final class CpsPlatformOrderStatusMapper {
             case "jd", "jingdong" -> mapJdStatus(platformStatus);
             case "pdd", "pinduoduo" -> mapPddStatus(platformStatus);
             case "douyin" -> mapDouyinStatus(platformStatus);
+            case "vip" -> switch (platformStatus) {
+                case 1 -> CpsOrderStatusEnum.PAID.getStatus();
+                case 2 -> CpsOrderStatusEnum.RECEIVED.getStatus();
+                case 3, 4 -> CpsOrderStatusEnum.SETTLED.getStatus();
+                case -1 -> CpsOrderStatusEnum.INVALID.getStatus();
+                default -> CpsOrderStatusEnum.CREATED.getStatus();
+            };
             case "eleme", "didi", "meituan", "local_life", "local-life" -> mapLocalLifeStatus(platformStatus);
             default -> CpsOrderStatusEnum.CREATED.getStatus();
         };

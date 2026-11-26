@@ -50,7 +50,7 @@ public class CpsSchemaVersionDO extends TenantBaseDO {
     private LocalDateTime appliedTime;
 
     /**
-     * 来源脚本文件（cps-all-in-one.sql / cps-update.sql）
+     * 来源脚本文件（cps-all.sql / cps-update.sql）
      */
     private String scriptSource;
 

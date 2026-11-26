@@ -41,6 +41,7 @@ public class TenantJobAspect {
 
         // 逐个租户，执行 Job
         Map<Long, String> results = new ConcurrentHashMap<>();
+        java.util.Set<Long> failedTenants = ConcurrentHashMap.newKeySet();
         tenantIds.parallelStream().forEach(tenantId -> {
             // TODO 芋艿：先通过 parallel 实现并行；1）多个租户，是一条执行日志；2）异常的情况
             TenantUtils.execute(tenantId, () -> {
@@ -50,9 +51,13 @@ public class TenantJobAspect {
                 } catch (Throwable e) {
                     log.error("[execute][租户({}) 执行 Job 发生异常", tenantId, e);
                     results.put(tenantId, ExceptionUtil.getRootCauseMessage(e));
+                    failedTenants.add(tenantId);
                 }
             });
         });
+        if (!failedTenants.isEmpty()) {
+            throw new IllegalStateException("Tenant job failed for tenants " + failedTenants);
+        }
         return JsonUtils.toJsonString(results);
     }
 

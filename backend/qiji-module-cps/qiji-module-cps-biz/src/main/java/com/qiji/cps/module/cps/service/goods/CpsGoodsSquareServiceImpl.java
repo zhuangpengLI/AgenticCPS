@@ -352,6 +352,7 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
 
     @Override
     public CpsGoodsSquareLinkRespVO generateLink(CpsGoodsSquareLinkReqVO reqVO) {
+        if(reqVO.getMemberId()!=null) throw new IllegalArgumentException("UNTRUSTED_IDENTITY: memberId cannot be supplied by the request");
         String adzoneId = goodsService.resolvePromotionAdzoneId(
                 reqVO.getPlatformCode(), reqVO.getMemberId(), reqVO.getAdzoneId());
         CpsPromotionLinkResult linkResult = goodsService.generatePromotionLink(

@@ -57,8 +57,7 @@ public interface CpsAdzoneMapper extends BaseMapperX<CpsAdzoneDO> {
                 .eq(CpsAdzoneDO::getPlatformCode, platformCode)
                 .eq(CpsAdzoneDO::getAdzoneId, adzoneId)
                 .eq(CpsAdzoneDO::getRelationType, "member")
-                .eq(CpsAdzoneDO::getStatus, 1)
-                .last("LIMIT 1"));
+                .eq(CpsAdzoneDO::getStatus, 1));
     }
 
     default CpsAdzoneDO selectActiveMemberAdzone(String platformCode, Long memberId) {
@@ -77,8 +76,7 @@ public interface CpsAdzoneMapper extends BaseMapperX<CpsAdzoneDO> {
                 .eq(CpsAdzoneDO::getPlatformCode, platformCode)
                 .eq(CpsAdzoneDO::getExternalSpecialId, specialId)
                 .eq(CpsAdzoneDO::getRelationType, "member")
-                .eq(CpsAdzoneDO::getStatus, 1)
-                .last("LIMIT 1"));
+                .eq(CpsAdzoneDO::getStatus, 1));
     }
 
     default CpsAdzoneDO selectBySpecialId(String platformCode, String specialId) {
@@ -93,8 +91,7 @@ public interface CpsAdzoneMapper extends BaseMapperX<CpsAdzoneDO> {
                 .eq(CpsAdzoneDO::getPlatformCode, platformCode)
                 .eq(CpsAdzoneDO::getExternalRelationId, relationId)
                 .eq(CpsAdzoneDO::getRelationType, "member")
-                .eq(CpsAdzoneDO::getStatus, 1)
-                .last("LIMIT 1"));
+                .eq(CpsAdzoneDO::getStatus, 1));
     }
 
 }

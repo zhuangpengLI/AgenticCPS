@@ -33,7 +33,7 @@ class CpsSchemaVersionServiceImplTest {
                 .module("cps")
                 .version("v2.1.0")
                 .schemaUpdateTime(now)
-                .scriptSource("cps-all-in-one.sql")
+                .scriptSource("cps-all.sql")
                 .description("CPS联盟返利系统全量基线结构")
                 .status("SUCCESS")
                 .build();

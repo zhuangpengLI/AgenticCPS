@@ -16,7 +16,7 @@
       type="warning"
       show-icon
       :closable="false"
-      title="请确认平台授权、供应商配置和推广位可用；后台选择会员仅用于运营工具归因，不开放给用户端。"
+      title="请确认平台授权、供应商配置和推广位可用。运营推广链接不绑定会员，会员返利请使用登录后的商品入口。"
     />
 
     <div class="toolbox-layout">

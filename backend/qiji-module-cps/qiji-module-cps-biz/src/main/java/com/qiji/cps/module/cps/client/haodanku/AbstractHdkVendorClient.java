@@ -234,7 +234,7 @@ public abstract class AbstractHdkVendorClient extends AbstractAggregatorVendorCl
     @Override
     public CpsPromotionLinkResult generatePromotionLink(CpsPromotionLinkRequest request, CpsVendorConfig config) {
         try {
-            String path = getPromotionLinkApiPath();
+            String path = getPromotionLinkApiPath(config);
             Map<String, Object> params = buildPromotionLinkParams(request, config);
             String fullUrl = getPromotionLinkBaseUrl(config) + path;
             JsonNode response = executePostRequest(fullUrl, params, config);
@@ -250,5 +250,7 @@ public abstract class AbstractHdkVendorClient extends AbstractAggregatorVendorCl
             return null;
         }
     }
+
+    protected String getPromotionLinkApiPath(CpsVendorConfig config) { return getPromotionLinkApiPath(); }
 
 }

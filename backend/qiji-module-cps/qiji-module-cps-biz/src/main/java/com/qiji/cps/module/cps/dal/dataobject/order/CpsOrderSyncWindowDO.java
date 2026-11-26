@@ -13,4 +13,9 @@ public class CpsOrderSyncWindowDO extends TenantBaseDO {
     private String status; private String paginationMode; private String nextCursor; private Integer nextPageNo;
     private Integer retryCount; private Integer maxRetryCount; private LocalDateTime nextRetryTime;
     private String leaseOwner; private LocalDateTime leaseUntil; private String lastErrorCode; private String lastErrorMessage;
+    private Integer fetchedCount; private Integer newCount; private Integer updateCount; private Integer skipCount;
+    private LocalDateTime completedTime;
+    private Integer priority;
+    private String cursorHistory;
+    private String streamType;
 }

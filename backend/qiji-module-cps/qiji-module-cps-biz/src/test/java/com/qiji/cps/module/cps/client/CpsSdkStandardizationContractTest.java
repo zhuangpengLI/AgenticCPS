@@ -133,7 +133,8 @@ class CpsSdkStandardizationContractTest {
                     skeleton.getPlatformCode());
         }
 
-        assertEquals(Set.of(CpsVendorCapability.GOODS_SEARCH, CpsVendorCapability.CONNECTION_TEST),
+        assertEquals(Set.of(CpsVendorCapability.GOODS_SEARCH, CpsVendorCapability.CONNECTION_TEST,
+                        CpsVendorCapability.ACTIVITY_PULL),
                 new TaobaoOfficialVendorClient().getCapabilities());
 
         List<CpsApiVendorClient> fullOfficialClients = List.of(

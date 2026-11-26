@@ -434,4 +434,10 @@ ai:
   capability-center:
     v2: ${AI_CAPABILITY_CENTER_V2:true}
 
+cps:
+  order-automation:
+    enabled: ${CPS_ORDER_AUTOMATION_ENABLED:true}
+    initial-delay-ms: ${CPS_ORDER_AUTOMATION_INITIAL_DELAY_MS:30000}
+    tick-ms: ${CPS_ORDER_AUTOMATION_TICK_MS:30000}
+
 debug: false

@@ -54,9 +54,13 @@ class CpsGoodsServiceImplTest {
 
     @Mock
     private CpsGoodsAggregationExecutor goodsAggregationExecutor;
+    @Mock private CpsPromotionAttributionService promotionAttributionService;
 
     @BeforeEach
     void setUp() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"promotionAttributionService",promotionAttributionService);
+        lenient().when(platformClientFactory.resolveActiveVendorCode("jd")).thenReturn("official");
+        lenient().when(promotionAttributionService.newToken()).thenReturn("c123456789abcd");
         lenient().when(platformClientFactory.withVendorCode(any(), any())).thenAnswer(invocation -> {
             java.util.function.Supplier<?> supplier = invocation.getArgument(1);
             return supplier.get();
@@ -214,8 +218,8 @@ class CpsGoodsServiceImplTest {
 
         ArgumentCaptor<CpsPromotionLinkRequest> captor = ArgumentCaptor.forClass(CpsPromotionLinkRequest.class);
         verify(platformClient).generatePromotionLink(captor.capture());
-        assertEquals("100", captor.getValue().getExternalId());
-        assertEquals("100", captor.getValue().getChannelId());
+        assertEquals("c123456789abcd", captor.getValue().getExternalId());
+        assertEquals("c123456789abcd", captor.getValue().getChannelId());
     }
 
     @Test

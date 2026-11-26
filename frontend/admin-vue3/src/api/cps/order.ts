@@ -159,6 +159,30 @@ export interface CpsOrderSyncMetricsVO {
   successRate: number
   latestWatermark?: string
   maxDelayMinutes?: number
+  streams?: CpsOrderSyncStreamVO[]
+}
+
+export interface CpsOrderSyncStreamVO {
+  platformCode: string
+  vendorCode: string
+  enabled: boolean | number
+  lastSuccessTime?: string
+  dataWatermark?: string
+  delayMinutes: number
+  pendingWindows: number
+  retryWindows: number
+  deadWindows: number
+  fetchedCount: number
+  newCount: number
+  updateCount: number
+  skipCount: number
+  attributionRate?: number
+  pendingAttributionCount: number
+  conflictCount: number
+  refundReviewCount: number
+  refundedCount: number
+  failureReason?: string
+  alerts: string[]
 }
 
 export interface CpsOrderSyncPolicyVO {
@@ -166,15 +190,21 @@ export interface CpsOrderSyncPolicyVO {
   platformCode: string
   vendorCode?: string
   orderScene?: number
-  realtimePaymentEnabled: boolean
-  realtimeSettlementEnabled: boolean
-  nightlyPaymentEnabled: boolean
-  monthlySettlementEnabled: boolean
-  updateCatchupEnabled: boolean
-  catchupDays: number
+  enabled: boolean
+  queryType: number
+  intervalSeconds: number
+  lookbackDays: number
   overlapMinutes: number
   maxConcurrency: number
-  requestsPerMinute: number
+  safetyDelaySeconds: number
+  windowMinutes: number
+  pageSize: number
+  maxPages: number
+  rateLimitPerMinute: number
+  maxRetryCount: number
+  reconcileDays: number
+  reconcileIntervalHours: number
+  requestTimeoutSeconds: number
 }
 
 // 查询订单分页列表

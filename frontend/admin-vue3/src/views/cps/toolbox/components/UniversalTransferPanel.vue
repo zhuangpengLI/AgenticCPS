@@ -2,7 +2,7 @@
   <div class="tool-panel">
     <el-form ref="formRef" :model="formData" :rules="formRules" label-width="76px">
       <el-row :gutter="12" class="transfer-topbar items-center">
-        <el-col :xs="24" :sm="12" :lg="showAdvanced ? 6 : 9">
+        <el-col :xs="24" :sm="12" :lg="showAdvanced ? 12 : 18">
           <el-form-item label="平台" prop="platformCode">
             <el-select
               v-model="formData.platformCode"
@@ -23,30 +23,6 @@
                 :key="item.platformCode"
                 :label="item.platformName || platformLabel(item.platformCode)"
                 :value="item.platformCode"
-              />
-            </el-select>
-          </el-form-item>
-        </el-col>
-        <el-col :xs="24" :sm="12" :lg="showAdvanced ? 6 : 9">
-          <el-form-item label="会员" prop="memberId">
-            <el-select
-              v-model="formData.memberId"
-              filterable
-              remote
-              reserve-keyword
-              clearable
-              class="w-full"
-              placeholder="手机号或昵称"
-              :remote-method="searchMemberOptions"
-              :loading="memberLoading"
-              @visible-change="handleMemberDropdownVisible"
-              @change="handleMemberChange"
-            >
-              <el-option
-                v-for="item in memberOptions"
-                :key="item.id"
-                :label="formatMemberLabel(item)"
-                :value="item.id"
               />
             </el-select>
           </el-form-item>
@@ -108,7 +84,7 @@
         <template v-if="formData.platformCode === 'auto'">
           <span>⚡ 平台模式：智能自动识别</span>
           <span>API 供应商：各平台已配置主供应商</span>
-          <span>推广位：优先会员专属PID，次选平台主PID</span>
+          <span>推广位：未指定时使用平台默认推广位；会员返利请使用登录后的商品入口。</span>
           <el-tag size="small" type="success" effect="plain">全自动零配置转链</el-tag>
         </template>
         <template v-else>
@@ -331,7 +307,6 @@ import {
   type CpsGoodsBatchTransferItemVO
 } from '@/api/cps/rebateToolbox'
 import { selectVisibleTransferRows } from './transferResultRows.mjs'
-import { getUserPage, type UserVO } from '@/api/member/user/index'
 
 interface TransferDraft {
   platformCode?: string
@@ -354,12 +329,10 @@ const formRef = ref<FormInstance>()
 const loading = ref(false)
 const vendorLoading = ref(false)
 const adzoneLoading = ref(false)
-const memberLoading = ref(false)
 const showAdvanced = ref(false)
 const platformOptions = ref<CpsPlatformVO[]>([])
 const vendorOptions = ref<CpsApiVendorVO[]>([])
 const adzoneOptions = ref<CpsAdzoneVO[]>([])
-const memberOptions = ref<UserVO[]>([])
 const resultRows = ref<CpsGoodsBatchTransferItemVO[]>([])
 const formatOptions = ref(['promotionContent', 'shortUrl', 'tpwd'])
 const taobaoPlayMode = ref<'normal' | 'super_red' | 'taojinbi'>('normal')
@@ -367,7 +340,6 @@ const platformLocked = computed(() => Boolean(props.lockedPlatformCode))
 
 const formData = reactive({
   platformCode: props.lockedPlatformCode || 'auto',
-  memberId: undefined as number | undefined,
   vendorCode: undefined as string | undefined,
   adzoneId: undefined as string | undefined,
   originalText: ''
@@ -375,7 +347,6 @@ const formData = reactive({
 
 const formRules = reactive<FormRules>({
   platformCode: [{ required: true, message: '请选择平台或自动识别', trigger: 'change' }],
-  memberId: [{ required: true, message: '请选择会员', trigger: 'change' }],
   originalText: [{ required: true, message: '请输入原始内容', trigger: 'blur' }]
 })
 
@@ -483,7 +454,7 @@ const selectedVendorName = computed(() => {
 })
 const selectedAdzoneText = computed(() => {
   if (formData.platformCode === 'auto') {
-    return '优先会员专属PID，次选平台主PID'
+    return '未指定时使用平台默认推广位'
   }
   if (selectedAdzone.value) return formatAdzoneLabel(selectedAdzone.value)
   const defaultAdzone = enabledAdzoneOptions.value.find((item) => item.isDefault === 1)
@@ -540,7 +511,6 @@ const handleSubmit = async () => {
   try {
     const data = await CpsRebateToolboxApi.batchTransfer({
       platformCode: formData.platformCode === 'auto' ? undefined : formData.platformCode,
-      memberId: formData.memberId as number,
       vendorCode: formData.vendorCode,
       adzoneId: formData.adzoneId,
       originalContents: contentLines.value
@@ -610,57 +580,6 @@ const loadAdzoneOptions = async (platformCode: string) => {
     adzoneOptions.value = await CpsAdzoneApi.getAdzoneListByPlatform(platformCode)
   } finally {
     adzoneLoading.value = false
-  }
-}
-
-const searchMemberOptions = async (keyword: string) => {
-  memberLoading.value = true
-  try {
-    const queryText = keyword?.trim()
-    const data = await getUserPage({
-      pageNo: 1,
-      pageSize: 20,
-      mobile: /^\d+$/.test(queryText || '') ? queryText : undefined,
-      nickname: queryText && !/^\d+$/.test(queryText) ? queryText : undefined
-    })
-    memberOptions.value = data?.list || []
-  } finally {
-    memberLoading.value = false
-  }
-}
-
-const handleMemberChange = (memberId?: number) => {
-  if (memberId) {
-    try {
-      localStorage.setItem('cps_toolbox_last_member_id', String(memberId))
-    } catch {}
-  }
-}
-
-const handleMemberDropdownVisible = (visible: boolean) => {
-  if (visible && memberOptions.value.length === 0) {
-    searchMemberOptions('')
-  }
-}
-
-const initDefaultMember = async () => {
-  await searchMemberOptions('')
-  let cachedId: number | undefined
-  try {
-    const raw = localStorage.getItem('cps_toolbox_last_member_id')
-    if (raw) cachedId = Number(raw)
-  } catch {}
-
-  if (cachedId) {
-    const matched = memberOptions.value.find((m) => m.id === cachedId)
-    if (matched) {
-      formData.memberId = matched.id
-      return
-    }
-  }
-  if (!formData.memberId && memberOptions.value.length > 0) {
-    formData.memberId = memberOptions.value[0].id
-    handleMemberChange(formData.memberId)
   }
 }
 
@@ -750,13 +669,6 @@ const vendorLabel = (vendorCode?: string) => {
 
 const formatVendorLabel = (item: CpsApiVendorVO) => item.vendorName || vendorLabel(item.vendorCode)
 
-const formatMemberLabel = (item: UserVO) => {
-  const parts = [`ID:${item.id}`]
-  if (item.nickname) parts.push(item.nickname)
-  if (item.name) parts.push(item.name)
-  if (item.mobile) parts.push(item.mobile)
-  return parts.join(' / ')
-}
 
 const formatAdzoneLabel = (item: CpsAdzoneVO) => {
   const name = item.adzoneName ? `${item.adzoneName} / ` : ''
@@ -777,7 +689,7 @@ onMounted(async () => {
     formData.platformCode = props.lockedPlatformCode
     showAdvanced.value = true
   }
-  await Promise.all([loadPlatformOptions(), initDefaultMember()])
+  await loadPlatformOptions()
   await handlePlatformChange()
 })
 </script>

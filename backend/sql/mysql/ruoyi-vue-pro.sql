@@ -3723,6 +3723,12 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'ai' AN
 INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
 SELECT 'cps', 'v2.1.14', '2026-11-24 23:49:30', 'cps-update.sql', '扩容cps_transfer_record转链链接及口令字段为TEXT，修复长推广链接入库超长截断报错', 'SUCCESS', 0, b'0', 'system', 'system'
 WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.14' AND `schema_update_time` = '2026-11-24 23:49:30');
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'ai', 'v2.2.8', '2026-11-25 17:23:11', 'ai-update.sql', '补齐AI创作与管理菜单及请求日志入口，兼容旧路径并启用新增功能', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'ai' AND `version` = 'v2.2.8' AND `schema_update_time` = '2026-11-25 17:23:11');
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.15', '2026-11-26 09:34:56', 'cps-update.sql', '多平台订单自动调度、分页租约与可信归因退款补偿闭环', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.15' AND `schema_update_time` = '2026-11-26 09:34:56');
 COMMIT;
 
 

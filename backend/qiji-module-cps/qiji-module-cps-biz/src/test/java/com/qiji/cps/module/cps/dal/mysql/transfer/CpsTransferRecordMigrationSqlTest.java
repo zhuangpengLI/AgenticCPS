@@ -14,7 +14,7 @@ class CpsTransferRecordMigrationSqlTest {
     @Test
     @DisplayName("cps_transfer_record 长链接与口令字段应在全量与增量脚本中扩容为 TEXT")
     void transferRecordLongTextColumns_shouldUseTextInBaselineAndUpgradeSql() throws Exception {
-        String baselineSql = compact(readSql("cps-all-in-one.sql"));
+        String baselineSql = compact(readSql("cps-all.sql"));
         String updateSql = compact(readSql("cps-update.sql")).replace("''", "'");
 
         String createTableSection = extractCreateTable(baselineSql, "cps_transfer_record");

@@ -25,6 +25,12 @@ import java.util.Set;
  * @author CPS System
  */
 public interface CpsApiVendorClient {
+    default boolean supportsRefundQuery() { return false; }
+    default com.qiji.cps.module.cps.client.dto.CpsOrderPageResult queryRefundPage(
+            com.qiji.cps.module.cps.client.dto.CpsOrderQueryRequest request,
+            com.qiji.cps.module.cps.client.dto.CpsVendorConfig config) {
+        throw new CpsVendorException("REFUND_QUERY_UNSUPPORTED");
+    }
 
     /**
      * 获取供应商编码

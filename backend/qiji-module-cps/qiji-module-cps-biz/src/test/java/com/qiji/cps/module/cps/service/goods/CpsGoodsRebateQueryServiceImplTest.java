@@ -49,15 +49,15 @@ class CpsGoodsRebateQueryServiceImplTest {
     }
 
     @Test
-    @DisplayName("queryRebate - 链接解析后使用指定会员和默认推广位转链并写入转链记录")
-    void queryRebate_generatesLinkWithMemberAndWritesTransferRecord() {
+    @DisplayName("queryRebate - 链接解析后使用默认推广位转链并保留无会员运营记录")
+    void queryRebate_generatesOperationsLinkWithoutMemberAndWritesTransferRecord() {
         CpsGoodsRebateQueryReqVO reqVO = new CpsGoodsRebateQueryReqVO();
         reqVO.setPlatformCode("jd");
         reqVO.setOriginalContent("https://item.jd.com/100012043978.html");
-        reqVO.setMemberId(100L);
 
-        when(goodsService.resolvePromotionAdzoneId("jd", 100L, null)).thenReturn("jd-default-pid");
-        when(goodsService.generatePromotionLink("jd", "100012043978", null, 100L, "jd-default-pid", null,
+
+        when(goodsService.resolvePromotionAdzoneId("jd", null, null)).thenReturn("jd-default-pid");
+        when(goodsService.generatePromotionLink("jd", "100012043978", null, null, "jd-default-pid", null,
                 "https://item.jd.com/100012043978.html"))
                 .thenReturn(CpsPromotionLinkResult.builder()
                         .shortUrl("https://u.jd.com/short")
@@ -86,12 +86,12 @@ class CpsGoodsRebateQueryServiceImplTest {
         assertEquals("dataoke", response.getRebate().getUsedVendorCode());
         assertEquals("https://u.jd.com/short", response.getLinks().getShortUrl());
 
-        verify(goodsService).generatePromotionLink("jd", "100012043978", null, 100L, "jd-default-pid", null,
+        verify(goodsService).generatePromotionLink("jd", "100012043978", null, null, "jd-default-pid", null,
                 "https://item.jd.com/100012043978.html");
         ArgumentCaptor<CpsTransferRecordDO> recordCaptor = ArgumentCaptor.forClass(CpsTransferRecordDO.class);
         verify(transferRecordMapper).insert(recordCaptor.capture());
         CpsTransferRecordDO record = recordCaptor.getValue();
-        assertEquals(100L, record.getMemberId());
+        assertNull(record.getMemberId());
         assertEquals("jd", record.getPlatformCode());
         assertEquals("100012043978", record.getItemId());
         assertEquals("https://item.jd.com/100012043978.html", record.getOriginalContent());
@@ -106,12 +106,12 @@ class CpsGoodsRebateQueryServiceImplTest {
         CpsGoodsRebateQueryReqVO reqVO = new CpsGoodsRebateQueryReqVO();
         reqVO.setPlatformCode("taobao");
         reqVO.setOriginalContent("https://item.taobao.com/item.htm?id=123456");
-        reqVO.setMemberId(100L);
+
         reqVO.setVendorCode("haodanku");
         reqVO.setAdzoneId("mm_1_2_3");
 
-        when(goodsService.resolvePromotionAdzoneId("taobao", 100L, "mm_1_2_3")).thenReturn("mm_1_2_3");
-        when(goodsService.generatePromotionLink("taobao", "123456", null, 100L, "mm_1_2_3", "haodanku",
+        when(goodsService.resolvePromotionAdzoneId("taobao", null, "mm_1_2_3")).thenReturn("mm_1_2_3");
+        when(goodsService.generatePromotionLink("taobao", "123456", null, null, "mm_1_2_3", "haodanku",
                 "https://item.taobao.com/item.htm?id=123456"))
                 .thenReturn(CpsPromotionLinkResult.builder()
                         .shortUrl("https://cps.example/s")
@@ -126,7 +126,7 @@ class CpsGoodsRebateQueryServiceImplTest {
         assertEquals("mm_1_2_3", response.getRebate().getUsedAdzoneId());
         assertEquals("haodanku", response.getRebate().getUsedVendorCode());
         verify(platformClientFactory).withVendorCode(eq("haodanku"), any());
-        verify(goodsService).generatePromotionLink("taobao", "123456", null, 100L, "mm_1_2_3", "haodanku",
+        verify(goodsService).generatePromotionLink("taobao", "123456", null, null, "mm_1_2_3", "haodanku",
                 "https://item.taobao.com/item.htm?id=123456");
     }
 
@@ -136,7 +136,7 @@ class CpsGoodsRebateQueryServiceImplTest {
         CpsGoodsRebateQueryReqVO reqVO = new CpsGoodsRebateQueryReqVO();
         reqVO.setPlatformCode("taobao");
         reqVO.setOriginalContent("￥abc123￥复制打开淘宝");
-        reqVO.setMemberId(100L);
+
         reqVO.setAdzoneId("mm_1_2_3");
 
         when(platformClientFactory.getRequiredClient("taobao")).thenReturn(platformClient);
@@ -146,8 +146,8 @@ class CpsGoodsRebateQueryServiceImplTest {
                 .itemLink("https://item.taobao.com/item.htm?id=123456")
                 .title("平台解析商品")
                 .build());
-        when(goodsService.resolvePromotionAdzoneId("taobao", 100L, "mm_1_2_3")).thenReturn("mm_1_2_3");
-        when(goodsService.generatePromotionLink("taobao", "123456", null, 100L, "mm_1_2_3", null,
+        when(goodsService.resolvePromotionAdzoneId("taobao", null, "mm_1_2_3")).thenReturn("mm_1_2_3");
+        when(goodsService.generatePromotionLink("taobao", "123456", null, null, "mm_1_2_3", null,
                 "￥abc123￥复制打开淘宝"))
                 .thenReturn(CpsPromotionLinkResult.builder()
                         .tpwd("￥newcmd￥")
@@ -171,7 +171,7 @@ class CpsGoodsRebateQueryServiceImplTest {
         CpsGoodsRebateQueryReqVO reqVO = new CpsGoodsRebateQueryReqVO();
         reqVO.setPlatformCode("taobao");
         reqVO.setOriginalContent(originalContent);
-        reqVO.setMemberId(285L);
+
         reqVO.setAdzoneId("mm_4480323_46012675_116291900443");
 
         when(platformClientFactory.getRequiredClient("taobao")).thenReturn(platformClient);
@@ -181,9 +181,9 @@ class CpsGoodsRebateQueryServiceImplTest {
                 .itemLink("https://item.taobao.com/item.htm?id=839586501738")
                 .title("活力28衣物柔顺剂")
                 .build());
-        when(goodsService.resolvePromotionAdzoneId("taobao", 285L, "mm_4480323_46012675_116291900443"))
+        when(goodsService.resolvePromotionAdzoneId("taobao", null, "mm_4480323_46012675_116291900443"))
                 .thenReturn("mm_4480323_46012675_116291900443");
-        when(goodsService.generatePromotionLink("taobao", "839586501738", null, 285L,
+        when(goodsService.generatePromotionLink("taobao", "839586501738", null, null,
                 "mm_4480323_46012675_116291900443", null, originalContent))
                 .thenReturn(CpsPromotionLinkResult.builder()
                         .shortUrl("https://s.click.taobao.com/short")
@@ -194,7 +194,7 @@ class CpsGoodsRebateQueryServiceImplTest {
 
         assertEquals("SUCCESS", response.getParseStatus());
         assertEquals("https://s.click.taobao.com/short", response.getLinks().getShortUrl());
-        verify(goodsService).generatePromotionLink("taobao", "839586501738", null, 285L,
+        verify(goodsService).generatePromotionLink("taobao", "839586501738", null, null,
                 "mm_4480323_46012675_116291900443", null, originalContent);
     }
 
@@ -204,7 +204,7 @@ class CpsGoodsRebateQueryServiceImplTest {
         CpsGoodsRebateQueryReqVO reqVO = new CpsGoodsRebateQueryReqVO();
         reqVO.setPlatformCode("taobao");
         reqVO.setOriginalContent("￥abc123￥复制打开淘宝");
-        reqVO.setMemberId(100L);
+
 
         when(platformClientFactory.getRequiredClient("taobao")).thenReturn(platformClient);
         when(platformClient.parseContent(any())).thenReturn(CpsContentParseResult.unsupported(

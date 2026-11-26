@@ -73,6 +73,13 @@ public class CpsRebateActivityController {
         return success(true);
     }
 
+    @DeleteMapping("/delete-expired")
+    @Operation(summary = "清理当前租户已过期的返利活动")
+    @PreAuthorize("@ss.hasPermission('cps:rebate-activity:delete')")
+    public CommonResult<Integer> deleteExpiredActivities() {
+        return success(activityService.deleteExpiredActivities());
+    }
+
     @GetMapping("/get")
     @Operation(summary = "获得返利活动")
     @Parameter(name = "id", description = "编号", required = true)

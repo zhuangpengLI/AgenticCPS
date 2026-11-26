@@ -24,6 +24,109 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 class JdOfficialVendorClientTest {
 
     @Test
+    void orderPermissionRejectionPreservesItsBusinessCodeAndRequestIdWithoutRawResponse() throws Exception {
+        var response = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"code":"0","requestId":"o_actual_permission_request","queryResult":{
+                  "code":1002006,"message":"授权key无权限或错误"},"accessToken":"never-log-this-token"}
+                """);
+        JdOfficialVendorClient vendor = new JdOfficialVendorClient() {
+            @Override protected com.fasterxml.jackson.databind.JsonNode executeRequest(String path, Map<String, Object> params,
+                                                                                       CpsVendorConfig config) {
+                return response;
+            }
+        };
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        var exception = org.junit.jupiter.api.Assertions.assertThrows(com.qiji.cps.module.cps.client.CpsVendorException.class,
+                () -> vendor.queryOrderPage(request, config(Map.of())));
+        assertEquals("UPSTREAM_REJECTED", exception.getCode());
+        assertEquals("1002006", exception.getUpstreamCode());
+        assertEquals("jd", exception.getPlatformCode());
+        assertEquals("official", exception.getVendorCode());
+        assertEquals(com.qiji.cps.module.cps.client.CpsVendorCapability.ORDER_QUERY, exception.getCapability());
+        assertTrue(exception.getUpstreamMessage().contains("授权key无权限或错误"));
+        assertTrue(exception.getMessage().contains("o_actual_permission_request"));
+        org.junit.jupiter.api.Assertions.assertFalse(exception.getMessage().contains("never-log-this-token"));
+        var listException = org.junit.jupiter.api.Assertions.assertThrows(com.qiji.cps.module.cps.client.CpsVendorException.class,
+                () -> vendor.queryOrders(request, config(Map.of())));
+        assertEquals("1002006", listException.getUpstreamCode());
+    }
+
+    @Test
+    void orderRejectionRedactsEchoedSecretsAndPersonalInformation() throws Exception {
+        var response = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"code":"0","requestId":"o_actual_redaction_request","queryResult":{"code":1002006,
+                  "message":"授权key无权限或错误 authKey=secret-order-key accessToken=echoed-token mobile=13800138000"}}
+                """);
+        JdOfficialVendorClient vendor = new JdOfficialVendorClient() {
+            @Override protected com.fasterxml.jackson.databind.JsonNode executeRequest(String path, Map<String, Object> params,
+                                                                                       CpsVendorConfig config) {
+                return response;
+            }
+        };
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        var exception = org.junit.jupiter.api.Assertions.assertThrows(com.qiji.cps.module.cps.client.CpsVendorException.class,
+                () -> vendor.queryOrderPage(request, config(Map.of("authKey", "secret-order-key"))));
+        assertEquals("1002006", exception.getUpstreamCode());
+        assertTrue(exception.getMessage().contains("授权key无权限或错误"));
+        assertTrue(exception.getMessage().contains("o_actual_redaction_request"));
+        org.junit.jupiter.api.Assertions.assertFalse(exception.getMessage().contains("secret-order-key"));
+        org.junit.jupiter.api.Assertions.assertFalse(exception.getMessage().contains("echoed-token"));
+        org.junit.jupiter.api.Assertions.assertFalse(exception.getMessage().contains("13800138000"));
+    }
+
+    @Test
+    void paidOrderUsesEstimateAndCompletedOrderKeepsZeroActualFee() throws Exception {
+        JdOfficialVendorClient vendor = new JdOfficialVendorClient();
+        var rows = vendor.parseOrderQueryResponse(new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"queryResult":{"code":200,"data":[
+                  {"orderId":"1","skuId":"sku-1","validCode":16,"estimateFee":"9.90","actualFee":"0.00","estimateCosPrice":"99.00","actualCosPrice":"0.00"},
+                  {"orderId":"2","skuId":"sku-2","validCode":17,"estimateFee":"9.90","actualFee":"0.00","estimateCosPrice":"99.00","actualCosPrice":"0.00"}
+                ]}}
+                """));
+        assertEquals(new java.math.BigDecimal("9.90"), rows.get(0).getCommissionAmount());
+        assertEquals(new java.math.BigDecimal("99.00"), rows.get(0).getFinalPrice());
+        assertEquals(new java.math.BigDecimal("0.00"), rows.get(1).getCommissionAmount());
+    }
+
+    @Test
+    void mapsUnifiedUpdateTimeAndNeverUsesCursorAsAuthorizationKey() {
+        JdOfficialVendorClient vendor = new JdOfficialVendorClient();
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        request.setPositionIndex("cursor-is-not-an-auth-key");
+        Map<String, Object> params = vendor.buildOrderQueryParams(request, config(Map.of("authKey", "approved-key")));
+        assertEquals(3, params.get("type"));
+        assertEquals("approved-key", params.get("key"));
+        request.setQueryType(2);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> vendor.buildOrderQueryParams(request, config(Map.of())));
+        request.setQueryType(3);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> vendor.buildOrderQueryParams(request, config(Map.of())));
+    }
+
+    @Test
+    void partialReturnMustNotBecomeAFullRefundAndKeepsRowIdentity() throws Exception {
+        JdOfficialVendorClient vendor = new JdOfficialVendorClient();
+        var response = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"queryResult":{"code":200,"hasMore":false,"data":[
+                 {"id":"row-1","orderId":"order-1","skuId":"sku-1","skuNum":2,"skuReturnNum":1,
+                  "validCode":17,"actualFee":3.5,"modifyTime":"2026-11-25 11:00:00"},
+                 {"orderId":"order-1","skuId":"sku-2","skuNum":1,"skuReturnNum":1,"validCode":17}
+                ]}}
+                """);
+        var rows = vendor.parseOrderQueryResponse(response);
+        assertEquals("order-1:sku-1", rows.get(0).getPlatformOrderId());
+        assertEquals("order-1:sku-2", rows.get(1).getPlatformOrderId());
+        assertEquals(0, rows.get(0).getRefundTag());
+        assertEquals(1, rows.get(1).getRefundTag());
+        assertEquals("2026-11-25 11:00:00", rows.get(0).getPlatformUpdateTime());
+        assertEquals(true, rows.get(0).getExtraFields().get("refundReviewRequired"));
+    }
+
+    @Test
     void routesGoodsModesToTheOfficialSdkEndpoints() {
         CapturingClient client = new CapturingClient();
         TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(client);

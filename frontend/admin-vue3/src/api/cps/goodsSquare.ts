@@ -81,7 +81,6 @@ export interface CpsGoodsSquareLinkReqVO {
   platformCode: string
   goodsId: string
   goodsSign?: string
-  memberId: number
   adzoneId?: string
   vendorCode?: string
   title?: string
@@ -172,7 +171,18 @@ export const CpsGoodsSquareApi = {
     request.post<CpsGoodsSquareSearchRespVO>({ url: '/cps/goods-square/search-by-image', data }),
 
   generateLink: (data: CpsGoodsSquareLinkReqVO) =>
-    request.post<CpsGoodsSquareLinkRespVO>({ url: '/cps/goods-square/link', data }),
+    request.post<CpsGoodsSquareLinkRespVO>({
+      url: '/cps/goods-square/link',
+      data: {
+        platformCode: data.platformCode,
+        goodsId: data.goodsId,
+        goodsSign: data.goodsSign,
+        adzoneId: data.adzoneId,
+        vendorCode: data.vendorCode,
+        title: data.title,
+        originalContent: data.originalContent
+      }
+    }),
 
   getPriceTrend: (params: { selectionItemId?: number; platformCode?: string; goodsId?: string }) =>
     request.get<CpsGoodsPriceTrendVO>({ url: '/cps/goods-square/price-trend', params })

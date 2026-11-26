@@ -14,8 +14,8 @@ public class CpsOrderSyncBatchExecutionJob implements JobHandler {
 
     @Override @TenantJob
     public String execute(String param) {
-        int processed = batchService.executeDueWindows(parseLimit(param));
-        return "订单同步补偿窗口执行完成，处理 " + processed + " 个";
+        int processed = batchService.dispatchDueWindows(parseLimit(param));
+        return "已派发订单同步平台工作 " + processed + " 个；业务结果以窗口状态和同步监控为准";
     }
 
     private int parseLimit(String param) {

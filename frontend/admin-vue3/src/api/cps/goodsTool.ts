@@ -3,7 +3,6 @@ import request from '@/config/axios'
 export interface CpsGoodsRebateQueryReqVO {
   platformCode: string
   originalContent: string
-  memberId: number
   vendorCode?: string
   adzoneId?: string
 }
@@ -40,5 +39,13 @@ export interface CpsGoodsRebateQueryRespVO {
 
 export const CpsGoodsToolApi = {
   queryRebate: (data: CpsGoodsRebateQueryReqVO) =>
-    request.post<CpsGoodsRebateQueryRespVO>({ url: '/cps/goods/rebate-query', data })
+    request.post<CpsGoodsRebateQueryRespVO>({
+      url: '/cps/goods/rebate-query',
+      data: {
+        platformCode: data.platformCode,
+        originalContent: data.originalContent,
+        vendorCode: data.vendorCode,
+        adzoneId: data.adzoneId
+      }
+    })
 }

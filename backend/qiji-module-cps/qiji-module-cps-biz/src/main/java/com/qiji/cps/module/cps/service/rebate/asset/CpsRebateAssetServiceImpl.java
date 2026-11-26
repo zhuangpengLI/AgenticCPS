@@ -78,7 +78,8 @@ public class CpsRebateAssetServiceImpl implements CpsRebateAssetService {
         }
         policyService.assertWritable();
 
-        CpsOrderDO order = requireNonNull(orderMapper.selectById(orderId), "订单不存在: " + orderId);
+        CpsOrderDO order = requireNonNull(orderMapper.selectForUpdateById(orderId), "订单不存在: " + orderId);
+        assertOrderNotQuarantined(order);
         if (order.getMemberId() == null) {
             throw new IllegalStateException("未归因订单不能创建返利冻结: " + orderId);
         }
@@ -87,8 +88,10 @@ public class CpsRebateAssetServiceImpl implements CpsRebateAssetService {
                 && order.getConfirmReceiptTime() == null)) {
             throw new IllegalStateException("订单必须具备平台结算时间，非已结算状态还必须具备确认收货时间: " + orderId);
         }
-        CpsRebateRecordDO rebate = requireNonNull(rebateRecordMapper.selectByOrderIdAndType(
-                orderId, CpsRebateTypeEnum.REBATE.getType()), "订单返利记录不存在: " + orderId);
+        CpsRebateRecordDO rebate = requireNonNull(rebateRecordMapper.selectByOrderIdTypeAndRole(
+                orderId, CpsRebateTypeEnum.REBATE.getType(), "SELF"), "订单返利记录不存在: " + orderId);
+        if (!Objects.equals(order.getMemberId(), rebate.getMemberId()))
+            throw new IllegalStateException("订单与自购返利会员不一致: " + orderId);
         long amountCent = moneyConverter.yuanToCent(rebate.getRebateAmount());
         requirePositive(amountCent, "返利金额");
         CpsFreezeConfigDO config = freezeService.getActiveConfig(order.getPlatformCode(), amountCent);
@@ -103,14 +106,11 @@ public class CpsRebateAssetServiceImpl implements CpsRebateAssetService {
         }
         LocalDateTime eligibleTime = later(order.getConfirmReceiptTime(), order.getSettleTime());
 
-        CpsRebateAccountDO account = lockOrCreateAccount(order.getMemberId());
         replay = ledgerMapper.selectByBusinessAndIdempotencyKey(ORDER_REBATE, idempotencyKey);
-        if (replay != null) {
-            return freezeRecordMapper.selectById(replay.getBusinessId());
-        }
-        if (freezeRecordMapper.selectByBusinessId(ORDER_REBATE, String.valueOf(orderId)) != null) {
+        if (replay != null) return freezeRecordMapper.selectById(replay.getBusinessId());
+        if (freezeRecordMapper.selectForUpdateByBusinessId(ORDER_REBATE, String.valueOf(orderId)) != null)
             throw new IllegalStateException("订单已有返利冻结记录: " + orderId);
-        }
+        CpsRebateAccountDO account = lockOrCreateAccount(order.getMemberId());
         Balance before = balance(account);
         Balance after = new Balance(before.available, Math.addExact(before.frozen, amountCent), before.debt);
         persistAccount(account, after, 0L);
@@ -145,6 +145,7 @@ public class CpsRebateAssetServiceImpl implements CpsRebateAssetService {
         policyService.assertWritable();
 
         CpsOrderDO order = requireNonNull(orderMapper.selectForUpdateById(orderId), "订单不存在: " + orderId);
+        assertOrderNotQuarantined(order);
         // 并发请求可能在第一次幂等查询后才提交流水；拿到行锁后必须再次检查，
         // 否则第二个请求会把已完成的订单误判为非法状态并抛错。
         replay = ledgerMapper.selectByBusinessAndIdempotencyKey(ORDER_REBATE_CREDIT, idempotencyKey);
@@ -161,8 +162,8 @@ public class CpsRebateAssetServiceImpl implements CpsRebateAssetService {
         if (existingFreeze != null) {
             throw new IllegalStateException("订单已有返利冻结记录，不能直接入账: " + orderId);
         }
-        CpsRebateRecordDO rebate = requireNonNull(rebateRecordMapper.selectByOrderIdAndType(
-                orderId, CpsRebateTypeEnum.REBATE.getType()), "订单返利记录不存在: " + orderId);
+        CpsRebateRecordDO rebate = requireNonNull(rebateRecordMapper.selectByOrderIdTypeAndRole(
+                orderId, CpsRebateTypeEnum.REBATE.getType(), "SELF"), "订单返利记录不存在: " + orderId);
         if (!order.getMemberId().equals(rebate.getMemberId())) {
             throw new IllegalStateException("订单与返利记录会员不一致: " + orderId);
         }
@@ -215,15 +216,27 @@ public class CpsRebateAssetServiceImpl implements CpsRebateAssetService {
         CpsRebateAssetResult replay = replay(ORDER_REBATE_RELEASE, context.idempotencyKey());
         if (replay != null) return replay;
         policyService.assertWritable();
+        CpsFreezeRecordDO snapshot = requireNonNull(freezeRecordMapper.selectById(freezeRecordId),
+                "冻结记录不存在: " + freezeRecordId);
+        CpsOrderDO assetOrder = requireNonNull(orderMapper.selectForUpdateById(snapshot.getOrderId()),
+                "订单不存在: " + snapshot.getOrderId());
+        replay = replay(ORDER_REBATE_RELEASE, context.idempotencyKey());
+        if (replay != null) return replay;
         CpsFreezeRecordDO freeze = requireNonNull(freezeRecordMapper.selectForUpdateById(freezeRecordId),
                 "冻结记录不存在: " + freezeRecordId);
+        if (!Objects.equals(freeze.getOrderId(), assetOrder.getId())
+                || !Objects.equals(freeze.getMemberId(), assetOrder.getMemberId()))
+            throw new IllegalStateException("ORDER_FREEZE_MEMBER_MISMATCH");
         requireBusinessAndStatus(freeze, ORDER_REBATE, CpsFreezeStatusEnum.FROZEN.getStatus());
+        assertOrderNotQuarantined(assetOrder);
+        if(CpsOrderStatusEnum.REFUNDED.getStatus().equals(assetOrder.getOrderStatus())
+                || CpsOrderStatusEnum.INVALID.getStatus().equals(assetOrder.getOrderStatus()))
+            throw new IllegalStateException("REVERSED_ORDER_CANNOT_RELEASE");
         if (!manual && (freeze.getUnfreezeTime() == null || freeze.getUnfreezeTime().isAfter(LocalDateTime.now()))) {
             throw new IllegalStateException("订单返利尚未到自动解冻时间: " + freezeRecordId);
         }
         if (manual) {
-            CpsOrderDO order = requireNonNull(orderMapper.selectById(freeze.getOrderId()),
-                    "订单不存在: " + freeze.getOrderId());
+            CpsOrderDO order = assetOrder;
             if (order.getSettleTime() == null
                     || (!CpsOrderStatusEnum.SETTLED.getStatus().equals(order.getOrderStatus())
                     && order.getConfirmReceiptTime() == null)) {
@@ -263,14 +276,17 @@ public class CpsRebateAssetServiceImpl implements CpsRebateAssetService {
             return freezeRecordMapper.selectById(replay.getBusinessId());
         }
         policyService.assertWritable();
-
+        requirePositive(orderId, "订单ID");
+        CpsOrderDO order = requireNonNull(orderMapper.selectForUpdateById(orderId), "订单不存在: " + orderId);
+        assertOrderNotQuarantined(order);
+        replay = ledgerMapper.selectByBusinessAndIdempotencyKey(businessType, idempotencyKey);
+        if (replay != null) return freezeRecordMapper.selectById(replay.getBusinessId());
+        if (freezeRecordMapper.selectForUpdateByBusinessId(businessType, businessId) != null)
+            throw new IllegalStateException("已有分账冻结记录: " + businessId);
         CpsRebateAccountDO account = lockOrCreateAccount(memberId);
         replay = ledgerMapper.selectByBusinessAndIdempotencyKey(businessType, idempotencyKey);
         if (replay != null) {
             return freezeRecordMapper.selectById(replay.getBusinessId());
-        }
-        if (freezeRecordMapper.selectByBusinessId(businessType, businessId) != null) {
-            throw new IllegalStateException("已有分账冻结记录: " + businessId);
         }
         Balance before = balance(account);
         Balance after = new Balance(before.available, Math.addExact(before.frozen, amountCent), before.debt);
@@ -304,7 +320,9 @@ public class CpsRebateAssetServiceImpl implements CpsRebateAssetService {
         CpsRebateAssetLedgerDO replay = ledgerMapper.selectByBusinessAndIdempotencyKey(businessType, idempotencyKey);
         if (replay != null) return result(replay, orderId, true);
         policyService.assertWritable();
-
+        requirePositive(orderId, "订单ID");
+        CpsOrderDO order = requireNonNull(orderMapper.selectForUpdateById(orderId), "订单不存在: " + orderId);
+        assertOrderNotQuarantined(order);
         CpsRebateAccountDO account = lockOrCreateAccount(memberId);
         replay = ledgerMapper.selectByBusinessAndIdempotencyKey(businessType, idempotencyKey);
         if (replay != null) return result(replay, orderId, true);
@@ -327,16 +345,35 @@ public class CpsRebateAssetServiceImpl implements CpsRebateAssetService {
         CpsRebateAssetResult replay = replay(ORDER_REFUND, idempotencyKey);
         if (replay != null) return replay;
         policyService.assertWritable();
-        CpsRebateRecordDO rebate = requireNonNull(rebateRecordMapper.selectByOrderIdAndType(
-                orderId, CpsRebateTypeEnum.REBATE.getType()), "订单返利记录不存在: " + orderId);
-        long amountCent = moneyConverter.yuanToCent(rebate.getRebateAmount());
+        CpsOrderDO lockedOrder = requireNonNull(orderMapper.selectForUpdateById(orderId), "订单不存在: " + orderId);
+        assertOrderNotQuarantined(lockedOrder);
+        replay = replay(ORDER_REFUND, idempotencyKey);
+        if (replay != null) return replay;
+        List<CpsRebateRecordDO> allRecords = rebateRecordMapper.selectListByOrderId(orderId);
+        List<CpsRebateRecordDO> selfRecords = allRecords.stream()
+                .filter(r -> CpsRebateTypeEnum.REBATE.getType().equals(r.getRebateType()))
+                .filter(r -> r.getSplitRole() == null || "SELF".equals(r.getSplitRole()))
+                .filter(r -> Objects.equals(lockedOrder.getMemberId(), r.getMemberId())).toList();
+        CpsRebateRecordDO rebate;
+        if (!allRecords.isEmpty()) {
+            if (selfRecords.size() != 1) throw new IllegalStateException("REFUND_SELF_ALLOCATION_CONFLICT");
+            rebate = selfRecords.get(0);
+        } else {
+            rebate = requireNonNull(rebateRecordMapper.selectByOrderIdTypeAndRole(
+                    orderId, CpsRebateTypeEnum.REBATE.getType(), "SELF"), "订单自购返利记录不存在: " + orderId);
+        }
+        if (!Objects.equals(lockedOrder.getMemberId(), rebate.getMemberId()))
+            throw new IllegalStateException("REFUND_SELF_MEMBER_MISMATCH");
+        // A final refund may follow any number of partial refunds and cancellations.
+        // Deduct only the still-posted amount, using immutable refund delta records.
+        long amountCent = remainingRefundableCent(rebate, allRecords);
         CpsFreezeRecordDO freeze = freezeRecordMapper.selectForUpdateByBusinessId(ORDER_REBATE, String.valueOf(orderId));
         CpsRebateAccountDO account = lockOrCreateAccount(rebate.getMemberId());
         replay = replay(ORDER_REFUND, idempotencyKey);
         if (replay != null) return replay;
         Balance before = balance(account);
         boolean reversingFrozen = freeze != null && CpsFreezeStatusEnum.FROZEN.getStatus().equals(freeze.getStatus());
-        if (reversingFrozen && before.frozen < amountCent) {
+        if (reversingFrozen && (before.frozen < amountCent || freezeAmountCent(freeze) != amountCent)) {
             throw new IllegalStateException("对应订单冻结余额账实不一致: orderId=" + orderId);
         }
         long frozenDeduct = reversingFrozen ? amountCent : 0L;
@@ -351,35 +388,138 @@ public class CpsRebateAssetServiceImpl implements CpsRebateAssetService {
             createDebt(rebate.getMemberId(), orderId, rebate.getPlatformOrderId(), String.valueOf(orderId),
                     idempotencyKey, debtIncrease);
         }
-        createRefundRecord(rebate, idempotencyKey);
+        if (amountCent > 0) createRefundRecord(rebate, idempotencyKey, amountCent);
         CpsRebateAssetLedgerDO ledger = appendLedger(rebate.getMemberId(), ORDER_REFUND, String.valueOf(orderId),
                 orderId, rebate.getPlatformOrderId(), idempotencyKey, before, after,
                 CpsAssetOperatorContext.system(idempotencyKey, "订单退款返利冲正"));
 
         // 级联扣回该订单下的其他多级分账记录 (如 L1, L2 推荐人提成)
-        List<CpsRebateRecordDO> allRecords = rebateRecordMapper.selectListByOrderId(orderId);
         for (CpsRebateRecordDO other : allRecords) {
             if (Objects.equals(other.getId(), rebate.getId())) {
                 continue;
             }
             if (CpsRebateTypeEnum.REBATE.getType().equals(other.getRebateType())
                     && !CpsRebateStatusEnum.REFUNDED.getStatus().equals(other.getRebateStatus())) {
-                reverseOneSplitRecord(other, idempotencyKey + ":" + other.getId());
+                reverseOneSplitRecord(other, idempotencyKey + ":" + other.getId(), allRecords);
             }
         }
 
         return result(ledger, orderId, false);
     }
 
-    private void reverseOneSplitRecord(CpsRebateRecordDO other, String idempotencyKey) {
-        long otherAmountCent = moneyConverter.yuanToCent(other.getRebateAmount());
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public void reconcileOrderRefund(Long orderId, long cumulativeRefundCommissionCent, String idempotencyKey) {
+        requirePositive(orderId, "订单ID"); requireText(idempotencyKey, "幂等键");
+        if (cumulativeRefundCommissionCent < 0) throw new IllegalArgumentException("累计退佣不能为负数");
+        policyService.assertWritable();
+        CpsOrderDO order = requireNonNull(orderMapper.selectForUpdateById(orderId), "订单不存在: " + orderId);
+        assertOrderNotQuarantined(order);
+        List<CpsRebateRecordDO> records = rebateRecordMapper.selectListByOrderId(orderId);
+        List<CpsRebateRecordDO> originals = records.stream()
+                .filter(r -> CpsRebateTypeEnum.REBATE.getType().equals(r.getRebateType()))
+                .sorted(java.util.Comparator.comparing(CpsRebateRecordDO::getMemberId).thenComparing(CpsRebateRecordDO::getId)).toList();
+        for (CpsRebateRecordDO original : originals) {
+            String key = idempotencyKey + ":" + original.getId();
+            if (key.length() > 120) key = cn.hutool.crypto.digest.DigestUtil.sha256Hex(key);
+            if (ledgerMapper.selectByBusinessAndIdempotencyKey("ORDER_REFUND_RECONCILE", key) != null) continue;
+            long gross = original.getRebateAmountCent() != null ? original.getRebateAmountCent()
+                    : moneyConverter.yuanToCent(original.getRebateAmount());
+            long commission = moneyConverter.yuanToCent(original.getCommissionAmount());
+            if (gross <= 0 || commission <= 0 || cumulativeRefundCommissionCent > commission)
+                throw new IllegalStateException("REFUND_SNAPSHOT_AMOUNT_CONFLICT");
+            long target = BigDecimal.valueOf(gross).multiply(BigDecimal.valueOf(cumulativeRefundCommissionCent))
+                    .divide(BigDecimal.valueOf(commission),0,java.math.RoundingMode.DOWN).longValueExact();
+            long prior = 0;
+            for (CpsRebateRecordDO refund : records) {
+                if (CpsRebateTypeEnum.REFUND.getType().equals(refund.getRebateType())
+                        && original.getId().equals(refund.getPrecedingRebateId()))
+                    prior = Math.subtractExact(prior, moneyConverter.yuanToCent(refund.getRebateAmount()));
+            }
+            if (prior < 0 || prior > gross) throw new IllegalStateException("REFUND_HISTORY_CONFLICT");
+            long delta = target - prior;
+            if (delta == 0) continue;
+            CpsFreezeRecordDO freeze = original.getFreezeRecordId() == null
+                    ? (Objects.equals(original.getMemberId(),order.getMemberId())
+                        ? freezeRecordMapper.selectForUpdateByBusinessId(ORDER_REBATE,String.valueOf(orderId)) : null)
+                    : freezeRecordMapper.selectForUpdateById(original.getFreezeRecordId());
+            boolean frozen = freeze != null && (CpsFreezeStatusEnum.FROZEN.getStatus().equals(freeze.getStatus())
+                    || (CpsFreezeStatusEnum.DEDUCTED.getStatus().equals(freeze.getStatus()) && freeze.getActualUnfreezeTime() == null));
+            if (!frozen && !CpsRebateStatusEnum.RECEIVED.getStatus().equals(original.getRebateStatus())
+                    && !CpsRebateStatusEnum.REFUNDED.getStatus().equals(original.getRebateStatus()))
+                throw new IllegalStateException("REFUND_REBATE_NOT_POSTED");
+            CpsRebateAccountDO account = lockOrCreateAccount(original.getMemberId());
+            if (ledgerMapper.selectByBusinessAndIdempotencyKey("ORDER_REFUND_RECONCILE",key) != null) continue;
+            Balance before = balance(account), after;
+            if (frozen) {
+                long remaining = CpsFreezeStatusEnum.DEDUCTED.getStatus().equals(freeze.getStatus()) ? 0 : freezeAmountCent(freeze);
+                if (remaining != gross-prior || (delta > 0 && (before.frozen < delta || remaining < delta)))
+                    throw new IllegalStateException("REFUND_FREEZE_SNAPSHOT_CONFLICT");
+                long next = Math.subtractExact(remaining,delta);
+                after = new Balance(before.available,Math.subtractExact(before.frozen,delta),before.debt);
+                if (freezeRecordMapper.updateById(CpsFreezeRecordDO.builder().id(freeze.getId()).amountCent(next)
+                        .freezeAmount(moneyConverter.centToYuan(next)).status(next==0 ? CpsFreezeStatusEnum.DEDUCTED.getStatus()
+                                : CpsFreezeStatusEnum.FROZEN.getStatus()).build()) != 1)
+                    throw new IllegalStateException("REFUND_FREEZE_UPDATE_FAILED");
+            } else if (delta > 0) {
+                long available = Math.min(before.available,delta), debt = delta-available;
+                after = new Balance(before.available-available,before.frozen,Math.addExact(before.debt,debt));
+                if (debt > 0) createDebt(original.getMemberId(),orderId,original.getPlatformOrderId(),String.valueOf(original.getId()),key,debt);
+            } else {
+                long restored = -delta;
+                long repaid = before.debt == 0 ? 0 : repayOutstandingDebt(original.getMemberId(),Math.min(restored,before.debt));
+                after = new Balance(Math.addExact(before.available,restored-repaid),before.frozen,before.debt-repaid);
+            }
+            persistAccount(account,after,frozen ? 0 : -delta);
+            CpsRebateRecordDO refund = CpsRebateRecordDO.builder().memberId(original.getMemberId()).orderId(orderId)
+                    .platformCode(original.getPlatformCode()).platformOrderId(original.getPlatformOrderId())
+                    .itemId(original.getItemId()).itemTitle(original.getItemTitle()).commissionAmount(original.getCommissionAmount())
+                    .rebateAmount(moneyConverter.centToYuan(-delta)).rebateType(CpsRebateTypeEnum.REFUND.getType())
+                    .splitRole(null).rebateStatus(CpsRebateStatusEnum.REFUNDED.getStatus()).precedingRebateId(original.getId())
+                    .idempotencyKey(key).remark("累计退佣差额；来源="+idempotencyKey).build();
+            rebateRecordMapper.insert(refund);
+            rebateRecordMapper.updateById(CpsRebateRecordDO.builder().id(original.getId())
+                    .rebateStatus(target == gross ? CpsRebateStatusEnum.REFUNDED.getStatus()
+                            : frozen ? CpsRebateStatusEnum.PENDING.getStatus() : CpsRebateStatusEnum.RECEIVED.getStatus()).build());
+            appendLedger(original.getMemberId(),"ORDER_REFUND_RECONCILE",String.valueOf(original.getId()),orderId,
+                    original.getPlatformOrderId(),key,before,after,
+                    CpsAssetOperatorContext.system(key,"累计退佣="+cumulativeRefundCommissionCent+";目标扣回="+target));
+        }
+    }
+
+    private void assertOrderNotQuarantined(CpsOrderDO order) {
+        if ("CONFLICT".equals(order.getAttributionStatus()) || "REVIEW_REQUIRED".equals(order.getRefundStatus())
+                || order.getRefundFailureReason() != null || StringUtils.hasText(order.getSyncReviewReason()))
+            throw new IllegalStateException("ORDER_QUARANTINED");
+    }
+
+    private long remainingRefundableCent(CpsRebateRecordDO original, List<CpsRebateRecordDO> records) {
+        long gross = original.getRebateAmountCent() != null ? original.getRebateAmountCent()
+                : moneyConverter.yuanToCent(original.getRebateAmount());
+        long prior = 0;
+        for (CpsRebateRecordDO event : records) {
+            if (CpsRebateTypeEnum.REFUND.getType().equals(event.getRebateType())
+                    && Objects.equals(original.getId(), event.getPrecedingRebateId())) {
+                prior = Math.subtractExact(prior, moneyConverter.yuanToCent(event.getRebateAmount()));
+            }
+        }
+        if (gross < 0 || prior < 0 || prior > gross) throw new IllegalStateException("REFUND_HISTORY_CONFLICT");
+        return gross - prior;
+    }
+
+    private void reverseOneSplitRecord(CpsRebateRecordDO other, String idempotencyKey,
+                                       List<CpsRebateRecordDO> records) {
+        if (replay(ORDER_REFUND, idempotencyKey) != null) return;
+        long otherAmountCent = remainingRefundableCent(other, records);
         if (otherAmountCent <= 0) return;
         CpsFreezeRecordDO otherFreeze = other.getFreezeRecordId() != null
-                ? freezeRecordMapper.selectById(other.getFreezeRecordId()) : null;
+                ? freezeRecordMapper.selectForUpdateById(other.getFreezeRecordId()) : null;
         CpsRebateAccountDO otherAccount = lockOrCreateAccount(other.getMemberId());
         Balance otherBefore = balance(otherAccount);
         boolean otherReversingFrozen = otherFreeze != null && CpsFreezeStatusEnum.FROZEN.getStatus().equals(otherFreeze.getStatus());
-        long otherFrozenDeduct = otherReversingFrozen ? Math.min(otherAmountCent, otherBefore.frozen) : 0L;
+        if (otherReversingFrozen && (freezeAmountCent(otherFreeze) != otherAmountCent || otherBefore.frozen < otherAmountCent))
+            throw new IllegalStateException("REFUND_FREEZE_SNAPSHOT_CONFLICT");
+        long otherFrozenDeduct = otherReversingFrozen ? otherAmountCent : 0L;
         long otherRemaining = otherAmountCent - otherFrozenDeduct;
         long otherAvailableDeduct = Math.min(otherRemaining, otherBefore.available);
         long otherDebtIncrease = otherRemaining - otherAvailableDeduct;
@@ -391,7 +531,7 @@ public class CpsRebateAssetServiceImpl implements CpsRebateAssetService {
             createDebt(other.getMemberId(), other.getOrderId(), other.getPlatformOrderId(),
                     String.valueOf(other.getOrderId()), idempotencyKey, otherDebtIncrease);
         }
-        createRefundRecord(other, idempotencyKey);
+        createRefundRecord(other, idempotencyKey, otherAmountCent);
         appendLedger(other.getMemberId(), ORDER_REFUND, String.valueOf(other.getOrderId()),
                 other.getOrderId(), other.getPlatformOrderId(), idempotencyKey, otherBefore, otherAfter,
                 CpsAssetOperatorContext.system(idempotencyKey, "分账提成级联扣回冲正"));
@@ -711,13 +851,13 @@ public class CpsRebateAssetServiceImpl implements CpsRebateAssetService {
         }
     }
 
-    private void createRefundRecord(CpsRebateRecordDO rebate, String idempotencyKey) {
+    private void createRefundRecord(CpsRebateRecordDO rebate, String idempotencyKey, long refundCent) {
         CpsRebateRecordDO refund = CpsRebateRecordDO.builder().memberId(rebate.getMemberId())
                 .orderId(rebate.getOrderId()).platformCode(rebate.getPlatformCode())
                 .platformOrderId(rebate.getPlatformOrderId()).itemId(rebate.getItemId()).itemTitle(rebate.getItemTitle())
                 .orderAmount(rebate.getOrderAmount()).commissionAmount(rebate.getCommissionAmount())
-                .rebateRate(rebate.getRebateRate()).rebateAmount(rebate.getRebateAmount().negate())
-                .rebateType(CpsRebateTypeEnum.REFUND.getType()).rebateStatus(CpsRebateStatusEnum.REFUNDED.getStatus())
+                .rebateRate(rebate.getRebateRate()).rebateAmount(moneyConverter.centToYuan(-refundCent))
+                .rebateType(CpsRebateTypeEnum.REFUND.getType()).splitRole(null).idempotencyKey(idempotencyKey).rebateStatus(CpsRebateStatusEnum.REFUNDED.getStatus())
                 .precedingRebateId(rebate.getId()).remark("订单退款由统一资产服务冲正，幂等键=" + idempotencyKey).build();
         rebateRecordMapper.insert(refund);
         CpsRebateRecordDO original = new CpsRebateRecordDO();
@@ -728,7 +868,7 @@ public class CpsRebateAssetServiceImpl implements CpsRebateAssetService {
 
     private void markOriginalRebateReceived(Long orderId, LocalDateTime receivedAt) {
         if (orderId == null) return;
-        CpsRebateRecordDO rebate = rebateRecordMapper.selectByOrderIdAndType(orderId, CpsRebateTypeEnum.REBATE.getType());
+        CpsRebateRecordDO rebate = rebateRecordMapper.selectByOrderIdTypeAndRole(orderId, CpsRebateTypeEnum.REBATE.getType(), "SELF");
         if (rebate != null) {
             CpsRebateRecordDO update = new CpsRebateRecordDO();
             update.setId(rebate.getId());
@@ -768,7 +908,7 @@ public class CpsRebateAssetServiceImpl implements CpsRebateAssetService {
                 .frozenBeforeCent(before.frozen).frozenAfterCent(after.frozen)
                 .debtBeforeCent(before.debt).debtAfterCent(after.debt)
                 .operatorType(context.operatorType()).operatorId(context.operatorId()).reason(context.reason()).build();
-        ledgerMapper.insert(ledger);
+        if(ledgerMapper.insert(ledger)!=1) throw new IllegalStateException("ASSET_LEDGER_COMMIT_FAILED");
         return ledger;
     }
 

@@ -32,6 +32,7 @@ import static com.qiji.cps.module.cps.enums.CpsErrorCodeConstants.ADZONE_CONFIG_
 @Slf4j
 @Service
 public class CpsGoodsServiceImpl implements CpsGoodsService {
+    @jakarta.annotation.Resource private CpsPromotionAttributionService promotionAttributionService;
 
     private final CpsPlatformClientFactory platformClientFactory;
 
@@ -164,14 +165,21 @@ public class CpsGoodsServiceImpl implements CpsGoodsService {
         linkRequest.setAdzoneId(adzoneContext.adzoneId());
         linkRequest.setOriginalContent(originalContent);
         linkRequest.setPropagateVendorError(propagateVendorError);
-        // 将 memberId 作为外部用户标识，用于订单归因
+        String vendor = platformClientFactory.resolveActiveVendorCode(platformCode);
+        String trackingToken = memberId!=null && CpsPromotionAttributionService.supports(platformCode,vendor)
+                ? promotionAttributionService.newToken() : null;
+        // Platform fields receive opaque, registered identifiers rather than raw member IDs.
         if (memberId != null) {
-            String attributionId = String.valueOf(memberId);
+            String attributionId = trackingToken!=null ? trackingToken : String.valueOf(memberId);
             linkRequest.setExternalId(attributionId);
             applyAttributionParams(platformCode, adzoneContext.adzone(), linkRequest, attributionId);
+            if (trackingToken!=null && "meituan".equals(platformCode)) linkRequest.setAdzoneId(trackingToken);
         }
 
-        return client.generatePromotionLink(linkRequest);
+        CpsPromotionLinkResult result = client.generatePromotionLink(linkRequest);
+        if(trackingToken!=null) promotionAttributionService.record(memberId,platformCode,vendor,goodsId,
+                linkRequest.getAdzoneId(),trackingToken,result);
+        return result;
     }
 
     @Override

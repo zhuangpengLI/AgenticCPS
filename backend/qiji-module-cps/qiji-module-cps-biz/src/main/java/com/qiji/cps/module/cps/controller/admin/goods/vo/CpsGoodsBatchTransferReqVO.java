@@ -2,7 +2,7 @@ package com.qiji.cps.module.cps.controller.admin.goods.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotEmpty;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Null;
 import jakarta.validation.constraints.Size;
 import lombok.Data;
 
@@ -20,14 +20,14 @@ public class CpsGoodsBatchTransferReqVO {
     @Size(max = 50, message = "原始内容列表过长")
     private List<String> originalContents;
 
-    @Schema(description = "会员ID", requiredMode = Schema.RequiredMode.REQUIRED)
-    @NotNull(message = "会员ID不能为空")
+    @Schema(description = "兼容字段，禁止请求指定会员身份", hidden = true)
+    @Null(message = "UNTRUSTED_IDENTITY: 请勿提交会员身份")
     private Long memberId;
 
     @Schema(description = "API供应商编码，不传则使用平台默认主供应商", example = "dataoke")
     private String vendorCode;
 
-    @Schema(description = "推广位ID，不传则使用会员推广位或平台默认推广位")
+    @Schema(description = "推广位ID，不传则使用平台默认推广位")
     private String adzoneId;
 
 }

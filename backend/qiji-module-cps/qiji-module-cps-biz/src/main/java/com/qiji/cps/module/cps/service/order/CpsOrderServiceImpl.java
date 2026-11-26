@@ -63,6 +63,7 @@ import static com.qiji.cps.module.cps.enums.CpsErrorCodeConstants.ORDER_NOT_EXIS
 @Service
 @Validated
 public class CpsOrderServiceImpl implements CpsOrderService {
+    @Resource private com.qiji.cps.module.cps.service.refund.CpsOrderRefundSyncService refundSyncService;
 
     private static final DateTimeFormatter DTF = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final int ORDER_QUERY_WINDOW_HOURS = 3;
@@ -90,6 +91,9 @@ public class CpsOrderServiceImpl implements CpsOrderService {
 
     @Resource
     private CpsPlatformClientFactory platformClientFactory;
+
+    @Resource
+    private CpsOrderSyncLockService syncLockService;
 
     @Resource
     private CpsRebateSettleService rebateSettleService;
@@ -337,6 +341,7 @@ public class CpsOrderServiceImpl implements CpsOrderService {
             // 新订单：插入
             AttributionResult attribution = resolveAttribution(orderDTO);
             CpsOrderDO newOrder = convertToOrderDO(orderDTO, attribution.memberId());
+            newOrder.setSyncReviewReason(syncReviewReason(orderDTO));
             if (newOrder.getMemberId() == null && attribution.memberId() != null) {
                 newOrder.setMemberId(attribution.memberId());
                 newOrder.setAttributionSource(attribution.source());
@@ -345,28 +350,72 @@ public class CpsOrderServiceImpl implements CpsOrderService {
             newOrder.setSyncTime(LocalDateTime.now());
             newOrder.setRetryCount(0);
             newOrder.setRawPlatformStatusSummary(buildRawStatusSummary(orderDTO));
+            applyAttributionOutcome(newOrder, attribution, 0);
             orderMapper.insert(newOrder);
             appendStatusEvent(newOrder.getId(), orderDTO, null, newOrder.getOrderStatus(),
                     newOrder.getOrderStatus(), 0, false, null);
             appendAutomaticAttributionLog(newOrder.getId(), orderDTO, attribution);
             closeTransferRecordLoop(attribution, orderDTO.getPlatformOrderId());
+            if (com.qiji.cps.module.cps.service.refund.CpsOrderRefundSyncService.hasEvidence(orderDTO))
+                refundSyncService.apply(newOrder.getId(),orderDTO);
+            else refundSyncService.reconcileStoredCases(newOrder.getId());
             log.debug("[saveOrUpdateOrder] 新增订单: platform={}, orderId={}",
                     orderDTO.getPlatformCode(), orderDTO.getPlatformOrderId());
             return 1;
         } else {
+            if(existing.getVendorCode()!=null && orderDTO.getVendorCode()!=null && !existing.getVendorCode().equals(orderDTO.getVendorCode())) {
+                orderMapper.updateById(CpsOrderDO.builder().id(existing.getId()).syncReviewReason("SOURCE_VENDOR_CONFLICT").build());
+                appendStatusEvent(existing.getId(),orderDTO,existing.getOrderStatus(),mapPlatformStatus(orderDTO),
+                        existing.getOrderStatus(),existing.getStatusVersion(),true,"SOURCE_VENDOR_CONFLICT");
+                return 0;
+            }
+            // Compare the platform business clock before touching amounts, status or assets.
+            LocalDateTime incomingUpdateTime = parseDateTime(orderDTO.getPlatformUpdateTime());
+            if (existing.getPlatformUpdateTime() != null && (incomingUpdateTime == null
+                    || incomingUpdateTime.isBefore(existing.getPlatformUpdateTime()))) {
+                appendStatusEvent(existing.getId(), orderDTO, existing.getOrderStatus(), mapPlatformStatus(orderDTO),
+                        existing.getOrderStatus(), existing.getStatusVersion(), true, "STALE_PLATFORM_SNAPSHOT");
+                if (orderDTO.getRefundUpdateTime()!=null)
+                    refundSyncService.apply(existing.getId(),orderDTO);
+                return 0;
+            }
             // 已有订单：判断是否需要更新
+            if (incomingUpdateTime != null && incomingUpdateTime.equals(existing.getPlatformUpdateTime())
+                    && contradictsSameClockSnapshot(existing, orderDTO)) {
+                CpsOrderDO quarantine = CpsOrderDO.builder().id(existing.getId())
+                        .syncReviewReason("CONFLICTING_PLATFORM_SNAPSHOT").build();
+                if (orderMapper.updateByIdAndStatusVersion(quarantine, existing.getStatusVersion()) != 1)
+                    throw new IllegalStateException("Concurrent order snapshot conflict");
+                appendStatusEvent(existing.getId(), orderDTO, existing.getOrderStatus(), mapPlatformStatus(orderDTO),
+                        existing.getOrderStatus(), (existing.getStatusVersion() == null ? 0 : existing.getStatusVersion()) + 1,
+                        true, "CONFLICTING_PLATFORM_SNAPSHOT");
+                return 0;
+            }
             String incomingStatus = mapPlatformStatus(orderDTO);
             String newStatus = resolveNextOrderStatus(existing, orderDTO);
             String downgradeRejectReason = resolveDowngradeRejectReason(existing, incomingStatus, newStatus);
-            AttributionResult attribution = existing.getMemberId() == null
-                    ? resolveAttribution(orderDTO) : AttributionResult.empty();
+            AttributionResult attribution = resolveAttribution(orderDTO);
+            if (existing.getMemberId() != null) {
+                if ("CONFLICT".equals(attribution.auditResult()) || (attribution.memberId() != null
+                        && !existing.getMemberId().equals(attribution.memberId()))) {
+                    attribution = AttributionResult.conflict("新可信证据与已有会员归属冲突，保留原归属并隔离；规则 exact-binding-v2");
+                } else if ("CONFLICT".equals(existing.getAttributionStatus()) && attribution.memberId()==null) {
+                    attribution = AttributionResult.conflict("缺少可解除冲突的可信证据，保留原归属并隔离");
+                } else {
+                    attribution = AttributionResult.bound(existing.getMemberId(), null,
+                            existing.getAttributionSource(), null);
+                }
+            }
             Long estimateMemberId = existing.getMemberId() != null ? existing.getMemberId() : attribution.memberId();
             boolean shouldFillMemberNickname = existing.getMemberId() != null && isBlank(existing.getMemberNickname());
             if (Objects.equals(existing.getOrderStatus(), newStatus)
                     && !hasOrderSnapshotChanged(existing, orderDTO)
-                    && attribution.memberId() == null
+                    && (existing.getMemberId() != null || attribution.memberId() == null)
+                    && !attributionOutcomeChanged(existing, attribution)
                     && !shouldFillMemberNickname
                     && !restoredDeletedOrder) {
+                if (com.qiji.cps.module.cps.service.refund.CpsOrderRefundSyncService.hasEvidence(orderDTO))
+                    refundSyncService.apply(existing.getId(),orderDTO);
                 if (downgradeRejectReason != null) {
                     appendStatusEvent(existing.getId(), orderDTO, existing.getOrderStatus(), incomingStatus,
                             existing.getOrderStatus(), existing.getStatusVersion(), true, downgradeRejectReason);
@@ -377,6 +426,10 @@ public class CpsOrderServiceImpl implements CpsOrderService {
             // 更新字段
             CpsOrderDO updateDO = CpsOrderDO.builder()
                     .id(existing.getId())
+                    .vendorCode(orderDTO.getVendorCode())
+                    .platformUpdateTime(incomingUpdateTime)
+                    .platformOrderTime(parseDateTime(orderDTO.getOrderTime()))
+                    .syncReviewReason(nextSyncReviewReason(existing, orderDTO))
                     .parentOrderId(orderDTO.getParentOrderId())
                     .itemId(orderDTO.getItemId())
                     .itemTitle(orderDTO.getItemTitle())
@@ -395,6 +448,7 @@ public class CpsOrderServiceImpl implements CpsOrderService {
                     .syncTime(LocalDateTime.now())
                     .rawPlatformStatusSummary(buildRawStatusSummary(orderDTO))
                     .build();
+            applyAttributionOutcome(updateDO, attribution, existing.getAttributionRetryCount());
             if (orderDTO.getCommissionAmount() != null) {
                 updateDO.setEstimateRebate(calculateEstimateRebate(orderDTO, estimateMemberId));
             }
@@ -419,7 +473,8 @@ public class CpsOrderServiceImpl implements CpsOrderService {
                 updateDO.setOrderStatus(CpsOrderStatusEnum.REFUNDED.getStatus());
                 updateDO.setRefundTime(LocalDateTime.now());
             }
-            if (shouldReverseRebate(existing, updateDO.getOrderStatus())) {
+            if (!com.qiji.cps.module.cps.service.refund.CpsOrderRefundSyncService.hasEvidence(orderDTO)
+                    && !"CONFLICT".equals(attribution.auditResult()) && shouldReverseRebate(existing, updateDO.getOrderStatus())) {
                 boolean reversed = rebateSettleService.reverseRebate(existing.getId());
                 if (!reversed) {
                     log.warn("[saveOrUpdateOrder] 订单状态已更新为退款/失效，但返利扣回未执行: orderId={}, oldStatus={}, newStatus={}",
@@ -431,12 +486,15 @@ public class CpsOrderServiceImpl implements CpsOrderService {
             if (updated == 0) {
                 throw new IllegalStateException("订单状态并发更新失败: " + existing.getId());
             }
+            if (com.qiji.cps.module.cps.service.refund.CpsOrderRefundSyncService.hasEvidence(orderDTO))
+                refundSyncService.apply(existing.getId(),orderDTO);
+            else refundSyncService.reconcileStoredCases(existing.getId());
             if (!Objects.equals(existing.getOrderStatus(), updateDO.getOrderStatus()) || downgradeRejectReason != null) {
                 appendStatusEvent(existing.getId(), orderDTO, existing.getOrderStatus(), incomingStatus,
                         updateDO.getOrderStatus(), expectedStatusVersion + 1, downgradeRejectReason != null,
                         downgradeRejectReason);
             }
-            if (existing.getMemberId() == null) {
+            if (existing.getMemberId() == null || "CONFLICT".equals(attribution.auditResult())) {
                 appendAutomaticAttributionLog(existing.getId(), orderDTO, attribution);
             }
             if (existing.getMemberId() == null && attributedMemberId != null) {
@@ -446,6 +504,37 @@ public class CpsOrderServiceImpl implements CpsOrderService {
                     orderDTO.getPlatformCode(), orderDTO.getPlatformOrderId(), newStatus);
             return 2;
         }
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class)
+    public boolean retryAttribution(Long orderId) {
+        CpsOrderDO existing = orderMapper.selectForUpdateById(orderId);
+        if (existing == null || (existing.getMemberId() != null && !"CONFLICT".equals(existing.getAttributionStatus()))) return false;
+        CpsOrderDTO evidence = CpsOrderDTO.builder().platformCode(existing.getPlatformCode())
+                .platformOrderId(existing.getPlatformOrderId()).vendorCode(existing.getVendorCode())
+                .itemId(existing.getItemId()).specialId(existing.getSpecialId()).relationId(existing.getRelationId())
+                .adzoneId(existing.getAdzoneId()).externalId(existing.getExternalInfo())
+                .orderTime(existing.getPlatformOrderTime() == null ? null : existing.getPlatformOrderTime().format(DTF)).build();
+        AttributionResult attribution = resolveAttribution(evidence);
+        if (existing.getMemberId()!=null && !Objects.equals(existing.getMemberId(),attribution.memberId()))
+            attribution=AttributionResult.conflict("可信证据尚未与原归属一致，保留原归属并隔离");
+        CpsOrderDO update = CpsOrderDO.builder().id(orderId).build();
+        applyAttributionOutcome(update, attribution,
+                (existing.getAttributionRetryCount() == null ? 0 : existing.getAttributionRetryCount()) + 1);
+        if (attribution.memberId() != null) {
+            update.setMemberId(attribution.memberId());
+            update.setMemberNickname(resolveMemberNickname(attribution.memberId()));
+            update.setAttributionSource(attribution.source());
+            update.setEstimateRebate(calculateEstimateRebate(existing.getCommissionAmount(), existing.getPlatformCode(),
+                    attribution.memberId(), memberUserApi.getUser(attribution.memberId())));
+        }
+        if (orderMapper.updateByIdAndStatusVersion(update, existing.getStatusVersion()) != 1) {
+            throw new IllegalStateException("订单归因并发更新失败: " + orderId);
+        }
+        appendAutomaticAttributionLog(orderId, evidence, attribution);
+        closeTransferRecordLoop(attribution, existing.getPlatformOrderId());
+        return attribution.memberId() != null;
     }
 
     @Override
@@ -495,8 +584,14 @@ public class CpsOrderServiceImpl implements CpsOrderService {
                 || platformClientFactory.getVendorConfig(vendorCode, platformCode) == null)) {
             throw new IllegalArgumentException("供应商未配置或不可用: " + vendorCode + "/" + platformCode);
         }
-        return platformClientFactory.withVendorCode(vendorCode,
-                () -> doManualSync(platformCode, hours, queryType, orderStatus, startTime, endTime));
+        // The same tenant/platform lock is shared with automatic and compensation jobs.
+        // The null branch is solely for legacy unit-test construction without Spring injection.
+        CpsOrderSyncLockService.Guard guard = syncLockService == null ? null : syncLockService.tryAcquire(platformCode);
+        if (syncLockService != null && guard == null) throw new IllegalStateException("该平台正在同步，已自动跳过重入");
+        try (guard) {
+            return platformClientFactory.withVendorCode(vendorCode,
+                    () -> doManualSync(platformCode, hours, queryType, orderStatus, startTime, endTime));
+        }
     }
 
     private String doManualSync(String platformCode, Integer hours, Integer queryType, Integer orderStatus,
@@ -650,6 +745,8 @@ public class CpsOrderServiceImpl implements CpsOrderService {
     private CpsOrderDO convertToOrderDO(CpsOrderDTO dto, Long memberId) {
         CpsOrderDO order = CpsOrderDO.builder()
                 .platformCode(dto.getPlatformCode())
+                .vendorCode(dto.getVendorCode())
+                .platformUpdateTime(parseDateTime(dto.getPlatformUpdateTime()))
                 .platformOrderId(dto.getPlatformOrderId())
                 .parentOrderId(dto.getParentOrderId())
                 .itemId(dto.getItemId())
@@ -672,6 +769,7 @@ public class CpsOrderServiceImpl implements CpsOrderService {
         // 时间字段
         if (dto.getOrderTime() != null) {
             order.setCreateTime(parseDateTime(dto.getOrderTime()));
+            order.setPlatformOrderTime(parseDateTime(dto.getOrderTime()));
         }
         if (dto.getReceiveTime() != null) {
             order.setConfirmReceiptTime(parseDateTime(dto.getReceiveTime()));
@@ -684,7 +782,12 @@ public class CpsOrderServiceImpl implements CpsOrderService {
     }
 
     private boolean hasOrderSnapshotChanged(CpsOrderDO existing, CpsOrderDTO dto) {
-        return changedIfPresent(existing.getParentOrderId(), dto.getParentOrderId())
+        return (dto.getPlatformUpdateTime() != null
+                    && !Objects.equals(existing.getPlatformUpdateTime(), parseDateTime(dto.getPlatformUpdateTime())))
+                || (dto.getOrderTime()!=null && !Objects.equals(existing.getPlatformOrderTime(),parseDateTime(dto.getOrderTime())))
+                || (syncReviewReason(dto)!=null && !Objects.equals(existing.getSyncReviewReason(),syncReviewReason(dto)))
+                || changedIfPresent(existing.getVendorCode(), dto.getVendorCode())
+                || changedIfPresent(existing.getParentOrderId(), dto.getParentOrderId())
                 || changedIfPresent(existing.getItemId(), dto.getItemId())
                 || changedIfPresent(existing.getItemTitle(), dto.getItemTitle())
                 || changedIfPresent(existing.getItemPic(), dto.getItemPic())
@@ -704,11 +807,50 @@ public class CpsOrderServiceImpl implements CpsOrderService {
                 || (existing.getMemberId() == null && hasTrustedAttributionCandidate(dto));
     }
 
+    private String syncReviewReason(CpsOrderDTO dto) {
+        if(dto.getExtraFields()==null || !dto.getExtraFields().containsKey("statusReviewRequired")) return null;
+        return Boolean.TRUE.equals(dto.getExtraFields().get("statusReviewRequired")) ? "UNMAPPED_PLATFORM_STATUS" : "";
+    }
+
+    private String nextSyncReviewReason(CpsOrderDO existing, CpsOrderDTO dto) {
+        String reason = syncReviewReason(dto);
+        LocalDateTime clock = parseDateTime(dto.getPlatformUpdateTime());
+        if ("CONFLICTING_PLATFORM_SNAPSHOT".equals(existing.getSyncReviewReason())) {
+            if (clock == null || existing.getPlatformUpdateTime() == null
+                    || !clock.isAfter(existing.getPlatformUpdateTime()) || dto.getPlatformStatus() == null)
+                return existing.getSyncReviewReason();
+            return reason == null ? "" : reason;
+        }
+        return reason;
+    }
+
+    private boolean contradictsSameClockSnapshot(CpsOrderDO existing, CpsOrderDTO dto) {
+        return conflicts(existing.getCommissionAmount(), dto.getCommissionAmount())
+                || conflicts(existing.getCommissionRate(), dto.getCommissionRate())
+                || conflicts(existing.getFinalPrice(), dto.getFinalPrice())
+                || conflicts(existing.getItemPrice(), dto.getItemPrice())
+                || conflicts(existing.getCouponAmount(), dto.getCouponAmount())
+                || (existing.getItemId() != null && dto.getItemId() != null && !existing.getItemId().equals(dto.getItemId()))
+                || conflictsRawStatus(existing.getRawPlatformStatusSummary(), "platformStatus", dto.getPlatformStatus())
+                || conflictsRawStatus(existing.getRawPlatformStatusSummary(), "refundTag", dto.getRefundTag());
+    }
+
+    private boolean conflicts(BigDecimal previous, BigDecimal incoming) {
+        return previous != null && incoming != null && previous.compareTo(incoming) != 0;
+    }
+
+    private boolean conflictsRawStatus(String summary, String field, Object incoming) {
+        if (summary == null || incoming == null) return false;
+        var matcher = java.util.regex.Pattern.compile("(?:^|,)" + field + "=([^,]*)").matcher(summary);
+        return matcher.find() && !"null".equals(matcher.group(1))
+                && !matcher.group(1).equals(incoming.toString());
+    }
+
     private boolean hasTrustedAttributionCandidate(CpsOrderDTO dto) {
         return !isBlank(dto.getSpecialId())
                 || !isBlank(dto.getRelationId())
                 || !isBlank(dto.getAdzoneId())
-                || (!isBlank(dto.getPlatformCode()) && !isBlank(dto.getItemId()) && !isBlank(dto.getOrderTime()));
+                || !isBlank(dto.getExternalId());
     }
 
     private boolean changedIfPresent(String existingValue, String incomingValue) {
@@ -730,51 +872,36 @@ public class CpsOrderServiceImpl implements CpsOrderService {
     }
 
     private AttributionResult resolveAttribution(CpsOrderDTO dto) {
-        Long specialIdMemberId = resolveMemberIdBySpecialId(dto);
-        if (specialIdMemberId != null) {
-            return AttributionResult.bound(specialIdMemberId, null, "specialId", dto.getSpecialId());
+        try { return resolveExactAttribution(dto); }
+        catch (RuntimeException error) {
+            for (Throwable cause=error; cause!=null; cause=cause.getCause())
+                if (cause instanceof org.apache.ibatis.exceptions.TooManyResultsException
+                        || cause instanceof org.springframework.dao.IncorrectResultSizeDataAccessException)
+                    return AttributionResult.conflict("可信标识存在多条有效会员绑定；规则 exact-binding-v2");
+            throw error;
         }
-        Long relationIdMemberId = resolveMemberIdByExternalRelationId(dto);
-        if (relationIdMemberId != null) {
-            return AttributionResult.bound(relationIdMemberId, null, "relationId", dto.getRelationId());
+    }
+
+    private AttributionResult resolveExactAttribution(CpsOrderDTO dto) {
+        // Each candidate must come from an exact, tenant-filtered business binding.
+        // Product/time coincidence is not attribution evidence, even when unique.
+        List<AttributionResult> evidence = new ArrayList<>();
+        Long specialMember = resolveMemberIdBySpecialId(dto);
+        if (specialMember != null) evidence.add(AttributionResult.bound(specialMember, null, "specialId", dto.getSpecialId()));
+        Long relationMember = resolveMemberIdByExternalRelationId(dto);
+        if (relationMember != null) evidence.add(AttributionResult.bound(relationMember, null, "relationId", dto.getRelationId()));
+        AttributionResult token = resolveByAttributionToken(dto);
+        if (token != null) {
+            if ("CONFLICT".equals(token.auditResult()) || "REJECTED".equals(token.auditResult())) return token;
+            if (token.memberId() != null) evidence.add(token);
         }
-        AttributionResult tokenAttribution = resolveByAttributionToken(dto);
-        if (tokenAttribution != null) {
-            return tokenAttribution;
+        Long adzoneMember = resolveMemberIdByAdzone(dto);
+        if (adzoneMember != null) evidence.add(AttributionResult.bound(adzoneMember, null, "adzone", dto.getAdzoneId()));
+        if (evidence.isEmpty()) return rawExternalIdRejection(dto);
+        if (evidence.stream().map(AttributionResult::memberId).distinct().count() != 1) {
+            return AttributionResult.conflict("可信归因标识对应不同会员，自动隔离；规则 exact-binding-v2");
         }
-        Long adzoneMemberId = resolveMemberIdByAdzone(dto);
-        if (adzoneMemberId != null) {
-            return AttributionResult.bound(adzoneMemberId, null, "adzone", dto.getAdzoneId());
-        }
-        if (dto.getPlatformCode() == null || dto.getItemId() == null) {
-            return AttributionResult.unattributed("平台或商品标识不完整，无法匹配可信绑定");
-        }
-        LocalDateTime orderTime = parseDateTime(dto.getOrderTime());
-        if (orderTime == null) {
-            return AttributionResult.unattributed("订单时间缺失，无法唯一匹配转链记录");
-        }
-        LocalDateTime startTime = orderTime.minusHours(24);
-        LocalDateTime endTime = orderTime.plusMinutes(30);
-        List<CpsTransferRecordDO> candidates = transferRecordMapper.selectAttributionCandidates(
-                dto.getPlatformCode(), dto.getItemId(), dto.getAdzoneId(), startTime, endTime);
-        if ((candidates == null || candidates.isEmpty()) && !isBlank(dto.getAdzoneId())) {
-            candidates = transferRecordMapper.selectAttributionCandidates(
-                    dto.getPlatformCode(), dto.getItemId(), null, startTime, endTime);
-        }
-        if (candidates == null || candidates.size() != 1) {
-            if (candidates != null && candidates.size() > 1) {
-                log.warn("[resolveAttribution] 订单存在多条转链候选，跳过兜底归因: platform={}, orderId={}, itemId={}, adzoneId={}, count={}",
-                        dto.getPlatformCode(), dto.getPlatformOrderId(), dto.getItemId(), dto.getAdzoneId(), candidates.size());
-            }
-            return candidates != null && candidates.size() > 1
-                    ? AttributionResult.conflict("存在多条有效转链候选，拒绝猜测归因")
-                    : rawExternalIdRejection(dto);
-        }
-        CpsTransferRecordDO record = candidates.get(0);
-        return record.getMemberId() == null
-                ? AttributionResult.rejected("唯一转链记录未绑定会员")
-                : AttributionResult.bound(record.getMemberId(), record.getId(), "transferRecord",
-                        String.valueOf(record.getId()));
+        return evidence.stream().filter(item -> item.transferRecordId()!=null).findFirst().orElse(evidence.get(0));
     }
 
     private AttributionResult rawExternalIdRejection(CpsOrderDTO dto) {
@@ -785,28 +912,38 @@ public class CpsOrderServiceImpl implements CpsOrderService {
     }
 
     private AttributionResult resolveByAttributionToken(CpsOrderDTO dto) {
+        if (isBlank(dto.getVendorCode()) || isBlank(dto.getPlatformCode()) || isBlank(dto.getExternalId())) return null;
+        LocalDateTime evidenceTime = parseDateTime(dto.getOrderTime());
+        if (evidenceTime == null) return AttributionResult.unattributed("MISSING_PLATFORM_ORDER_TIME");
+        if (com.qiji.cps.module.cps.service.goods.CpsPromotionAttributionService.supports(dto.getPlatformCode(),dto.getVendorCode())) {
+            List<CpsTransferRecordDO> tracking = transferRecordMapper.selectValidAttributionTokenCandidates(
+                    dto.getVendorCode(), dto.getPlatformCode(), "GOODS_TRACKING", dto.getExternalId(), evidenceTime);
+            if (tracking != null && !tracking.isEmpty()) return resolveTokenCandidates(dto, tracking, "goodsTracking", evidenceTime);
+        }
         boolean supportedSidVendor = "jutuike".equalsIgnoreCase(dto.getVendorCode())
                 || ("haodanku".equalsIgnoreCase(dto.getVendorCode()) || "official".equalsIgnoreCase(dto.getVendorCode()))
                 && "eleme".equalsIgnoreCase(dto.getPlatformCode());
-        if (!supportedSidVendor || isBlank(dto.getPlatformCode()) || isBlank(dto.getExternalId())) {
-            return null;
-        }
+        if (!supportedSidVendor) return null;
         List<CpsTransferRecordDO> candidates = transferRecordMapper.selectValidAttributionTokenCandidates(
-                dto.getVendorCode(), dto.getPlatformCode(), "SID", dto.getExternalId(), LocalDateTime.now());
-        if (candidates == null || candidates.isEmpty()) {
-            return null;
-        }
-        if (candidates.size() > 1) {
-            log.warn("[resolveByAttributionToken] 闪购 SID 存在多条有效候选，拒绝归因: orderId={}, count={}",
-                    dto.getPlatformOrderId(), candidates.size());
-            return new AttributionResult(null, null, "sid", dto.getExternalId(), "CONFLICT",
-                    "同一闪购 SID 存在多条有效转链记录，拒绝猜测归因");
-        }
+                dto.getVendorCode(), dto.getPlatformCode(), "SID", dto.getExternalId(), evidenceTime);
+        return candidates == null || candidates.isEmpty() ? null : resolveTokenCandidates(dto, candidates, "sid", evidenceTime);
+    }
+
+    private AttributionResult resolveTokenCandidates(CpsOrderDTO dto, List<CpsTransferRecordDO> candidates,
+                                                     String source, LocalDateTime orderTime) {
+        if (candidates.size() != 1) return AttributionResult.conflict("同一可信追踪标识存在多条有效绑定；规则 exact-binding-v2");
         CpsTransferRecordDO record = candidates.get(0);
+        Long tenant = com.qiji.cps.framework.tenant.core.context.TenantContextHolder.getTenantId();
+        if ((tenant != null && record.getTenantId() != null && !tenant.equals(record.getTenantId()))
+                || (record.getPlatformCode() != null && !dto.getPlatformCode().equals(record.getPlatformCode()))
+                || (record.getVendorCode() != null && !dto.getVendorCode().equals(record.getVendorCode()))
+                || (record.getCreateTime() != null && record.getCreateTime().isAfter(orderTime))
+                || (record.getExpireTime() != null && !record.getExpireTime().isAfter(orderTime))) {
+            return AttributionResult.rejected("追踪绑定租户、平台、供应商或有效期不匹配；规则 exact-binding-v2");
+        }
         return record.getMemberId() == null
-                ? new AttributionResult(null, null, "sid", dto.getExternalId(), "REJECTED",
-                "闪购 SID 转链记录未绑定会员")
-                : AttributionResult.bound(record.getMemberId(), record.getId(), "sid", dto.getExternalId());
+                ? AttributionResult.rejected("可信追踪绑定缺少会员")
+                : AttributionResult.bound(record.getMemberId(), record.getId(), source, dto.getExternalId());
     }
 
     private Long resolveMemberIdBySpecialId(CpsOrderDTO dto) {
@@ -817,9 +954,7 @@ public class CpsOrderServiceImpl implements CpsOrderService {
             CpsAdzoneDO adzone = adzoneMapper.selectActiveMemberAdzoneBySpecialId(dto.getPlatformCode(), dto.getSpecialId());
             return adzone == null ? null : adzone.getRelationId();
         } catch (Exception e) {
-            log.warn("[resolveMemberIdBySpecialId] 按淘宝会员运营ID归因失败: platform={}, specialId={}",
-                    dto.getPlatformCode(), dto.getSpecialId(), e);
-            return null;
+            throw new IllegalStateException("ATTRIBUTION_BINDING_LOOKUP_FAILED",e);
         }
     }
 
@@ -832,9 +967,7 @@ public class CpsOrderServiceImpl implements CpsOrderService {
                     dto.getPlatformCode(), dto.getRelationId());
             return adzone == null ? null : adzone.getRelationId();
         } catch (Exception e) {
-            log.warn("[resolveMemberIdByExternalRelationId] 按淘宝渠道关系ID归因失败: platform={}, relationId={}",
-                    dto.getPlatformCode(), dto.getRelationId(), e);
-            return null;
+            throw new IllegalStateException("ATTRIBUTION_BINDING_LOOKUP_FAILED",e);
         }
     }
 
@@ -846,9 +979,7 @@ public class CpsOrderServiceImpl implements CpsOrderService {
             CpsAdzoneDO adzone = adzoneMapper.selectActiveMemberAdzone(dto.getPlatformCode(), dto.getAdzoneId());
             return adzone == null ? null : adzone.getRelationId();
         } catch (Exception e) {
-            log.warn("[resolveMemberIdByAdzone] 按用户专属推广位归因失败: platform={}, adzoneId={}",
-                    dto.getPlatformCode(), dto.getAdzoneId(), e);
-            return null;
+            throw new IllegalStateException("ATTRIBUTION_BINDING_LOOKUP_FAILED",e);
         }
     }
 
@@ -881,6 +1012,7 @@ public class CpsOrderServiceImpl implements CpsOrderService {
                 .bindingType(attribution.source())
                 .bindingId(attribution.bindingId())
                 .action("AUTO")
+                .ruleVersion("exact-binding-v2")
                 .result(attribution.auditResult())
                 .rejectReason(attribution.reason())
                 .operatorType("SYSTEM")
@@ -925,6 +1057,7 @@ public class CpsOrderServiceImpl implements CpsOrderService {
                 .bindingType(attributionSource)
                 .bindingId(bindingId)
                 .action(action)
+                .ruleVersion("manual-v1")
                 .result(result)
                 .rejectReason(rejectReason)
                 .operatorType("ADMIN")
@@ -973,9 +1106,9 @@ public class CpsOrderServiceImpl implements CpsOrderService {
         if (dto.getOrderScene() != null) {
             summary.append(",orderScene=").append(dto.getOrderScene());
         }
-        if (dto.getRawPayload() != null) {
-            summary.append(",rawPayload=").append(dto.getRawPayload());
-        }
+        // Raw API payloads may contain personal data and credentials. Keep only typed evidence.
+        summary.append(",vendor=").append(dto.getVendorCode());
+        summary.append(",platformUpdateTime=").append(dto.getPlatformUpdateTime());
         return truncate(summary.toString(), 512);
     }
 
@@ -1125,10 +1258,31 @@ public class CpsOrderServiceImpl implements CpsOrderService {
         if (isReversalStatus(incomingStatus)) {
             return incomingStatus;
         }
-        if (statusRank(incomingStatus) < statusRank(currentStatus)) {
-            return currentStatus;
-        }
+        if (!isForwardTransition(currentStatus, incomingStatus)) return currentStatus;
         return incomingStatus;
+    }
+
+    private boolean isForwardTransition(String current, String incoming) {
+        if (Objects.equals(current, incoming) || current == null) return true;
+        return switch (current) {
+            case "created" -> Set.of("paid", "received", "settled").contains(incoming);
+            case "paid" -> Set.of("received", "settled").contains(incoming);
+            case "received" -> "settled".equals(incoming);
+            default -> false;
+        };
+    }
+
+    private boolean attributionOutcomeChanged(CpsOrderDO existing, AttributionResult result) {
+        return "CONFLICT".equals(result.auditResult())
+                || (existing.getAttributionStatus() != null
+                    && !Objects.equals(existing.getAttributionStatus(), result.auditResult()));
+    }
+
+    private void applyAttributionOutcome(CpsOrderDO order, AttributionResult result, Integer retries) {
+        order.setAttributionStatus(result.auditResult());
+        order.setAttributionFailureReason(result.reason());
+        order.setAttributionRetryCount(retries == null ? 0 : retries);
+        order.setAttributionNextRetryTime(result.memberId() == null ? LocalDateTime.now().plusMinutes(15) : null);
     }
 
     private boolean shouldReverseRebate(CpsOrderDO existing, String nextStatus) {

@@ -266,7 +266,8 @@
   </ContentWrap>
 
   <el-dialog v-model="linkVisible" title="生成推广内容" width="720px">
-    <el-form ref="linkFormRef" :model="linkForm" :rules="linkFormRules" label-width="100px">
+    <el-alert class="mb-16px" type="info" :closable="false" title="运营推广链接不绑定会员。会员返利请使用登录后的商品入口。" />
+    <el-form ref="linkFormRef" :model="linkForm" label-width="100px">
       <el-form-item label="商品">
         <div class="min-w-0">
           <div class="font-600">{{ goods?.title || '-' }}</div>
@@ -274,27 +275,6 @@
             {{ platformLabel(goods?.platformCode) }} · {{ goods?.goodsId }} · {{ vendorLabel(linkForm.vendorCode) }}
           </div>
         </div>
-      </el-form-item>
-      <el-form-item label="会员" prop="memberId">
-        <el-select
-          v-model="linkForm.memberId"
-          placeholder="搜索手机号、昵称或姓名"
-          clearable
-          filterable
-          remote
-          reserve-keyword
-          class="w-full"
-          :remote-method="searchMemberOptions"
-          :loading="memberLoading"
-          @visible-change="handleMemberDropdownVisible"
-        >
-          <el-option
-            v-for="item in memberOptions"
-            :key="item.id"
-            :label="formatMemberLabel(item)"
-            :value="item.id"
-          />
-        </el-select>
       </el-form-item>
       <el-form-item label="推广位">
         <el-select
@@ -349,7 +329,7 @@
 
 <script setup lang="ts">
 import { useClipboard } from '@vueuse/core'
-import type { FormInstance, FormRules } from 'element-plus'
+import type { FormInstance } from 'element-plus'
 import { CpsAdzoneApi, type CpsAdzoneVO } from '@/api/cps/adzone'
 import { VENDOR_CODE_OPTIONS } from '@/api/cps/apiVendor'
 import {
@@ -359,7 +339,6 @@ import {
   type CpsGoodsSquareLinkRespVO
 } from '@/api/cps/goodsSquare'
 import { CpsPlatformApi, type CpsPlatformVO } from '@/api/cps/platform'
-import { getUserPage, type UserVO } from '@/api/member/user/index'
 import { Echart } from '@/components/Echart'
 import type { EChartsOption } from 'echarts'
 import {
@@ -381,7 +360,6 @@ const goodsSquareDetailCacheKey = 'cps:goods-square:detail'
 const loading = ref(false)
 const similarLoading = ref(false)
 const adzoneLoading = ref(false)
-const memberLoading = ref(false)
 const linkVisible = ref(false)
 const linkLoading = ref(false)
 const previewVisible = ref(false)
@@ -391,7 +369,6 @@ const goods = ref<CpsGoodsSquareGoodsVO>()
 const similarGoods = ref<CpsGoodsSquareGoodsVO[]>([])
 const platformOptions = ref<CpsPlatformVO[]>([])
 const adzoneOptions = ref<CpsAdzoneVO[]>([])
-const memberOptions = ref<UserVO[]>([])
 const linkResult = ref<CpsGoodsSquareLinkRespVO>()
 const priceTrend = ref<CpsGoodsPriceTrendVO | null>(null)
 const priceTrackSwitch = ref(0)
@@ -604,14 +581,10 @@ const linkForm = reactive<CpsGoodsSquareLinkReqVO>({
   platformCode: '',
   goodsId: '',
   goodsSign: undefined,
-  memberId: undefined as unknown as number,
   adzoneId: undefined,
   vendorCode: undefined,
   title: '',
   originalContent: ''
-})
-const linkFormRules = reactive<FormRules>({
-  memberId: [{ required: true, message: '请选择会员', trigger: 'change' }]
 })
 
 const routeText = (value: unknown) => {
@@ -756,7 +729,6 @@ const openLinkDialog = async () => {
     platformCode: goods.value.platformCode,
     goodsId: goods.value.goodsId,
     goodsSign: goods.value.goodsSign,
-    memberId: undefined,
     adzoneId: undefined,
     vendorCode: effectiveVendorCode.value,
     title: goods.value.title,
@@ -796,22 +768,6 @@ const loadAdzoneOptions = async (platformCode: string) => {
     adzoneOptions.value = await CpsAdzoneApi.getAdzoneListByPlatform(platformCode)
   } finally {
     adzoneLoading.value = false
-  }
-}
-
-const searchMemberOptions = async (keyword: string) => {
-  memberLoading.value = true
-  try {
-    const data = await getUserPage({ pageNo: 1, pageSize: 20, keyword })
-    memberOptions.value = data?.list || []
-  } finally {
-    memberLoading.value = false
-  }
-}
-
-const handleMemberDropdownVisible = (visible: boolean) => {
-  if (visible && memberOptions.value.length === 0) {
-    searchMemberOptions('')
   }
 }
 
@@ -864,9 +820,6 @@ const formatAdzoneLabel = (item: CpsAdzoneVO) => {
   return `${item.adzoneName || item.adzoneId}${item.isDefault === 1 ? ' · 默认' : ''}`
 }
 
-const formatMemberLabel = (item: UserVO) => {
-  return `${item.nickname || item.name || item.mobile || item.id}（ID: ${item.id}）`
-}
 
 const formatMoney = (value?: number) => {
   if (value === undefined || value === null) return '-'

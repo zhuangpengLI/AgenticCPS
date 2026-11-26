@@ -407,8 +407,8 @@ class CpsGoodsSquareServiceImplTest {
     @DisplayName("generateLink - 转链成功才写入有效转链记录")
     void generateLink_insertsTransferRecordOnSuccess() {
         CpsGoodsSquareLinkReqVO reqVO = buildLinkReqVO();
-        when(goodsService.resolvePromotionAdzoneId("taobao", 100L, "pid-1")).thenReturn("pid-1");
-        when(goodsService.generatePromotionLink("taobao", "goods-1", null, 100L, "pid-1", "haodanku"))
+        when(goodsService.resolvePromotionAdzoneId("taobao", null, "pid-1")).thenReturn("pid-1");
+        when(goodsService.generatePromotionLink("taobao", "goods-1", null, null, "pid-1", "haodanku"))
                 .thenReturn(CpsPromotionLinkResult.builder()
                         .shortUrl("https://s.example/1")
                         .longUrl("https://example.com/long")
@@ -438,8 +438,8 @@ class CpsGoodsSquareServiceImplTest {
     void generateLink_preservesLongPromotionUrlOver500Chars() {
         CpsGoodsSquareLinkReqVO reqVO = buildLinkReqVO();
         String longPromotionUrl = "https://uland.taobao.com/coupon/edetail?e=" + "a".repeat(800);
-        when(goodsService.resolvePromotionAdzoneId("taobao", 100L, "pid-1")).thenReturn("pid-1");
-        when(goodsService.generatePromotionLink("taobao", "goods-1", null, 100L, "pid-1", "haodanku"))
+        when(goodsService.resolvePromotionAdzoneId("taobao", null, "pid-1")).thenReturn("pid-1");
+        when(goodsService.generatePromotionLink("taobao", "goods-1", null, null, "pid-1", "haodanku"))
                 .thenReturn(CpsPromotionLinkResult.builder()
                         .longUrl(longPromotionUrl)
                         .tpwd("￥abc￥")
@@ -464,8 +464,8 @@ class CpsGoodsSquareServiceImplTest {
     @DisplayName("generateLink - 平台转链失败不写入无效记录")
     void generateLink_doesNotInsertWhenPlatformReturnsNull() {
         CpsGoodsSquareLinkReqVO reqVO = buildLinkReqVO();
-        when(goodsService.resolvePromotionAdzoneId("taobao", 100L, "pid-1")).thenReturn("pid-1");
-        when(goodsService.generatePromotionLink("taobao", "goods-1", null, 100L, "pid-1", "haodanku"))
+        when(goodsService.resolvePromotionAdzoneId("taobao", null, "pid-1")).thenReturn("pid-1");
+        when(goodsService.generatePromotionLink("taobao", "goods-1", null, null, "pid-1", "haodanku"))
                 .thenReturn(null);
 
         var result = service.generateLink(reqVO);
@@ -479,7 +479,7 @@ class CpsGoodsSquareServiceImplTest {
         CpsGoodsSquareLinkReqVO reqVO = new CpsGoodsSquareLinkReqVO();
         reqVO.setPlatformCode("taobao");
         reqVO.setGoodsId("goods-1");
-        reqVO.setMemberId(100L);
+
         reqVO.setAdzoneId("pid-1");
         reqVO.setVendorCode("haodanku");
         reqVO.setTitle("测试商品");

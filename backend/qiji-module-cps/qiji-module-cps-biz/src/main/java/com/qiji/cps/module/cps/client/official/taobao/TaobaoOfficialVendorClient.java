@@ -2,6 +2,7 @@ package com.qiji.cps.module.cps.client.official.taobao;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.qiji.cps.module.cps.client.CpsVendorCapability;
+import com.qiji.cps.module.cps.client.CpsThirdPartyActivityVendorClient;
 import com.qiji.cps.module.cps.client.CpsVendorConfigField;
 import com.qiji.cps.module.cps.client.CpsVendorConfigSchema;
 import com.qiji.cps.module.cps.client.CpsVendorException;
@@ -19,17 +20,23 @@ import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.ZonedDateTime;
 import java.time.ZoneId;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
- * 淘宝联盟官方新版物料搜索。仅声明已实现的能力；淘口令生成不能代替带归因的转链。
+ * 淘宝联盟官方搜索和指定会场同步。淘口令生成不能代替带归因的转链。
  */
 @Component
-public class TaobaoOfficialVendorClient extends AbstractOfficialVendorClient {
+public class TaobaoOfficialVendorClient extends AbstractOfficialVendorClient implements CpsThirdPartyActivityVendorClient {
     private static final String SEARCH_API = "/taobao.tbk.dg.material.optional.upgrade";
     private static final String RESPONSE_KEY = "tbk_dg_material_optional_upgrade_response";
     private static final String DEFAULT_GATEWAY = "https://eco.taobao.com/router/rest";
+    private static final String ACTIVITY_API = "/taobao.tbk.activity.info.get";
+    private static final Set<String> FATAL_ACTIVITY_ERROR_CODES = Set.of(
+            "4", "11", "TOP_CREDENTIALS_REQUIRED", "TOP_GATEWAY_INVALID", "TOP_CONFIG_INVALID", "TOP_INTERRUPTED");
+    private static final int MAX_WARNING_SAMPLE_IDS = 3;
     private HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     @Override
@@ -39,7 +46,132 @@ public class TaobaoOfficialVendorClient extends AbstractOfficialVendorClient {
 
     @Override
     public Set<CpsVendorCapability> getCapabilities() {
-        return Set.of(CpsVendorCapability.GOODS_SEARCH, CpsVendorCapability.CONNECTION_TEST);
+        return Set.of(CpsVendorCapability.GOODS_SEARCH, CpsVendorCapability.CONNECTION_TEST,
+                CpsVendorCapability.ACTIVITY_PULL);
+    }
+
+    @Override
+    public CpsThirdPartyPage<CpsThirdPartyActivity> fetchActivities(CpsThirdPartyActivityRequest request,
+                                                                 CpsVendorConfig config) {
+        List<String> ids = request.getActivityMaterialIds() == null ? List.of()
+                : request.getActivityMaterialIds().stream().filter(StringUtils::hasText).map(String::trim).distinct().toList();
+        if (ids.isEmpty() || ids.size() > 100 || ids.stream().anyMatch(id -> id.length() > 112)) {
+            throw activityFailure("ACTIVITY_IDS_REQUIRED",
+                    "未找到可用的淘宝官方会场ID（最多100个），请填写淘宝联盟后台官方会场ID或检查大淘客/好单库活动来源");
+        }
+        String adzoneId;
+        try {
+            adzoneId = numericAdzone(config == null ? null : config.getDefaultAdzoneId());
+        } catch (CpsVendorException error) {
+            throw activityFailure(error.getUpstreamCode(), error.getMessage());
+        }
+        int pageNo = request.getPageNo() == null ? 1 : Math.max(1, request.getPageNo());
+        int pageSize = request.getPageSize() == null ? 20 : Math.max(1, Math.min(100, request.getPageSize()));
+        int from = (int) Math.min((long) (pageNo - 1) * pageSize, ids.size());
+        List<CpsThirdPartyActivity> items = new ArrayList<>();
+        List<String> skippedIds = new ArrayList<>();
+        CpsVendorException firstFailure = null;
+        for (String id : ids.subList(from, Math.min(from + pageSize, ids.size()))) {
+            JsonNode root;
+            try {
+                root = executeRequest(ACTIVITY_API, Map.of("activity_material_id", id,
+                        "adzone_id", adzoneId), config);
+            } catch (CpsVendorException error) {
+                CpsVendorException mapped = mapActivityException(error);
+                if (isFatalActivityError(error)) {
+                    throw mapped;
+                }
+                if (firstFailure == null) {
+                    firstFailure = mapped;
+                }
+                skippedIds.add(id);
+                continue;
+            }
+            JsonNode data = root == null ? null : root.path("tbk_activity_info_get_response").path("data");
+            if (data == null || !data.isObject() || !StringUtils.hasText(text(data, "page_name"))
+                    || https(text(data, "click_url")) == null) {
+                if (firstFailure == null) {
+                    firstFailure = activityFailure("ACTIVITY_RESPONSE_INVALID", "淘宝官方未返回有效会场信息，请核对官方会场ID");
+                }
+                skippedIds.add(id);
+                continue;
+            }
+            LocalDateTime startTime;
+            LocalDateTime endTime;
+            try {
+                startTime = activityTime(text(data, "page_start_time"), false);
+                endTime = activityTime(text(data, "page_end_time"), true);
+            } catch (CpsVendorException error) {
+                if (firstFailure == null) {
+                    firstFailure = error;
+                }
+                skippedIds.add(id);
+                continue;
+            }
+            // Shared catalog links are not member-attributed links; promotion remains a separate capability.
+            Map<String, Object> metadata = Map.of("activityMaterialId", id, "supportsList", true,
+                    "supportsPromotionLink", false, "supportsOrders", false,
+                    "supportsMiniProgram", false, "supportsLocalLife", false);
+            items.add(CpsThirdPartyActivity.builder().platformCode(getPlatformCode()).sourceType(getVendorCode())
+                    .externalActivityId("taobao:official:" + id).promotionActivityId(id)
+                    .activityName(text(data, "page_name")).activityType("官方会场").tagText("淘宝官方")
+                    .billingType("CPS").jumpType("url").jumpUrl(https(text(data, "click_url")))
+                    .startTime(startTime)
+                    .endTime(endTime)
+                    .extraFields(metadata).build());
+        }
+        if (items.isEmpty() && firstFailure != null && !Boolean.TRUE.equals(request.getContinueOnItemFailure())) {
+            throw firstFailure;
+        }
+        Map<String, Object> pageExtraFields = null;
+        if (!skippedIds.isEmpty()) {
+            pageExtraFields = Map.of(
+                    "skippedCount", skippedIds.size(),
+                    "warnings", List.of(buildSkippedVenuesWarning(skippedIds)));
+        }
+        return CpsThirdPartyPage.<CpsThirdPartyActivity>builder().category(CpsThirdPartyApiCategory.ACTIVITY_PULL)
+                .list(items).total((long) ids.size()).pageNo(pageNo).pageSize(pageSize)
+                .extraFields(pageExtraFields).build();
+    }
+
+    private boolean isFatalActivityError(CpsVendorException error) {
+        return error != null && error.getUpstreamCode() != null
+                && FATAL_ACTIVITY_ERROR_CODES.contains(error.getUpstreamCode());
+    }
+
+    private CpsVendorException mapActivityException(CpsVendorException error) {
+        String code = error.getUpstreamCode();
+        if ("11".equals(code)) {
+            return activityFailure(code, "淘宝官方应用缺少活动接口权限，请检查 taobao.tbk.activity.info.get 权限");
+        }
+        if (isFatalActivityError(error)) {
+            return activityFailure(code, error.getMessage());
+        }
+        return activityFailure(code, "淘宝官方活动同步失败，请检查会场ID、凭证、推广位、权限和网络");
+    }
+
+    private String buildSkippedVenuesWarning(List<String> skippedIds) {
+        String sample = String.join("、", skippedIds.subList(0, Math.min(skippedIds.size(), MAX_WARNING_SAMPLE_IDS)));
+        String suffix = skippedIds.size() > MAX_WARNING_SAMPLE_IDS ? " 等" : "";
+        return "淘宝官方同步已跳过 " + skippedIds.size() + " 个失效或无效会场ID（" + sample + suffix + "）";
+    }
+
+    private LocalDateTime activityTime(String value, boolean end) {
+        if (!StringUtils.hasText(value)) return null;
+        try {
+            if (value.length() == 10) {
+                LocalDate date = LocalDate.parse(value);
+                return end ? date.atTime(23, 59, 59) : date.atStartOfDay();
+            }
+            return LocalDateTime.parse(value, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        } catch (java.time.format.DateTimeParseException error) {
+            throw activityFailure("ACTIVITY_TIME_INVALID", "淘宝官方活动时间格式无效，本次未更新该页会场");
+        }
+    }
+
+    private CpsVendorException activityFailure(String code, String message) {
+        return CpsVendorException.upstreamRejected(getVendorCode(), getPlatformCode(),
+                CpsVendorCapability.ACTIVITY_PULL, code, message);
     }
 
     @Override

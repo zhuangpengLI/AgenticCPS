@@ -19,6 +19,194 @@ import static org.mockito.Mockito.*;
 
 class VipOfficialVendorClientTest {
 
+    @Test
+    void commissionableCostIsNeverUsedAsCommissionWhenTheCommissionFieldIsMissing() throws Exception {
+        OrderInfo order = new OrderInfo();
+        order.setOrderSn("vip-missing-commission");
+        OrderDetailInfo detail = new OrderDetailInfo();
+        detail.setGoodsId("sku-1");
+        detail.setCommissionTotalCost("99.00");
+        order.setDetailList(List.of(detail));
+        OrderResponse response = new OrderResponse();
+        response.setOrderInfoList(List.of(order));
+        when(orderService.orderList(any(OrderQueryModel.class))).thenReturn(response);
+        assertNull(client.queryOrders(new CpsOrderQueryRequest(), baseConfig).get(0).getCommissionAmount());
+    }
+
+    @Test
+    void independentRefundStreamUsesItsOwnClockAndParentPagination() throws Exception {
+        RefundOrderInfo order = new RefundOrderInfo();
+        order.setOrderSn("vip-order");
+        order.setAfterSaleSn("case-1");
+        order.setAfterSaleStatus((short) 2);
+        order.setCommissionEnterTime(1700000000000L);
+        RefundOrderDetail first = new RefundOrderDetail();
+        first.setGoodsId("sku-1");
+        first.setSizeId("size-1");
+        first.setCommission("1.25");
+        first.setTotalCost("12.50");
+        RefundOrderDetail second = new RefundOrderDetail();
+        second.setGoodsId("sku-2");
+        second.setCommission("0.00");
+        order.setRefundOrderDetails(List.of(first, second));
+        RefundOrderResponse response = new RefundOrderResponse();
+        response.setRefundOrderInfoList(List.of(order));
+        response.setTotal(1);
+        when(orderService.refundOrderList(any(RefundOrderRequest.class))).thenReturn(response);
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setRefundTimeType(2);
+        request.setStartTime("2026-11-25 10:00:00");
+        request.setEndTime("2026-11-25 11:00:00");
+        request.setPageNo(1);
+        request.setPageSize(2);
+
+        CpsOrderPageResult result = client.queryRefundPage(request, baseConfig);
+
+        assertFalse(result.isHasMore());
+        assertEquals(2, result.getItems().size());
+        CpsOrderDTO firstRow = result.getItems().get(0);
+        assertEquals("vip-order:sku-1:size-1", firstRow.getPlatformOrderId());
+        assertEquals("vip-order", firstRow.getParentOrderId());
+        CpsAfterSaleDTO evidence = firstRow.getAfterSales().get(0);
+        assertEquals("case-1", evidence.getAfterSaleId());
+        assertEquals("COMPLETED", evidence.getStatus());
+        assertEquals(125L, evidence.getRefundCommissionCent());
+        assertEquals(1250L, evidence.getCommissionBaseCent());
+        assertEquals("2023-11-15 06:13:20", evidence.getUpdateTime());
+        assertEquals(0L, result.getItems().get(1).getAfterSales().get(0).getRefundCommissionCent());
+        ArgumentCaptor<RefundOrderRequest> captor = ArgumentCaptor.forClass(RefundOrderRequest.class);
+        verify(orderService).refundOrderList(captor.capture());
+        assertEquals(2, captor.getValue().getSearchType());
+        assertNotNull(captor.getValue().getSearchTimeStart());
+        assertNotNull(captor.getValue().getSearchTimeEnd());
+        assertNotNull(captor.getValue().getRequestId());
+    }
+
+    @Test
+    void refundOauthPaginationAndCancellationNeverInventAnUpdateTime() throws Exception {
+        RefundOrderInfo order = new RefundOrderInfo();
+        order.setOrderSn("vip-order");
+        order.setAfterSaleSn("case-cancelled");
+        order.setAfterSaleStatus((short) 3);
+        order.setApplyTime(1700000000000L);
+        RefundOrderDetail detail = new RefundOrderDetail();
+        detail.setGoodsId("sku-1");
+        detail.setCommission("0.00");
+        order.setRefundOrderDetails(List.of(detail));
+        RefundOrderResponse response = new RefundOrderResponse();
+        response.setRefundOrderInfoList(List.of(order));
+        response.setTotal(2);
+        when(orderService.refundOrderListWithOauth(any(RefundOrderRequest.class))).thenReturn(response);
+        baseConfig.setAuthToken("oauth-token");
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setStartTime("2026-11-25 10:00:00");
+        request.setEndTime("2026-11-25 11:00:00");
+        request.setPageNo(1);
+        request.setPageSize(1);
+        CpsOrderPageResult result = client.queryRefundPage(request, baseConfig);
+        assertTrue(result.isHasMore());
+        assertEquals(2, result.getNextPageNo());
+        assertEquals("CANCELLED", result.getItems().get(0).getAfterSales().get(0).getStatus());
+        assertNull(result.getItems().get(0).getAfterSales().get(0).getUpdateTime());
+        verify(orderService, never()).refundOrderList(any());
+    }
+
+    @Test
+    void refundMissingDetailsAndFractionalCentsFailClosed() throws Exception {
+        RefundOrderInfo order = new RefundOrderInfo();
+        order.setOrderSn("vip-order");
+        order.setAfterSaleSn("case-precision");
+        RefundOrderResponse response = new RefundOrderResponse();
+        response.setRefundOrderInfoList(List.of(order));
+        when(orderService.refundOrderList(any(RefundOrderRequest.class))).thenReturn(response);
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setStartTime("2026-11-25 10:00:00");
+        request.setEndTime("2026-11-25 11:00:00");
+        assertThrows(com.qiji.cps.module.cps.client.CpsVendorException.class, () -> client.queryRefundPage(request, baseConfig));
+        RefundOrderDetail detail = new RefundOrderDetail();
+        detail.setGoodsId("sku-1");
+        detail.setCommission("0.001");
+        order.setRefundOrderDetails(List.of(detail));
+        assertThrows(com.qiji.cps.module.cps.client.CpsVendorException.class, () -> client.queryRefundPage(request, baseConfig));
+    }
+
+    @Test
+    void refundWithoutOrderOrCaseOrProductIdentityFailsClosed() throws Exception {
+        RefundOrderInfo order = new RefundOrderInfo();
+        RefundOrderDetail detail = new RefundOrderDetail();
+        order.setRefundOrderDetails(List.of(detail));
+        RefundOrderResponse response = new RefundOrderResponse();
+        response.setRefundOrderInfoList(List.of(order));
+        when(orderService.refundOrderList(any(RefundOrderRequest.class))).thenReturn(response);
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setStartTime("2026-11-25 10:00:00");
+        request.setEndTime("2026-11-25 11:00:00");
+        assertThrows(com.qiji.cps.module.cps.client.CpsVendorException.class, () -> client.queryRefundPage(request, baseConfig));
+        order.setOrderSn("vip-order");
+        assertThrows(com.qiji.cps.module.cps.client.CpsVendorException.class, () -> client.queryRefundPage(request, baseConfig));
+        order.setAfterSaleSn("case-1");
+        assertThrows(com.qiji.cps.module.cps.client.CpsVendorException.class, () -> client.queryRefundPage(request, baseConfig));
+    }
+
+    @Test
+    void incrementalQueryUsesUpdateTimeAndParentCountForPagination() throws Exception {
+        OrderInfo order = new OrderInfo();
+        order.setOrderSn("order-1");
+        OrderDetailInfo first = new OrderDetailInfo();
+        first.setGoodsId("sku-1");
+        OrderDetailInfo second = new OrderDetailInfo();
+        second.setGoodsId("sku-2");
+        order.setDetailList(List.of(first, second));
+        OrderResponse response = new OrderResponse();
+        response.setOrderInfoList(List.of(order));
+        response.setTotal(1);
+        when(orderService.orderList(any(OrderQueryModel.class))).thenReturn(response);
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        request.setPageNo(1);
+        request.setPageSize(2);
+        request.setStartTime("2026-11-25 10:00:00");
+        request.setEndTime("2026-11-25 11:00:00");
+        CpsOrderPageResult page = client.queryOrderPage(request, baseConfig);
+        ArgumentCaptor<OrderQueryModel> captor = ArgumentCaptor.forClass(OrderQueryModel.class);
+        verify(orderService).orderList(captor.capture());
+        assertNotNull(captor.getValue().getUpdateTimeStart());
+        assertNotNull(captor.getValue().getUpdateTimeEnd());
+        assertNull(captor.getValue().getOrderTimeStart());
+        assertFalse(page.isHasMore());
+        assertEquals(2, page.getItems().size());
+        assertNotEquals(page.getItems().get(0).getPlatformOrderId(), page.getItems().get(1).getPlatformOrderId());
+        assertEquals("order-1", page.getItems().get(0).getParentOrderId());
+    }
+
+    @Test
+    void afterSaleApplicationDoesNotInvalidateTheEntireOrderLine() throws Exception {
+        OrderInfo order = new OrderInfo();
+        order.setOrderSn("partial-vip");
+        order.setStatus((short) 1);
+        order.setLastUpdateTime(1700000000000L);
+        OrderDetailInfo detail = new OrderDetailInfo();
+        detail.setGoodsId("sku-1");
+        detail.setSizeId("size-1");
+        detail.setStatus((short) 1);
+        AfterSaleDetailInfo afterSale = new AfterSaleDetailInfo();
+        afterSale.setAfterSaleSn("after-sale-1");
+        afterSale.setAfterSaleStatus(1);
+        afterSale.setAfterSaleChangedCommission("1.00");
+        detail.setAfterSaleInfo(List.of(afterSale));
+        order.setDetailList(List.of(detail));
+        OrderResponse response = new OrderResponse();
+        response.setOrderInfoList(List.of(order));
+        when(orderService.orderList(any(OrderQueryModel.class))).thenReturn(response);
+        CpsOrderDTO row = client.queryOrders(new CpsOrderQueryRequest(), baseConfig).get(0);
+        assertEquals(0, row.getRefundTag());
+        assertNotEquals(-1, row.getPlatformStatus());
+        assertEquals("partial-vip:sku-1:size-1", row.getPlatformOrderId());
+        assertNotNull(row.getPlatformUpdateTime());
+        assertEquals("APPLIED", row.getAfterSales().get(0).getStatus());
+        assertNull(row.getAfterSales().get(0).getRefundCommissionCent());
+    }
+
     private UnionGoodsV2Service goodsService;
     private UnionUrlV2Service urlService;
     private UnionOrderV2Service orderService;
@@ -250,8 +438,9 @@ class VipOfficialVendorClientTest {
         assertEquals(1, orders.size());
 
         CpsOrderDTO order = orders.get(0);
-        assertEquals("VIP_ORD_001", order.getPlatformOrderId());
-        assertEquals("VIP_PARENT_001", order.getParentOrderId());
+        assertEquals("VIP_ORD_001:G_001", order.getPlatformOrderId());
+        assertEquals("VIP_ORD_001", order.getParentOrderId());
+        assertEquals("VIP_PARENT_001", order.getExtraFields().get("parentSn"));
         assertEquals("vip", order.getPlatformCode());
         assertEquals("official", order.getVendorCode());
         assertEquals("G_001", order.getItemId());

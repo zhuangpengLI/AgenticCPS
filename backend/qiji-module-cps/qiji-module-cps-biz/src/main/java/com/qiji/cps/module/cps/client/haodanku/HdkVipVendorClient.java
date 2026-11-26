@@ -5,6 +5,8 @@ import com.qiji.cps.module.cps.client.dto.CpsGoodsItem;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSearchRequest;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSearchResult;
 import com.qiji.cps.module.cps.client.dto.CpsOrderDTO;
+import com.qiji.cps.module.cps.client.dto.CpsOrderPageResult;
+import com.qiji.cps.module.cps.client.CpsVendorException;
 import com.qiji.cps.module.cps.client.dto.CpsOrderQueryRequest;
 import com.qiji.cps.module.cps.client.dto.CpsPromotionLinkRequest;
 import com.qiji.cps.module.cps.client.dto.CpsPromotionLinkResult;
@@ -117,18 +119,34 @@ public class HdkVipVendorClient extends AbstractHdkVendorClient {
 
     @Override
     protected String getPromotionLinkApiPath() {
-        return "/vip_ratesurl";
+        return "/unify_vip_item_convert";
+    }
+
+    @Override protected String getPromotionLinkApiPath(CpsVendorConfig config) {
+        return legacyLinkMode(config) ? "/vip_ratesurl" : getPromotionLinkApiPath();
+    }
+    private boolean legacyLinkMode(CpsVendorConfig config) {
+        return config!=null && config.getExtraConfig()!=null && "legacy".equals(config.getExtraConfig().get("vipLinkMode"));
     }
 
     @Override
     protected String getPromotionLinkBaseUrl(CpsVendorConfig config) {
         String baseUrl = super.resolveApiBaseUrl(config);
-        return baseUrl == null ? null : baseUrl.replace("v3.api.haodanku.com", "v2.api.haodanku.com");
+        return baseUrl == null ? null : legacyLinkMode(config)
+                ? baseUrl.replace("v3.api.haodanku.com", "v2.api.haodanku.com")
+                : baseUrl.replace("v2.api.haodanku.com", "v3.api.haodanku.com");
     }
 
     @Override
     protected Map<String, Object> buildPromotionLinkParams(CpsPromotionLinkRequest request, CpsVendorConfig config) {
         Map<String, Object> params = new LinkedHashMap<>();
+        if (!legacyLinkMode(config)) {
+            params.put("goods_id",firstNonBlank(request.getGoodsId(),request.getGoodsSign()));
+            String channel=request.getExternalId();
+            if(channel!=null && !channel.matches("[A-Za-z0-9_]{1,14}")) throw new IllegalArgumentException("VIP union channel must be shorter than 15 characters");
+            params.put("channel",channel);
+            return params;
+        }
         params.put("goodsid", firstNonBlank(request.getGoodsId(), request.getGoodsSign()));
         params.put("pid", firstNonBlank(request.getAdzoneId(), config.getDefaultAdzoneId()));
         params.put("relation_id", request.getRelationId());
@@ -156,13 +174,37 @@ public class HdkVipVendorClient extends AbstractHdkVendorClient {
     @Override
     protected Map<String, Object> buildOrderQueryParams(CpsOrderQueryRequest request, CpsVendorConfig config) {
         Map<String, Object> params = new LinkedHashMap<>();
-        params.put("min_id", firstNonBlank(request.getPositionIndex(), String.valueOf(request.getPageNo())));
-        params.put("back", request.getPageSize());
+        params.put("min_id", firstNonBlank(request.getPositionIndex(), String.valueOf(request.getPageNo() == null ? 1 : request.getPageNo())));
+        params.put("back", request.getPageSize() == null ? 100 : Math.max(1, Math.min(100, request.getPageSize())));
         params.put("start_date", toHdkUnixSeconds(request.getStartTime()));
         params.put("end_date", toHdkUnixSeconds(request.getEndTime()));
-        params.put("date_type", request.getQueryType());
+        params.put("date_type", switch (request.getQueryType() == null ? 1 : request.getQueryType()) {
+            case 1 -> 3;
+            case 2 -> 1;
+            case 3 -> 2;
+            case 4 -> 4;
+            default -> throw new IllegalArgumentException("Unsupported unified VIP query time");
+        });
         params.put("state", request.getOrderStatus() == null ? 0 : request.getOrderStatus());
         return params;
+    }
+
+    @Override
+    protected CpsOrderPageResult resolveOrderPageResult(JsonNode response, CpsOrderQueryRequest request,
+                                                       List<CpsOrderDTO> orders) {
+        // HDK documents min_id as the next page number; it also increments on the
+        // terminal empty list. A numeric next page alone is not a promise of data.
+        JsonNode data = response.path("data");
+        JsonNode list = data.isObject() ? data.path("list") : data;
+        if (!list.isArray()) {
+            throw new CpsVendorException("HDK VIP order response lacks a list array");
+        }
+        boolean explicitMore = data.path("hasMore").asBoolean(false) || data.path("has_more").asBoolean(false)
+                || response.path("hasMore").asBoolean(false) || response.path("has_more").asBoolean(false);
+        if (orders.isEmpty() && !explicitMore) {
+            return CpsOrderPageResult.page(orders, null, false);
+        }
+        return super.resolveOrderPageResult(response, request, orders);
     }
 
     @Override
@@ -185,12 +227,15 @@ public class HdkVipVendorClient extends AbstractHdkVendorClient {
                     .itemTitle(firstText(item, "item_title"))
                     .itemPic(firstText(item, "item_img"))
                     .finalPrice(firstDecimal(item, "pay_price"))
-                    .commissionAmount(firstNonZeroDecimal(item, "actual_money", "predict_money"))
+                    .commissionAmount(Integer.valueOf(1).equals(firstInt(item, "settled_status"))
+                            ? firstDecimal(item, "actual_money")
+                            : firstDecimal(item, "predict_money", "actual_money"))
                     .platformStatus(mapVipOrderStatus(rawStatus))
                     .refundTag(Integer.valueOf(6).equals(rawStatus) ? 1 : 0)
-                    .orderTime(firstText(item, "create_time"))
-                    .payTime(firstText(item, "paid_time"))
-                    .settleTime(firstText(item, "settled_at", "earning_time"))
+                    .orderTime(hdkOrderTime(firstText(item, "create_time")))
+                    .payTime(hdkOrderTime(firstText(item, "paid_time")))
+                    .settleTime(hdkOrderTime(firstText(item, "settled_at", "earning_time")))
+                    .platformUpdateTime(hdkOrderTime(firstText(item, "updated_at")))
                     .externalId(firstText(item, "channel_code"))
                     .nextPositionIndex(nextPositionIndex)
                     .extraFields(selectedFields(item, "shop_name", "order_status", "settled_status",
@@ -199,6 +244,17 @@ public class HdkVipVendorClient extends AbstractHdkVendorClient {
                     .build());
         }
         return orders;
+    }
+
+    private String hdkOrderTime(String value) {
+        if (value == null || value.isBlank() || "0".equals(value)) return null;
+        if (value.matches("\\d{10,13}")) {
+            long epoch = Long.parseLong(value);
+            if (value.length() == 13) epoch /= 1000;
+            return java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochSecond(epoch),
+                    java.time.ZoneId.of("Asia/Shanghai")).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        }
+        return value;
     }
 
     @Override

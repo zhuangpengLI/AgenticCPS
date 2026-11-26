@@ -149,12 +149,14 @@ export interface CpsRebateActivitySyncReqVO {
   keyword?: string
   pageSize?: number
   maxPages?: number
+  activityMaterialIds?: string[]
 }
 
 export interface CpsRebateActivitySyncRespVO {
   insertedCount: number
   updatedCount: number
   skippedCount: number
+  warnings?: string[]
 }
 
 export interface CpsRebateActivityPromotionReqVO {
@@ -190,6 +192,9 @@ export const CpsRebateActivityApi = {
 
   deleteActivity: (id: number) =>
     request.delete({ url: '/cps/rebate-activity/delete', params: { id } }),
+
+  deleteExpiredActivities: () =>
+    request.delete<number>({ url: '/cps/rebate-activity/delete-expired' }),
 
   getActivity: (id: number) =>
     request.get<CpsRebateActivityVO>({ url: '/cps/rebate-activity/get', params: { id } }),

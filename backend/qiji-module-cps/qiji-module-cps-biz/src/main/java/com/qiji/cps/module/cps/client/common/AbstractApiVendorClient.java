@@ -250,9 +250,14 @@ public abstract class AbstractApiVendorClient implements CpsApiVendorClient {
         if (response == null || !isSuccessResponse(response)) {
             log.warn("[{}:{}] 查询订单失败，上游返回非成功状态",
                     getVendorCode(), getPlatformCode());
-            throw new CpsVendorException(orderFailureMessage("upstream rejected request"));
+            throw createOrderQueryRejection(response, config);
         }
         return response;
+    }
+
+    /** Vendor-specific error envelopes can expose a safe business code without returning raw payloads. */
+    protected CpsVendorException createOrderQueryRejection(JsonNode response, CpsVendorConfig config) {
+        return new CpsVendorException(orderFailureMessage("upstream rejected request"));
     }
 
     private String orderFailureMessage(String reason) {

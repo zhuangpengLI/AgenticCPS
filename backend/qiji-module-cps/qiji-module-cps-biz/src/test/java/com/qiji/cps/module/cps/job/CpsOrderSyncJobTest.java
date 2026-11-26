@@ -6,9 +6,11 @@ import com.qiji.cps.module.cps.client.dto.CpsOrderDTO;
 import com.qiji.cps.module.cps.client.dto.CpsOrderPageResult;
 import com.qiji.cps.module.cps.client.dto.CpsOrderQueryRequest;
 import com.qiji.cps.module.cps.dal.dataobject.order.CpsOrderSyncCheckpointDO;
+import com.qiji.cps.module.cps.dal.dataobject.order.CpsOrderSyncFailureDO;
 import com.qiji.cps.module.cps.dal.dataobject.order.CpsOrderSyncLogDO;
 import com.qiji.cps.module.cps.dal.dataobject.platform.CpsPlatformDO;
 import com.qiji.cps.module.cps.dal.mysql.order.CpsOrderSyncCheckpointMapper;
+import com.qiji.cps.module.cps.dal.mysql.order.CpsOrderSyncFailureMapper;
 import com.qiji.cps.module.cps.dal.mysql.order.CpsOrderSyncLogMapper;
 import com.qiji.cps.module.cps.service.order.CpsOrderSyncFailureRecordCommand;
 import com.qiji.cps.module.cps.service.order.CpsOrderSyncFailureRecoveryService;
@@ -62,16 +64,23 @@ class CpsOrderSyncJobTest {
     private CpsOrderSyncCheckpointMapper checkpointMapper;
     @Mock
     private CpsOrderSyncFailureRecoveryService failureRecoveryService;
+    @Mock private CpsOrderSyncFailureMapper failureMapper;
+
+    @Mock private com.qiji.cps.module.cps.service.order.CpsOrderSyncLockService syncLockService;
+    @Mock private com.qiji.cps.module.cps.service.order.CpsOrderSyncLockService.Guard guard;
 
     @BeforeEach
     void setUp() {
         job = new CpsOrderSyncJob();
+        ReflectionTestUtils.setField(job, "syncLockService", syncLockService);
+        lenient().when(syncLockService.tryAcquire(any())).thenReturn(guard);
         ReflectionTestUtils.setField(job, "platformService", platformService);
         ReflectionTestUtils.setField(job, "platformClientFactory", platformClientFactory);
         ReflectionTestUtils.setField(job, "pageService", pageService);
         ReflectionTestUtils.setField(job, "syncLogMapper", syncLogMapper);
         ReflectionTestUtils.setField(job, "checkpointMapper", checkpointMapper);
         ReflectionTestUtils.setField(job, "failureRecoveryService", failureRecoveryService);
+        ReflectionTestUtils.setField(job, "failureMapper", failureMapper);
 
         CpsPlatformDO platform = CpsPlatformDO.builder()
                 .platformCode("jd")
@@ -95,7 +104,7 @@ class CpsOrderSyncJobTest {
                 CpsOrderPageResult.page(List.of(order("1")), 2, true),
                 CpsOrderPageResult.page(List.of(order("2")), null, false));
 
-        String result = job.execute("");
+        String result = executeJob("");
 
         verify(pageService, times(2)).persistPage(anyList());
         ArgumentCaptor<CpsOrderQueryRequest> requestCaptor = ArgumentCaptor.forClass(CpsOrderQueryRequest.class);
@@ -126,7 +135,7 @@ class CpsOrderSyncJobTest {
             return new int[]{pageOrders.size(), 0, 0};
         });
 
-        String result = job.execute("");
+        String result = executeJob("");
 
         ArgumentCaptor<CpsOrderQueryRequest> requestCaptor = ArgumentCaptor.forClass(CpsOrderQueryRequest.class);
         verify(client, times(3)).queryOrderPage(requestCaptor.capture());
@@ -144,7 +153,7 @@ class CpsOrderSyncJobTest {
                 CpsOrderPageResult.cursor(List.of(order("1")), "cursor-2", true),
                 CpsOrderPageResult.cursor(List.of(order("2")), null, false));
 
-        job.execute("");
+        executeJob("");
 
         ArgumentCaptor<CpsOrderQueryRequest> requestCaptor = ArgumentCaptor.forClass(CpsOrderQueryRequest.class);
         verify(client, times(2)).queryOrderPage(requestCaptor.capture());
@@ -156,7 +165,7 @@ class CpsOrderSyncJobTest {
     void upstreamExceptionDoesNotPersistAnEmptyPageOrAdvanceCheckpoint() throws Exception {
         when(client.queryOrderPage(any())).thenThrow(new IllegalStateException("vendor unavailable"));
 
-        job.execute("");
+        executeJob("");
 
         verify(pageService, never()).persistPage(anyList());
         ArgumentCaptor<CpsOrderSyncCheckpointDO> checkpointCaptor =
@@ -183,7 +192,7 @@ class CpsOrderSyncJobTest {
             return new int[]{1, 0, 0};
         });
 
-        job.execute("");
+        executeJob("");
 
         ArgumentCaptor<CpsOrderSyncCheckpointDO> checkpointCaptor =
                 ArgumentCaptor.forClass(CpsOrderSyncCheckpointDO.class);
@@ -205,7 +214,7 @@ class CpsOrderSyncJobTest {
         when(client.queryOrderPage(any())).thenReturn(CpsOrderPageResult.page(List.of(order), null, false));
         when(pageService.persistPage(anyList())).thenThrow(new IllegalStateException("db rejected order 2"));
 
-        job.execute("");
+        executeJob("");
 
         ArgumentCaptor<CpsOrderSyncFailureRecordCommand> failureCaptor =
                 ArgumentCaptor.forClass(CpsOrderSyncFailureRecordCommand.class);
@@ -230,7 +239,7 @@ class CpsOrderSyncJobTest {
                     request.getPageNo() + 1, true);
         });
 
-        job.execute("");
+        executeJob("");
 
         verify(pageService, times(20)).persistPage(anyList());
         ArgumentCaptor<CpsOrderSyncCheckpointDO> checkpointCaptor =
@@ -243,6 +252,11 @@ class CpsOrderSyncJobTest {
         ArgumentCaptor<CpsOrderSyncLogDO> logCaptor = ArgumentCaptor.forClass(CpsOrderSyncLogDO.class);
         verify(syncLogMapper).insert(logCaptor.capture());
         assertEquals(3, logCaptor.getValue().getSyncStatus());
+        ArgumentCaptor<CpsOrderSyncFailureRecordCommand> failureCaptor =
+                ArgumentCaptor.forClass(CpsOrderSyncFailureRecordCommand.class);
+        verify(failureRecoveryService).recordFailure(failureCaptor.capture());
+        assertTrue(failureCaptor.getValue().requestSnapshot().contains("startTime="));
+        assertTrue(failureCaptor.getValue().requestSnapshot().contains("endTime="));
     }
 
     @Test
@@ -255,7 +269,7 @@ class CpsOrderSyncJobTest {
         when(platformClientFactory.getRequiredClient("taobao")).thenReturn(client);
         when(client.queryOrderPage(any())).thenReturn(CpsOrderPageResult.page(List.of(), null, false));
 
-        job.execute("");
+        executeJob("");
 
         verify(checkpointMapper).selectByKey("taobao", "dataoke", 1, "4");
         verify(checkpointMapper).selectByKey("taobao", "dataoke", 2, "4");
@@ -274,6 +288,7 @@ class CpsOrderSyncJobTest {
                 .paginationMode("PAGE")
                 .nextPageNo(2)
                 .watermarkTime(LocalDateTime.of(2026, 7, 13, 8, 30))
+                .queryStartTime(LocalDateTime.of(2026, 7, 13, 8, 30))
                 .queryEndTime(fixedEndTime)
                 .lastSyncStatus("PARTIAL")
                 .version(1)
@@ -281,7 +296,7 @@ class CpsOrderSyncJobTest {
         when(checkpointMapper.selectByKey("jd", "jingdong", 0, "4")).thenReturn(checkpoint);
         when(client.queryOrderPage(any())).thenReturn(CpsOrderPageResult.page(List.of(), null, false));
 
-        job.execute("");
+        executeJob("");
 
         ArgumentCaptor<CpsOrderQueryRequest> requestCaptor = ArgumentCaptor.forClass(CpsOrderQueryRequest.class);
         verify(client).queryOrderPage(requestCaptor.capture());
@@ -292,6 +307,93 @@ class CpsOrderSyncJobTest {
         verify(checkpointMapper).updateById(checkpointCaptor.capture());
         assertEquals(fixedEndTime, checkpointCaptor.getValue().getWatermarkTime());
         assertEquals(null, checkpointCaptor.getValue().getQueryEndTime());
+    }
+
+    @Test
+    void resumedPaginationPreservesTheLowerBoundAfterLongOutage() throws Exception {
+        LocalDateTime fixedStart = LocalDateTime.of(2026, 7, 13, 8, 30);
+        LocalDateTime fixedEnd = fixedStart.plusHours(2);
+        CpsOrderSyncCheckpointDO checkpoint = CpsOrderSyncCheckpointDO.builder()
+                .id(101L).platformCode("jd").vendorCode("jingdong").orderScene(0).queryType("4")
+                .paginationMode("PAGE").nextPageNo(2).watermarkTime(fixedStart)
+                .queryStartTime(fixedStart)
+                .queryEndTime(fixedEnd).lastSyncStatus("PARTIAL").version(1).build();
+        when(checkpointMapper.selectByKey("jd", "jingdong", 0, "4")).thenReturn(checkpoint);
+        when(client.queryOrderPage(any())).thenReturn(CpsOrderPageResult.page(List.of(), null, false));
+
+        executeJob("{\"hours\":2,\"queryType\":4}");
+
+        ArgumentCaptor<CpsOrderQueryRequest> requestCaptor = ArgumentCaptor.forClass(CpsOrderQueryRequest.class);
+        verify(client).queryOrderPage(requestCaptor.capture());
+        assertEquals("2026-07-13 08:30:00", requestCaptor.getValue().getStartTime(),
+                "resuming must not replace a durable lower bound with now-hours");
+        assertEquals("2026-07-13 10:30:00", requestCaptor.getValue().getEndTime());
+        assertEquals(2, requestCaptor.getValue().getPageNo());
+    }
+
+    @Test
+    void legacyCheckpointRecoversExactBoundsFromItsFailureSnapshot() throws Exception {
+        LocalDateTime fixedEnd = LocalDateTime.of(2026, 7, 13, 10, 30);
+        CpsOrderSyncCheckpointDO checkpoint = CpsOrderSyncCheckpointDO.builder()
+                .id(102L).platformCode("jd").vendorCode("jingdong").orderScene(0).queryType("4")
+                .paginationMode("CURSOR").nextCursor("cursor-2").nextPageNo(null)
+                .watermarkTime(fixedEnd.minusHours(3)).queryEndTime(fixedEnd)
+                .lastSyncStatus("PARTIAL").version(1).build();
+        when(checkpointMapper.selectByKey("jd", "jingdong", 0, "4")).thenReturn(checkpoint);
+        when(failureMapper.selectList(any())).thenReturn(List.of(CpsOrderSyncFailureDO.builder()
+                .requestSnapshot("queryType=4,orderScene=0,startTime=2026-07-13 09:15:00,endTime=2026-07-13 10:30:00,pageNo=2,positionIndex=cursor-2,pageSize=50")
+                .build()));
+        when(client.queryOrderPage(any())).thenReturn(CpsOrderPageResult.cursor(List.of(), null, false));
+
+        executeJob("{\"hours\":2,\"queryType\":4}");
+
+        ArgumentCaptor<CpsOrderQueryRequest> requestCaptor = ArgumentCaptor.forClass(CpsOrderQueryRequest.class);
+        verify(client).queryOrderPage(requestCaptor.capture());
+        assertEquals("2026-07-13 09:15:00", requestCaptor.getValue().getStartTime());
+        assertEquals("2026-07-13 10:30:00", requestCaptor.getValue().getEndTime());
+        assertEquals("cursor-2", requestCaptor.getValue().getPositionIndex());
+    }
+
+    @Test
+    void legacyCheckpointWithoutTrustworthyBoundsReplaysFromPageOneWithoutAdvancingWatermark() throws Exception {
+        LocalDateTime committed = LocalDateTime.of(2026, 7, 13, 8, 30);
+        CpsOrderSyncCheckpointDO checkpoint = CpsOrderSyncCheckpointDO.builder()
+                .id(103L).platformCode("jd").vendorCode("jingdong").orderScene(0).queryType("4")
+                .paginationMode("CURSOR").nextCursor("old-cursor").nextPageNo(4)
+                .watermarkTime(committed).queryEndTime(committed.plusHours(2))
+                .lastSyncStatus("PARTIAL").version(1).build();
+        when(checkpointMapper.selectByKey("jd", "jingdong", 0, "4")).thenReturn(checkpoint);
+        when(client.queryOrderPage(any())).thenThrow(new IllegalStateException("upstream unavailable"));
+
+        executeJob("{\"hours\":2,\"queryType\":4}");
+
+        ArgumentCaptor<CpsOrderQueryRequest> requestCaptor = ArgumentCaptor.forClass(CpsOrderQueryRequest.class);
+        verify(client).queryOrderPage(requestCaptor.capture());
+        assertEquals("2026-07-13 08:30:00", requestCaptor.getValue().getStartTime());
+        assertEquals("2026-07-13 10:30:00", requestCaptor.getValue().getEndTime());
+        assertEquals(1, requestCaptor.getValue().getPageNo());
+        assertEquals(null, requestCaptor.getValue().getPositionIndex());
+        assertEquals(committed, checkpoint.getWatermarkTime());
+        assertEquals(committed, checkpoint.getQueryStartTime());
+    }
+
+    @Test
+    void legacyCheckpointWithoutWatermarkUsesBoundedHistoricalReplay() throws Exception {
+        LocalDateTime fixedEnd = LocalDateTime.of(2026, 7, 13, 10, 30);
+        CpsOrderSyncCheckpointDO checkpoint = CpsOrderSyncCheckpointDO.builder()
+                .id(104L).platformCode("jd").vendorCode("jingdong").orderScene(0).queryType("4")
+                .nextPageNo(5).queryEndTime(fixedEnd).lastSyncStatus("PARTIAL").version(1).build();
+        when(checkpointMapper.selectByKey("jd", "jingdong", 0, "4")).thenReturn(checkpoint);
+        when(client.queryOrderPage(any())).thenThrow(new IllegalStateException("upstream unavailable"));
+
+        executeJob("{\"hours\":2,\"queryType\":4}");
+
+        ArgumentCaptor<CpsOrderQueryRequest> requestCaptor = ArgumentCaptor.forClass(CpsOrderQueryRequest.class);
+        verify(client).queryOrderPage(requestCaptor.capture());
+        assertEquals("2026-07-13 07:30:00", requestCaptor.getValue().getStartTime());
+        assertEquals("2026-07-13 10:30:00", requestCaptor.getValue().getEndTime());
+        assertEquals(1, requestCaptor.getValue().getPageNo());
+        assertEquals(null, checkpoint.getWatermarkTime());
     }
 
     @Test
@@ -311,7 +413,7 @@ class CpsOrderSyncJobTest {
         when(checkpointMapper.selectByKey("jd", "jingdong", 0, "4")).thenReturn(checkpoint);
         when(client.queryOrderPage(any())).thenReturn(CpsOrderPageResult.page(List.of(), null, false));
 
-        job.execute("{\"hours\":1,\"queryType\":4}");
+        executeJob("{\"hours\":1,\"queryType\":4}");
 
         ArgumentCaptor<CpsOrderQueryRequest> requestCaptor = ArgumentCaptor.forClass(CpsOrderQueryRequest.class);
         verify(client).queryOrderPage(requestCaptor.capture());
@@ -328,7 +430,7 @@ class CpsOrderSyncJobTest {
                 CpsOrderPageResult.page(List.of(order("1")), 2, true));
         when(checkpointMapper.updateById(any(CpsOrderSyncCheckpointDO.class))).thenReturn(0);
 
-        String result = job.execute("");
+        String result = executeJob("");
 
         ArgumentCaptor<CpsOrderSyncLogDO> logCaptor = ArgumentCaptor.forClass(CpsOrderSyncLogDO.class);
         verify(syncLogMapper).insert(logCaptor.capture());
@@ -355,7 +457,7 @@ class CpsOrderSyncJobTest {
         when(failedClient.queryOrderPage(any())).thenThrow(new IllegalStateException("jd timeout"));
         when(successClient.queryOrderPage(any())).thenReturn(CpsOrderPageResult.page(List.of(order("PDD-1")), null, false));
 
-        String result = job.execute("");
+        String result = executeJob("");
 
         verify(failedClient).queryOrderPage(any());
         verify(successClient).queryOrderPage(any());
@@ -375,4 +477,12 @@ class CpsOrderSyncJobTest {
         }
         return orders;
     }
+    private String executeJob(String param) throws Exception {
+        try { return job.execute(param); }
+        catch (IllegalStateException ex) {
+            if (ex.getMessage().startsWith("同步完成:")) return ex.getMessage();
+            throw ex;
+        }
+    }
+
 }

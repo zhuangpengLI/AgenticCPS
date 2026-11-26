@@ -16,6 +16,8 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.List;
+import java.time.LocalDateTime;
 import java.util.concurrent.Flow;
 import java.nio.ByteBuffer;
 import java.io.ByteArrayOutputStream;
@@ -29,8 +31,114 @@ class TaobaoOfficialVendorClientTest {
     private final ObjectMapper mapper = new ObjectMapper();
 
     @Test
+    void syncsOfficialVenueUsingOpaqueMaterialIdAndInclusiveEndDate() throws Exception {
+        var http = mockHttp("""
+                {"tbk_activity_info_get_response":{"data":{"page_name":"双十二会场",
+                "click_url":"//s.click.taobao.com/venue","page_start_time":"2026-12-01",
+                "page_end_time":"2026-12-12"}}}
+                """);
+        var result = client.fetchActivities(CpsThirdPartyActivityRequest.builder()
+                .activityMaterialIds(List.of("aB-venue", "aB-venue"))
+                .pageNo(1).pageSize(20).build(), config("mm_11_22_123"));
+        assertEquals(1L, result.getTotal());
+        var item = result.getList().get(0);
+        assertEquals("taobao:official:aB-venue", item.getExternalActivityId());
+        assertEquals("aB-venue", item.getPromotionActivityId());
+        assertEquals("双十二会场", item.getActivityName());
+        assertEquals("https://s.click.taobao.com/venue", item.getJumpUrl());
+        assertEquals(LocalDateTime.of(2026, 12, 12, 23, 59, 59), item.getEndTime());
+        assertNull(item.getMainPic()); // material_oss_url is a download, not a banner.
+        var captor = org.mockito.ArgumentCaptor.forClass(HttpRequest.class);
+        verify(http).send(captor.capture(), any());
+        var params = form(captor.getValue());
+        assertEquals("taobao.tbk.activity.info.get", params.get("method"));
+        assertEquals("aB-venue", params.get("activity_material_id"));
+        assertEquals("123", params.get("adzone_id"));
+        assertEquals(TaobaoTopSigner.sign(params, "test-secret"), params.get("sign"));
+        assertEquals(false, item.getExtraFields().get("supportsPromotionLink"));
+    }
+
+    @Test
+    void missingVenueIdsAndMalformedActivityNeverCountAsEmptySuccess() throws Exception {
+        var error = assertThrows(CpsVendorException.class, () -> client.fetchActivities(
+                CpsThirdPartyActivityRequest.builder().build(), config("123")));
+        assertTrue(error.getMessage().contains("会场"));
+        mockHttp("{\"tbk_activity_info_get_response\":{\"data\":{}}}");
+        assertThrows(CpsVendorException.class, () -> client.fetchActivities(
+                CpsThirdPartyActivityRequest.builder().activityMaterialIds(List.of("bad")).build(), config("123")));
+    }
+
+    @Test
+    void activityPermissionFailureUsesActivityCapabilityAndSanitizedMessage() throws Exception {
+        mockHttp("{\"error_response\":{\"code\":11,\"sub_msg\":\"test-secret\"}}");
+        var error = assertThrows(CpsVendorException.class, () -> client.fetchActivities(
+                CpsThirdPartyActivityRequest.builder().activityMaterialIds(List.of("venue")).build(), config("123")));
+        assertEquals(CpsVendorCapability.ACTIVITY_PULL, error.getCapability());
+        assertTrue(error.getMessage().contains("活动"));
+        assertFalse(error.getMessage().contains("test-secret"));
+    }
+
+    @Test
+    void skipsInvalidVenueAndContinuesRemainingVenuesInBatch() throws Exception {
+        HttpClient http = mockHttpSequence(List.of(
+                "{\"tbk_activity_info_get_response\":{\"data\":{}}}",
+                """
+                {"tbk_activity_info_get_response":{"data":{"page_name":"双十二会场",
+                "click_url":"//s.click.taobao.com/venue","page_start_time":"2026-12-01",
+                "page_end_time":"2026-12-12"}}}
+                """,
+                "{\"error_response\":{\"code\":15,\"sub_code\":\"50001\",\"sub_msg\":\"test-secret expired\"}}"
+        ));
+        var result = client.fetchActivities(CpsThirdPartyActivityRequest.builder()
+                .activityMaterialIds(List.of("bad-venue", "good-venue", "rejected-venue"))
+                .pageNo(1).pageSize(20).continueOnItemFailure(true).build(), config("mm_11_22_123"));
+        assertEquals(3L, result.getTotal());
+        assertEquals(1, result.getList().size());
+        assertEquals("good-venue", result.getList().get(0).getPromotionActivityId());
+        assertNotNull(result.getExtraFields());
+        assertEquals(2, result.getExtraFields().get("skippedCount"));
+        @SuppressWarnings("unchecked")
+        List<String> warnings = (List<String>) result.getExtraFields().get("warnings");
+        assertNotNull(warnings);
+        assertFalse(warnings.isEmpty());
+        assertTrue(warnings.get(0).contains("2"));
+        assertFalse(warnings.get(0).contains("test-secret"));
+        verify(http, times(3)).send(any(HttpRequest.class), any());
+    }
+
+    @Test
+    void returnsSkippedSummaryWhenAllVenuesFailAndContinueOnItemFailureEnabled() throws Exception {
+        mockHttpSequence(List.of(
+                "{\"tbk_activity_info_get_response\":{\"data\":{}}}",
+                "{\"error_response\":{\"code\":15,\"sub_code\":\"50001\",\"sub_msg\":\"invalid\"}}"
+        ));
+        var result = client.fetchActivities(CpsThirdPartyActivityRequest.builder()
+                .activityMaterialIds(List.of("bad-1", "bad-2"))
+                .pageNo(1).pageSize(20).continueOnItemFailure(true).build(), config("123"));
+        assertEquals(2L, result.getTotal());
+        assertTrue(result.getList().isEmpty());
+        assertEquals(2, result.getExtraFields().get("skippedCount"));
+        @SuppressWarnings("unchecked")
+        List<String> warnings = (List<String>) result.getExtraFields().get("warnings");
+        assertNotNull(warnings);
+        assertFalse(warnings.isEmpty());
+    }
+
+    @Test
+    void fatalPermissionFailureStillAbortsBatchImmediatelyEvenWhenContinueEnabled() throws Exception {
+        HttpClient http = mockHttp("{\"error_response\":{\"code\":11,\"sub_msg\":\"test-secret\"}}");
+        var error = assertThrows(CpsVendorException.class, () -> client.fetchActivities(
+                CpsThirdPartyActivityRequest.builder()
+                        .activityMaterialIds(List.of("venue-1", "venue-2"))
+                        .continueOnItemFailure(true).build(), config("123")));
+        assertEquals("11", error.getUpstreamCode());
+        verify(http, times(1)).send(any(HttpRequest.class), any());
+    }
+
+    @Test
     void declaresOnlyImplementedCapabilitiesAndRequiresAdzone() {
-        assertEquals(Set.of(CpsVendorCapability.GOODS_SEARCH, CpsVendorCapability.CONNECTION_TEST),
+        assertEquals(Set.of(CpsVendorCapability.GOODS_SEARCH, CpsVendorCapability.CONNECTION_TEST,
+                        CpsVendorCapability.ACTIVITY_PULL),
                 client.getCapabilities());
         assertFalse(client.getConfigSchema().validate(config(null)).isValid());
         assertTrue(client.getConfigSchema().validate(config("123")).isValid());
@@ -134,11 +242,26 @@ class TaobaoOfficialVendorClientTest {
 
     @SuppressWarnings("unchecked")
     private HttpClient mockHttp(String json) throws Exception {
+        return mockHttpSequence(List.of(json));
+    }
+
+    @SuppressWarnings("unchecked")
+    private HttpClient mockHttpSequence(List<String> jsonBodies) throws Exception {
         HttpClient http = mock(HttpClient.class);
-        HttpResponse<String> response = mock(HttpResponse.class);
-        when(response.statusCode()).thenReturn(200);
-        when(response.body()).thenReturn(json);
-        when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(response);
+        List<HttpResponse<String>> responses = new java.util.ArrayList<>();
+        for (String json : jsonBodies) {
+            HttpResponse<String> response = mock(HttpResponse.class);
+            when(response.statusCode()).thenReturn(200);
+            when(response.body()).thenReturn(json);
+            responses.add(response);
+        }
+        if (responses.size() == 1) {
+            when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class))).thenReturn(responses.get(0));
+        } else {
+            HttpResponse<String>[] rest = responses.subList(1, responses.size()).toArray(new HttpResponse[0]);
+            when(http.send(any(HttpRequest.class), any(HttpResponse.BodyHandler.class)))
+                    .thenReturn(responses.get(0), rest);
+        }
         var field = TaobaoOfficialVendorClient.class.getDeclaredField("httpClient");
         field.setAccessible(true);
         field.set(client, http);

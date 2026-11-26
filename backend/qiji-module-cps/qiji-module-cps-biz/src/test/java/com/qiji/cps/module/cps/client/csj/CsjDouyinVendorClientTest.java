@@ -25,6 +25,64 @@ import static org.mockito.Mockito.*;
 @DisplayName("穿山甲电商联盟（抖音CPS）客户端测试")
 class CsjDouyinVendorClientTest {
 
+    @Test
+    void promotionUsesTheOfficialExternalInfoEchoField() {
+        CpsPromotionLinkRequest request = new CpsPromotionLinkRequest();
+        request.setGoodsId("12345");
+        request.setExternalId("registered_random_token");
+        Map<String, Object> params = client.buildPromotionLinkParams(request, validConfig);
+        assertEquals("registered_random_token", params.get("external_info"));
+        assertFalse(params.containsKey("custom_info"));
+    }
+
+    @Test
+    void paidOrdersUseEstimatedCentsUntilActualSettlementIsAvailable() throws Exception {
+        var response = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"code":0,"data":{"orders":[{"order_id":"csj-1","flow_point":"PAY_SUCC",
+                  "estimated_commission":1980.5,"ads_real_commission":0,"split_rate":50,
+                  "total_pay_amount":9900,"external_info":"registered_random_token","custom_info":"legacy_value"}]}}
+                """);
+        var row = client.parseOrderQueryResponse(response).get(0);
+        assertEquals(new BigDecimal("19.81"), row.getCommissionAmount());
+        assertEquals(new BigDecimal("0.50"), row.getCommissionRate());
+        assertEquals("registered_random_token", row.getExternalId());
+    }
+
+    @Test
+    void missingOrderArrayIsNotAnEmptySuccessfulWindow() throws Exception {
+        var malformed = new com.fasterxml.jackson.databind.ObjectMapper().readTree("{\"code\":0,\"data\":{}}" );
+        assertThrows(CpsVendorException.class, () -> client.parseOrderQueryResponse(malformed));
+    }
+
+    @Test
+    void explicitContinuationWithoutCursorMustFail() throws Exception {
+        when(mockHttpResponse.statusCode()).thenReturn(200);
+        when(mockHttpResponse.body()).thenReturn("{\"code\":0,\"data\":{\"orders\":[],\"has_more\":true}}" );
+        doReturn(mockHttpResponse).when(mockHttpClient).send(any(), any());
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        assertThrows(CpsVendorException.class, () -> client.queryOrderPage(request, validConfig));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void queryTimeDimensionMustNotChangeDistributionOrderType() throws Exception {
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        request.setOrderScene(3);
+        request.setPageSize(100);
+        var method = CsjDouyinVendorClient.class.getDeclaredMethod("buildOrderSearchData", CpsOrderQueryRequest.class, CpsVendorConfig.class);
+        method.setAccessible(true);
+        Map<String, Object> params = (Map<String, Object>) method.invoke(client, request, validConfig);
+        assertEquals("update", params.get("time_type"));
+        assertEquals(3, params.get("order_type"));
+        assertEquals(50, params.get("size"));
+        request.setQueryType(2);
+        params = (Map<String, Object>) method.invoke(client, request, validConfig);
+        assertEquals("pay", params.get("time_type"));
+        assertEquals(3, params.get("order_type"));
+    }
+
     private HttpClient mockHttpClient;
     private HttpResponse<String> mockHttpResponse;
     private CsjDouyinVendorClient client;
@@ -141,6 +199,7 @@ class CsjDouyinVendorClientTest {
 
         CpsOrderQueryRequest request = new CpsOrderQueryRequest();
         request.setPageSize(20);
+        request.setQueryType(2);
         request.setPageNo(1);
         request.setStartTime("2026-10-26 00:00:00");
         request.setEndTime("2026-10-26 23:59:59");
@@ -206,6 +265,7 @@ class CsjDouyinVendorClientTest {
         doReturn(mockHttpResponse).when(mockHttpClient).send(any(), any());
 
         CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(2);
 
         CpsVendorException exception = assertThrows(CpsVendorException.class,
                 () -> client.queryOrderPage(request, validConfig));

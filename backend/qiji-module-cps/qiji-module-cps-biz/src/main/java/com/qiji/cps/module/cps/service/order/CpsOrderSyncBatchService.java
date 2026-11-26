@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.util.Map;
 
 public interface CpsOrderSyncBatchService {
+    default int dispatchDueWindows(int limit) { return executeDueWindows(limit); }
     CpsOrderSyncBatchDO create(String platform, String vendor, String type, Integer queryType, LocalDateTime start, LocalDateTime end);
     PageResult<CpsOrderSyncBatchDO> page(int pageNo, int pageSize, String platform, String status, String type, Integer queryType);
     PageResult<CpsOrderSyncWindowDO> windows(Long batchId, int pageNo, int pageSize);

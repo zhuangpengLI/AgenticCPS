@@ -44,6 +44,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -162,6 +163,11 @@ public class CpsRebateActivityServiceImpl implements CpsRebateActivityService {
     public void deleteActivity(Long id) {
         validateActivityExists(id);
         activityMapper.deleteById(id);
+    }
+
+    @Override
+    public int deleteExpiredActivities() {
+        return activityMapper.deleteExpired(LocalDateTime.now(ZoneId.of("Asia/Shanghai")));
     }
 
     @Override

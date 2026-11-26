@@ -113,7 +113,8 @@ public class CpsRebateSettleServiceImpl implements CpsRebateSettleService {
             log.warn("[settleOrder] 订单不存在，跳过: orderId={}", candidateOrder.getId());
             return false;
         }
-        if (order.getMemberId() == null) {
+        if (order.getMemberId() == null || "CONFLICT".equals(order.getAttributionStatus())
+                || "REVIEW_REQUIRED".equals(order.getRefundStatus()) || (order.getSyncReviewReason()!=null && !order.getSyncReviewReason().isBlank())) {
             log.debug("[settleOrder] 订单无会员归因，跳过: orderId={}", order.getId());
             return false;
         }
@@ -138,7 +139,9 @@ public class CpsRebateSettleServiceImpl implements CpsRebateSettleService {
 
         // 若装配了多级分账服务，则优先走多级分账引擎
         if (splitRuleService != null && promoterRelationService != null && splitCalculator != null) {
-            return settleOrderMultiLevel(order, member, existRecord);
+            boolean settled = settleOrderMultiLevel(order, member, existRecord);
+            if (settled) reconcileKnownRefund(order);
+            return settled;
         }
         CpsRebateConfigDO config = rebateConfigService.matchRebateConfig(
                 order.getMemberId(), member.getLevelId(), order.getPlatformCode());
@@ -178,6 +181,7 @@ public class CpsRebateSettleServiceImpl implements CpsRebateSettleService {
                 .rebateRate(rebateRate)
                 .rebateAmount(rebateAmount)
                 .rebateType(CpsRebateTypeEnum.REBATE.getType())
+                .splitRole(CpsSplitRoleEnum.SELF.getRole())
                 .rebateStatus(CpsRebateStatusEnum.PENDING.getStatus())
                 .rebateConfigId(config.getId())
                 .memberLevelIdSnapshot(member.getLevelId())
@@ -193,6 +197,7 @@ public class CpsRebateSettleServiceImpl implements CpsRebateSettleService {
 
         if (!shouldFreeze) {
             rebateAssetService.creditOrderRebate(order.getId(), "order-rebate-credit:" + order.getId());
+            reconcileKnownRefund(order);
             log.info("[settleOrder] 小额订单返利直接入账: orderId={}, memberId={}, rebateAmount={}",
                     order.getId(), order.getMemberId(), rebateAmount);
             return true;
@@ -215,7 +220,13 @@ public class CpsRebateSettleServiceImpl implements CpsRebateSettleService {
 
         log.info("[settleOrder] 返利冻结创建成功: orderId={}, memberId={}, rebateAmount={}",
                 order.getId(), order.getMemberId(), rebateAmount);
+        reconcileKnownRefund(order);
         return true;
+    }
+
+    private void reconcileKnownRefund(CpsOrderDO order) {
+        if (order.getRefundCommissionCent()!=null && order.getRefundCommissionCent()>0)
+            rebateAssetService.reconcileOrderRefund(order.getId(),order.getRefundCommissionCent(),"settlement-refund:"+order.getId());
     }
 
     private boolean settleOrderMultiLevel(CpsOrderDO order, MemberUserRespDTO member, CpsRebateRecordDO existRecord) {

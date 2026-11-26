@@ -95,6 +95,9 @@ public class CpsRebateRecordDO extends TenantBaseDO {
      *
      * 枚举 {@link com.qiji.cps.module.cps.enums.CpsSplitRoleEnum}
      */
+    // Refunds are event rows, not a second SELF allocation. Explicit NULL preserves
+    // the original allocation unique key while allowing multiple refund deltas.
+    @TableField(insertStrategy = com.baomidou.mybatisplus.annotation.FieldStrategy.ALWAYS)
     private String splitRole;
     /**
      * 产生订单的消费者/出单会员ID

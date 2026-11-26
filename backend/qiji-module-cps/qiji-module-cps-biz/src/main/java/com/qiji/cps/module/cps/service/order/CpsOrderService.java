@@ -25,6 +25,9 @@ public interface CpsOrderService {
      */
     int saveOrUpdateOrder(CpsOrderDTO orderDTO);
 
+    /** Retry only exact attribution bindings, without replaying order status or amounts. */
+    boolean retryAttribution(Long orderId);
+
     /**
      * 批量保存或更新订单
      *

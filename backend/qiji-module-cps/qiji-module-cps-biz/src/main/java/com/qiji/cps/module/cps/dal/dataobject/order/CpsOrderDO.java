@@ -35,6 +35,23 @@ public class CpsOrderDO extends TenantBaseDO {
      * 平台编码
      */
     private String platformCode;
+    /** 订单来源供应商；不得从供应商切换后的默认配置推断历史来源。 */
+    private String vendorCode;
+    /** 平台快照的业务更新时间，用于拒绝陈旧回调和拉单快照。 */
+    private LocalDateTime platformUpdateTime;
+    private LocalDateTime platformOrderTime;
+    private String syncReviewReason;
+    /** BOUND / UNATTRIBUTED / CONFLICT / REJECTED，冲突会阻断自动结算。 */
+    private String attributionStatus;
+    private String attributionFailureReason;
+    private LocalDateTime attributionNextRetryTime;
+    private Integer attributionRetryCount;
+    /** 平台返回的明细累计净退款/退佣，整数分；撤销后可下降。 */
+    private Long refundAmountCent;
+    private Long refundCommissionCent;
+    private String refundStatus;
+    private LocalDateTime refundUpdateTime;
+    private String refundFailureReason;
     /**
      * 平台订单号
      */

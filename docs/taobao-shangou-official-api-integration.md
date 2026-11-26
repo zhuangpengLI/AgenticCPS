@@ -208,7 +208,7 @@ sequenceDiagram
 ## 七、 系统后台接入配置 SOP
 
 ### 步骤一：确认数据库基础结构
-检查并确认当前数据库结构版本已升级至 `v2.1.10`（若使用全新部署，`cps-all-in-one.sql` 已包含全部配置）：
+检查并确认当前数据库结构版本已升级至 `v2.1.10`（若使用全新部署，`cps-all.sql` 已包含全部配置）：
 ```bash
 python script/update_schema_version.py --status
 ```

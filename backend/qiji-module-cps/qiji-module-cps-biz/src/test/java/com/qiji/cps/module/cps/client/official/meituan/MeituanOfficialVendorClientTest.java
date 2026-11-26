@@ -22,8 +22,59 @@ import static org.mockito.Mockito.when;
 
 class MeituanOfficialVendorClientTest {
 
+    @Test
+    void childCouponAmountsMustNotInheritTheWholeParentRefundOrCommission() throws Exception {
+        var rows = client.parseOrderQueryResponse(objectMapper.readTree("""
+                {"code":0,"data":{"dataList":[{"orderId":"parent-1","status":6,"payPrice":"100.00",
+                  "profit":"10.00","refundProfit":"3.00","refundPrice":"30.00","refundTime":1795611600,
+                  "orderDetail":[
+                    {"itemOrderId":"child-1","couponStatus":3,"couponFee":"4.00","basicAmount":"40.00","refundFee":"1.00","refundAmount":"10.00"},
+                    {"itemOrderId":"child-2","couponStatus":3,"couponFee":"6.00","basicAmount":"60.00"}
+                  ]}]}}
+                """));
+        assertEquals(2, rows.size());
+        assertEquals(new BigDecimal("4.00"), rows.get(0).getCommissionAmount());
+        assertEquals(100L, rows.get(0).getRefundCommissionCent());
+        assertNull(rows.get(0).getRefundCommissionBaseCent());
+        assertEquals(new BigDecimal("6.00"), rows.get(1).getCommissionAmount());
+        assertNull(rows.get(1).getRefundCommissionCent());
+        assertNull(rows.get(1).getRefundCommissionBaseCent());
+        assertNull(rows.get(1).getRefundUpdateTime());
+    }
+
+    @Test
+    void incompleteCouponFinancialFieldsMustFailInsteadOfCopyingParentTotals() throws Exception {
+        var response = objectMapper.readTree("""
+                {"code":0,"data":{"dataList":[{"orderId":"parent-1","profit":"10.00","payPrice":"100.00",
+                  "orderDetail":[{"itemOrderId":"child-1","couponStatus":3}]}]}}
+                """);
+        assertThrows(com.qiji.cps.module.cps.client.CpsVendorException.class,
+                () -> client.parseOrderQueryResponse(response));
+    }
+
+    @Test
+    void registeredMemberTrackingSidTakesPriorityOverTheDefaultPromotionPosition() {
+        CpsPromotionLinkRequest request = new CpsPromotionLinkRequest();
+        request.setGoodsId("product-1");
+        request.setAdzoneId("shared-default-position");
+        request.setExternalId("registered_random_token");
+        assertEquals("registered_random_token", client.buildPromotionLinkParams(request,
+                CpsVendorConfig.builder().build()).get("sid"));
+    }
+
+    @Test
+    void formattedPlatformTimesArePreservedForFreshnessAndRefundOrdering() throws Exception {
+        var response = objectMapper.readTree("""
+                {"code":0,"data":{"dataList":[{"orderId":"mt-1","status":6,"profit":"2.00",
+                  "updateTime":"2026-11-25 10:00:00","refundTime":"2026-11-25 09:00:00"}]}}
+                """);
+        var row = client.parseOrderQueryResponse(response).get(0);
+        assertEquals("2026-11-25 10:00:00", row.getPlatformUpdateTime());
+        assertEquals("2026-11-25 09:00:00", row.getRefundUpdateTime());
+    }
+
     private final ObjectMapper objectMapper = new ObjectMapper();
-    private final MeituanOfficialVendorClient client = new MeituanOfficialVendorClient();
+    private final MeituanOfficialVendorClient client = new MeituanOfficialVendorClient(mock(HttpClient.class));
 
     @Test
     @DisplayName("基础元数据与能力集校验")
@@ -284,7 +335,7 @@ class MeituanOfficialVendorClientTest {
         CpsOrderQueryRequest request = new CpsOrderQueryRequest();
         request.setStartTime("2026-10-26 00:00:00");
         request.setEndTime("2026-10-26 12:00:00");
-        request.setQueryType(1); // 付款时间
+        request.setQueryType(2); // Unified payment time maps to Meituan 1.
         request.setPositionIndex("scroll_cursor_999");
         request.setPageSize(50);
 
@@ -353,7 +404,7 @@ class MeituanOfficialVendorClientTest {
         assertEquals(new BigDecimal("6.80"), order.getCommissionAmount());
         assertEquals(0, new BigDecimal("0.1").compareTo(order.getCommissionRate()));
         assertEquals(2, order.getQuantity());
-        assertEquals(3, order.getPlatformStatus()); // SETTLED
+        assertEquals(2, order.getPlatformStatus()); // Completed, awaiting settlement.
         assertEquals("sid_channel_01", order.getAdzoneId());
         assertEquals("scroll_next_001", order.getNextPositionIndex());
         assertEquals(0, order.getRefundTag());

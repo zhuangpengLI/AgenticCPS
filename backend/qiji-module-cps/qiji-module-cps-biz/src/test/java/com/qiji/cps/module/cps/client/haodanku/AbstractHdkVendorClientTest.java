@@ -257,7 +257,8 @@ class AbstractHdkVendorClientTest {
         assertEquals("1", params.get("scene_id"));
         assertFalse(params.containsKey("weChatType"));
         assertEquals("https://u.jd.com/a", result.getShortUrl());
-        assertNull(result.getLongUrl());
+        assertEquals("https://u.jd.com/a", result.getLongUrl(),
+                "the existing JD adapter uses the short URL when click_url is absent");
     }
 
     @Test

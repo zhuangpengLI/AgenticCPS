@@ -38,6 +38,7 @@ public class CpsGoodsRebateQueryServiceImpl implements CpsGoodsRebateQueryServic
 
     @Override
     public CpsGoodsRebateQueryRespVO queryRebate(CpsGoodsRebateQueryReqVO reqVO) {
+        if(reqVO.getMemberId()!=null) throw new IllegalArgumentException("UNTRUSTED_IDENTITY: memberId cannot be supplied by the request");
         return platformClientFactory.withVendorCode(reqVO.getVendorCode(), () -> doQueryRebate(reqVO));
     }
 
