@@ -827,11 +827,14 @@ class AbstractDtkVendorClientTest {
     }
 
     @Test
-    @DisplayName("大淘客拼多多订单应解包 customParameters JSON 并标准化原生状态与结算时间")
+    @DisplayName("大淘客拼多多订单应解包 customParameters JSON、千分比佣金率除10且不把审核时间误作结算时间")
     void testPddQueryOrdersUnwrapsJsonCustomParametersAndNormalizesStatus() {
         class CapturingDtkPddVendorClient extends DtkPddVendorClient {
+            private Map<String, Object> capturedParams;
+
             @Override
             protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig config) {
+                this.capturedParams = params;
                 try {
                     return new ObjectMapper().readTree("""
                             {
@@ -844,7 +847,7 @@ class AbstractDtkVendorClientTest {
                                     "goodsSign": "PDD-GOODS-1",
                                     "goodsName": "已结算商品",
                                     "orderAmount": "29.90",
-                                    "promotionRate": "10",
+                                    "promotionRate": "100",
                                     "promotionAmount": "2.99",
                                     "orderStatus": 5,
                                     "orderCreateTime": "2026-07-06 20:00:00",
@@ -853,6 +856,15 @@ class AbstractDtkVendorClientTest {
                                     "orderSettleTime": "2026-07-20 12:00:00",
                                     "pid": "pdd-pid-1",
                                     "customParameters": "{\\"uid\\":\\"c123456789abcd\\"}"
+                                  },
+                                  {
+                                    "orderSn": "PDD-VERIFIED-UNSETTLED",
+                                    "goodsSign": "PDD-GOODS-3",
+                                    "goodsName": "审核通过未结算商品",
+                                    "orderStatus": 3,
+                                    "orderCreateTime": "2026-07-06 20:00:00",
+                                    "orderReceiveTime": "2026-07-10 10:00:00",
+                                    "orderVerifyTime": "2026-07-11 10:00:00"
                                   },
                                   {
                                     "orderSn": "PDD-REFUND-1",
@@ -871,18 +883,26 @@ class AbstractDtkVendorClientTest {
             }
         }
 
-        var orders = new CapturingDtkPddVendorClient().queryOrders(
-                new CpsOrderQueryRequest(), CpsVendorConfig.builder().build());
+        CapturingDtkPddVendorClient client = new CapturingDtkPddVendorClient();
+        CpsOrderQueryRequest req = new CpsOrderQueryRequest();
+        req.setQueryType(4);
+        var orders = client.queryOrders(req, CpsVendorConfig.builder().build());
 
-        assertEquals(2, orders.size());
+        assertEquals(3, client.capturedParams.get("queryOrderType"));
+        assertEquals(3, orders.size());
         var settled = orders.get(0);
         assertEquals("c123456789abcd", settled.getExternalId());
+        assertEquals(0, new BigDecimal("10").compareTo(settled.getCommissionRate()));
         assertEquals(3, settled.getPlatformStatus());
         assertEquals("dataoke", settled.getVendorCode());
         assertEquals("2026-07-10 10:00:00", settled.getReceiveTime());
         assertEquals("2026-07-20 12:00:00", settled.getSettleTime());
 
-        var refunded = orders.get(1);
+        var verifiedUnsettled = orders.get(1);
+        assertEquals(2, verifiedUnsettled.getPlatformStatus());
+        assertNull(verifiedUnsettled.getSettleTime());
+
+        var refunded = orders.get(2);
         assertEquals(-1, refunded.getPlatformStatus());
         assertEquals(1, refunded.getRefundTag());
     }

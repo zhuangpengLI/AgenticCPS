@@ -123,6 +123,15 @@ public class DtkPddVendorClient extends AbstractDtkVendorClient {
         params.put("page", request.getPageNo());
         params.put("pageSize", request.getPageSize());
         params.put("version", "v1.0.0");
+        if (request.getQueryType() != null) {
+            params.put("queryOrderType", switch (request.getQueryType()) {
+                case 1, 2 -> 1;
+                case 3 -> 2;
+                case 4 -> 3;
+                default -> throw new IllegalArgumentException(
+                        "Unsupported Dataoke PDD queryType: " + request.getQueryType());
+            });
+        }
         if (config.getDefaultAdzoneId() != null) {
             params.put("pid", config.getDefaultAdzoneId());
         }
@@ -193,6 +202,8 @@ public class DtkPddVendorClient extends AbstractDtkVendorClient {
         int mappedStatus = mapPddNativeOrderStatus(rawStatus);
         int refundTag = (rawStatus == 4 || rawStatus == 10) ? 1 : 0;
         String rawCustomParams = firstText(item, "customParameters", "custom_parameters");
+        BigDecimal rawRate = parseDecimal(item, "promotionRate");
+        BigDecimal commissionRatePct = rawRate != null ? rawRate.divide(BigDecimal.TEN) : null;
         return CpsOrderDTO.builder()
                 .platformCode(getPlatformCode())
                 .vendorCode(getVendorCode())
@@ -200,14 +211,14 @@ public class DtkPddVendorClient extends AbstractDtkVendorClient {
                 .itemId(item.path("goodsSign").asText(null))
                 .itemTitle(item.path("goodsName").asText(null))
                 .finalPrice(parseDecimal(item, "orderAmount"))
-                .commissionRate(parseDecimal(item, "promotionRate"))
+                .commissionRate(commissionRatePct)
                 .commissionAmount(parseDecimal(item, "promotionAmount"))
                 .platformStatus(mappedStatus)
                 .refundTag(refundTag)
                 .orderTime(firstText(item, "orderCreateTime", "order_create_time"))
                 .payTime(firstText(item, "orderPayTime", "order_pay_time"))
                 .receiveTime(firstText(item, "orderReceiveTime", "order_receive_time"))
-                .settleTime(firstText(item, "orderSettleTime", "order_settle_time", "orderVerifyTime", "order_verify_time"))
+                .settleTime(firstText(item, "orderSettleTime", "order_settle_time"))
                 .platformUpdateTime(firstText(item, "orderModifyAt", "order_modify_at"))
                 .adzoneId(firstText(item, "pid", "pId"))
                 .externalId(unwrapCustomParametersUid(rawCustomParams))

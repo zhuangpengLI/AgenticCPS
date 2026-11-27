@@ -456,7 +456,7 @@ class CpsRebateActivityServiceImplTest {
     }
 
     @Test
-    @DisplayName("generatePromotionContent - 大淘客活动使用当前会员的匿名归因标识")
+    @DisplayName("generatePromotionContent - 大淘客淘宝活动在无渠道备案时不泄露会员ID且不误报 MEMBER_TRACKED")
     void generatePromotionContent_usesMemberScopedDtkAttribution() {
         CpsRebateActivityDO activity = buildActivity(13L, "淘宝会员会场", "taobao", "CPS", 88, 1);
         activity.setSourceType("dataoke");
@@ -479,11 +479,9 @@ class CpsRebateActivityServiceImplTest {
         ArgumentCaptor<CpsPromotionLinkRequest> captor = ArgumentCaptor.forClass(CpsPromotionLinkRequest.class);
         verify(dtkActivityVendorClient).generateActivityLink(captor.capture(), eq(config));
         assertEquals("10002", captor.getValue().getGoodsId());
-        assertTrue(captor.getValue().getExternalId() != null);
-        assertFalse("1002".equals(captor.getValue().getExternalId()));
-        assertFalse("wechat_a".equals(captor.getValue().getExternalId()));
-        assertEquals("MEMBER_TRACKED", result.getAttributionStatus());
-        verify(transferRecordMapper).insert(any(CpsTransferRecordDO.class));
+        assertNull(captor.getValue().getExternalId());
+        assertEquals("UNTRACKED", result.getAttributionStatus());
+        verify(transferRecordMapper, never()).insert(any(CpsTransferRecordDO.class));
     }
 
     @Test
@@ -724,6 +722,51 @@ class CpsRebateActivityServiceImplTest {
         assertEquals("NONE", result.getLinkType());
         assertNull(result.getPromotionUrl());
         assertFalse(String.valueOf(result.getPromotionContent()).contains("127.0.0.1"));
+    }
+
+    @Test
+    @DisplayName("generatePromotionContent - 大淘客淘宝活动在无渠道备案时不伪造 SID 会员跟踪，有备案时传 relationId")
+    void generatePromotionContent_dtkTaobaoActivityRequiresTrustedRelationInsteadOfSid() {
+        CpsRebateActivityDO activity = buildActivity(140L, "大淘客超级红包会场", "taobao", "CPS", 88, 1);
+        activity.setSourceType("dataoke");
+        activity.setExternalActivityId("dtk:20150318020023228");
+        when(activityMapper.selectById(140L)).thenReturn(activity);
+        CpsVendorConfig config = CpsVendorConfig.builder()
+                .vendorCode("dataoke")
+                .platformCode("taobao")
+                .apiBaseUrl("https://openapi.dataoke.com/api")
+                .defaultAdzoneId("mm_1_2_3")
+                .build();
+        when(platformClientFactory.getVendorConfig("dataoke", "taobao")).thenReturn(config);
+        when(dtkActivityVendorClient.generateActivityLink(any(CpsPromotionLinkRequest.class), eq(config)))
+                .thenReturn(CpsPromotionLinkResult.builder()
+                        .shortUrl("https://s.click.taobao.com/dtk-act")
+                        .tpwd("￥DTK888￥")
+                        .build());
+
+        CpsRebateActivityPromotionReqVO reqVO = new CpsRebateActivityPromotionReqVO();
+        reqVO.setActivityId(140L);
+
+        CpsRebateActivityPromotionRespVO untrackedResp = service.generatePromotionContent(reqVO, 1002L);
+        assertEquals("SUCCESS", untrackedResp.getLinkStatus());
+        assertEquals("UNTRACKED", untrackedResp.getAttributionStatus());
+        verify(transferRecordMapper, never()).insert(any(CpsTransferRecordDO.class));
+
+        when(adzoneService.getMemberAdzone("taobao", 1002L)).thenReturn(CpsAdzoneDO.builder()
+                .adzoneId("mm_1_2_999")
+                .relationType("member")
+                .relationId(1002L)
+                .externalRelationId("rel-1002")
+                .status(1)
+                .build());
+        CpsRebateActivityPromotionRespVO trackedResp = service.generatePromotionContent(reqVO, 1002L);
+        assertEquals("MEMBER_TRACKED", trackedResp.getAttributionStatus());
+        ArgumentCaptor<CpsPromotionLinkRequest> captor = ArgumentCaptor.forClass(CpsPromotionLinkRequest.class);
+        verify(dtkActivityVendorClient, org.mockito.Mockito.times(2)).generateActivityLink(captor.capture(), eq(config));
+        CpsPromotionLinkRequest secondReq = captor.getAllValues().get(1);
+        assertEquals("mm_1_2_999", secondReq.getAdzoneId());
+        assertEquals("rel-1002", secondReq.getChannelId());
+        assertNull(secondReq.getExternalId());
     }
 
     @Test

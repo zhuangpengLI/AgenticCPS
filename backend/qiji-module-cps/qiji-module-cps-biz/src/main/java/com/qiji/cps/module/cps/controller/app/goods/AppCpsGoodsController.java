@@ -50,6 +50,8 @@ public class AppCpsGoodsController {
     private CpsGoodsToolboxService goodsToolboxService;
     @Resource
     private CpsTransferRecordMapper transferRecordMapper;
+    @Resource
+    private com.qiji.cps.module.cps.client.CpsPlatformClientFactory platformClientFactory;
 
     @GetMapping("/search")
     @PermitAll
@@ -153,31 +155,33 @@ public class AppCpsGoodsController {
     @Operation(summary = "生成推广链接（转链）")
     public CommonResult<AppCpsLinkRespVO> generateLink(@Valid @RequestBody AppCpsLinkReqVO reqVO) {
         Long memberId = CpsAppMemberContext.requireMemberId();
-        String adzoneId = cpsGoodsService.resolvePromotionAdzoneId(
-                reqVO.getPlatformCode(), memberId, reqVO.getAdzoneId());
         CpsPromotionLinkResult result = cpsGoodsService.generatePromotionLink(
                 reqVO.getPlatformCode(),
                 reqVO.getGoodsId(),
                 reqVO.getGoodsSign(),
                 memberId,
-                adzoneId,
+                reqVO.getAdzoneId(),
                 reqVO.getVendorCode(),
                 reqVO.getOriginalContent()
         );
         if (result == null) {
             return success(null);
         }
-        CpsTransferRecordDO record = CpsTransferRecordDO.builder()
-                .memberId(memberId)
-                .platformCode(reqVO.getPlatformCode())
-                .originalContent(firstText(reqVO.getOriginalContent(), reqVO.getGoodsId(), reqVO.getGoodsSign()))
-                .itemId(firstText(reqVO.getGoodsId(), reqVO.getGoodsSign()))
-                .promotionUrl(firstText(result.getShortUrl(), result.getLongUrl(), result.getMobileUrl()))
-                .taoCommand(result.getTpwd())
-                .adzoneId(adzoneId)
-                .status(1)
-                .build();
-        transferRecordMapper.insert(record);
+        if (!isServiceTrackedGoodsPlatform(reqVO.getPlatformCode(), reqVO.getVendorCode())) {
+            String resolvedAdzoneId = cpsGoodsService.resolvePromotionAdzoneId(
+                    reqVO.getPlatformCode(), memberId, reqVO.getAdzoneId());
+            CpsTransferRecordDO record = CpsTransferRecordDO.builder()
+                    .memberId(memberId)
+                    .platformCode(reqVO.getPlatformCode())
+                    .originalContent(firstText(reqVO.getOriginalContent(), reqVO.getGoodsId(), reqVO.getGoodsSign()))
+                    .itemId(firstText(reqVO.getGoodsId(), reqVO.getGoodsSign()))
+                    .promotionUrl(firstText(result.getShortUrl(), result.getLongUrl(), result.getMobileUrl()))
+                    .taoCommand(result.getTpwd())
+                    .adzoneId(resolvedAdzoneId)
+                    .status(1)
+                    .build();
+            transferRecordMapper.insert(record);
+        }
 
         AppCpsLinkRespVO vo = new AppCpsLinkRespVO();
         vo.setPlatformCode(reqVO.getPlatformCode());
@@ -358,6 +362,23 @@ public class AppCpsGoodsController {
         vo.setFailureCode(source.getFailureCode());
         vo.setFailureReason(source.getFailureReason());
         return vo;
+    }
+
+    private boolean isServiceTrackedGoodsPlatform(String platformCode, String requestedVendorCode) {
+        if (!StringUtils.hasText(platformCode)) {
+            return false;
+        }
+        if (StringUtils.hasText(requestedVendorCode)) {
+            return com.qiji.cps.module.cps.service.goods.CpsPromotionAttributionService.supports(
+                    platformCode, requestedVendorCode);
+        }
+        if (platformClientFactory != null) {
+            String activeVendor = platformClientFactory.resolveActiveVendorCode(platformCode);
+            return com.qiji.cps.module.cps.service.goods.CpsPromotionAttributionService.supports(
+                    platformCode, activeVendor);
+        }
+        String normalized = platformCode.trim().toLowerCase(java.util.Locale.ROOT);
+        return java.util.Set.of("jd", "vip", "douyin", "meituan", "pdd").contains(normalized);
     }
 
     private String firstText(String... values) {

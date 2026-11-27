@@ -191,6 +191,13 @@ public class CpsGoodsServiceImpl implements CpsGoodsService {
     private PromotionAdzoneContext resolvePromotionAdzone(String platformCode, Long memberId, String adzoneId,
                                                           CpsPlatformDO platform) {
         if (StringUtils.hasText(adzoneId)) {
+            if (memberId != null && "taobao".equalsIgnoreCase(platformCode)) {
+                CpsAdzoneDO memberAdzone = adzoneService.getMemberAdzone(platformCode, memberId);
+                if (memberAdzone != null && adzoneId.trim().equals(memberAdzone.getAdzoneId())) {
+                    validateStoredMemberAdzone(memberAdzone);
+                    return new PromotionAdzoneContext(memberAdzone.getAdzoneId(), memberAdzone);
+                }
+            }
             return new PromotionAdzoneContext(adzoneId, null);
         }
         if (memberId != null) {

@@ -350,10 +350,19 @@ class AbstractHdkVendorClientTest {
         assertEquals("/unify_pdd_order_list", new HdkPddVendorClient().getOrderQueryApiPath());
         assertEquals("99", jdParams.get("min_id"));
         assertEquals(10, pddParams.get("back"));
-        assertEquals(2, jdParams.get("date_type"));
+        assertEquals(1, jdParams.get("date_type"), "统一 queryType=2(付款时间) 应映射为好单库 date_type=1(付款时间)");
+        assertEquals(1, pddParams.get("date_type"), "统一 queryType=2(付款时间) 应映射为好单库 date_type=1(付款时间)");
         assertEquals(1, pddParams.get("state"));
         assertEquals("1704038400", jdParams.get("start_date"));
         assertEquals("1704042000", pddParams.get("end_date"));
+
+        request.setQueryType(3);
+        assertEquals(2, new HdkJdVendorClient().buildOrderQueryParams(request, CpsVendorConfig.builder().build()).get("date_type"));
+        assertEquals(2, new HdkPddVendorClient().buildOrderQueryParams(request, CpsVendorConfig.builder().build()).get("date_type"));
+
+        request.setQueryType(4);
+        assertEquals(4, new HdkJdVendorClient().buildOrderQueryParams(request, CpsVendorConfig.builder().build()).get("date_type"));
+        assertEquals(4, new HdkPddVendorClient().buildOrderQueryParams(request, CpsVendorConfig.builder().build()).get("date_type"));
     }
 
     @Test

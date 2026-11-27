@@ -376,6 +376,31 @@ class CpsGoodsServiceImplTest {
                 .build();
     }
 
+    @Test
+    @DisplayName("generatePromotionLink - 显式传入与会员专属位一致的淘宝 PID 时仍保留 specialId 归因上下文")
+    void generatePromotionLink_preservesTaobaoMemberSpecialIdWhenExplicitAdzoneMatchesMemberPid() {
+        mockEnabledPlatform("taobao", "mm_111_222_333");
+        when(platformClientFactory.getRequiredClient("taobao")).thenReturn(platformClient);
+        when(platformClient.generatePromotionLink(any())).thenReturn(CpsPromotionLinkResult.builder().build());
+        when(adzoneService.getMemberAdzone("taobao", 100L)).thenReturn(CpsAdzoneDO.builder()
+                .platformCode("taobao")
+                .adzoneType("member")
+                .adzoneId("mm_111_222_444")
+                .relationType("member")
+                .relationId(100L)
+                .externalSpecialId("3362084501")
+                .status(1)
+                .build());
+
+        service.generatePromotionLink("taobao", "goods-1", null, 100L, "mm_111_222_444");
+
+        ArgumentCaptor<CpsPromotionLinkRequest> captor = ArgumentCaptor.forClass(CpsPromotionLinkRequest.class);
+        verify(platformClient).generatePromotionLink(captor.capture());
+        assertEquals("mm_111_222_444", captor.getValue().getAdzoneId());
+        assertEquals("3362084501", captor.getValue().getSpecialId());
+        assertEquals(3, captor.getValue().getOrderScene());
+    }
+
     private void mockEnabledPlatform(String platformCode, String defaultAdzoneId) {
         CpsPlatformDO platform = new CpsPlatformDO();
         platform.setPlatformCode(platformCode);

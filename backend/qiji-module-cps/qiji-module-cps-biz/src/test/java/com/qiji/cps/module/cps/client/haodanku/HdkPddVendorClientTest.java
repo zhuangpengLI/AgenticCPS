@@ -154,4 +154,38 @@ class HdkPddVendorClientTest {
         assertEquals("c123456789abcd", orders.get(0).getExternalId());
         assertEquals("haodanku", orders.get(0).getVendorCode());
     }
+
+    @Test
+    @DisplayName("好单库拼多多返回空列表且 min_id=0 时应直接终止分页避免死循环")
+    void emptyOrderPageWithZeroMinIdShouldTerminateWithoutCursorLoop() {
+        HdkPddVendorClient pddClient = new HdkPddVendorClient() {
+            @Override
+            protected com.fasterxml.jackson.databind.JsonNode executeRequest(
+                    String path, Map<String, Object> params, CpsVendorConfig config) {
+                try {
+                    return OBJECT_MAPPER.readTree("""
+                            {"code":0,"msg":"暂无数据","min_id":"0","data":[]}
+                            """);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        };
+        com.qiji.cps.module.cps.client.dto.CpsOrderQueryRequest req =
+                new com.qiji.cps.module.cps.client.dto.CpsOrderQueryRequest();
+        req.setPageNo(1);
+        req.setPageSize(50);
+        req.setQueryType(4);
+        req.setStartTime("2026-11-27 07:00:00");
+        req.setEndTime("2026-11-27 08:00:00");
+
+        var page = pddClient.queryOrderPage(req, CpsVendorConfig.builder()
+                .apiBaseUrl("https://v3.api.haodanku.com")
+                .appKey("hdk-key")
+                .build());
+
+        org.junit.jupiter.api.Assertions.assertFalse(page.isHasMore());
+        assertEquals(0, page.getItems().size());
+        assertEquals(com.qiji.cps.module.cps.client.dto.CpsOrderPaginationMode.PAGE, page.getPaginationMode());
+    }
 }

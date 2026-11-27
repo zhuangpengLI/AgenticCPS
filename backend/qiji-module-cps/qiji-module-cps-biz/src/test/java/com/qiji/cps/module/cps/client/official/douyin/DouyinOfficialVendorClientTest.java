@@ -342,6 +342,50 @@ class DouyinOfficialVendorClientTest {
     }
 
     @Test
+    @DisplayName("小额分单位佣金(<100分)与结算态实结佣金、收货/更新时间及 time_type 应精确映射")
+    void subOneYuanCentsAndSettledOrderFieldsShouldMapAccurately() throws Exception {
+        CpsOrderQueryRequest req = new CpsOrderQueryRequest();
+        req.setQueryType(4);
+        req.setStartTime("2026-10-25 00:00:00");
+        req.setEndTime("2026-10-25 01:00:00");
+        Map<String, Object> params = client.buildOrderQueryParams(req, CpsVendorConfig.builder().build());
+        assertEquals("update", params.get("time_type"));
+
+        JsonNode response = objectMapper.readTree("""
+                {
+                  "code": 10000,
+                  "data": {
+                    "orders": [{
+                      "order_id": "DY-SMALL-CENT-1",
+                      "product_id": "1001",
+                      "product_name": "小额纸巾",
+                      "pay_goods_amount": 99,
+                      "estimated_commission": 50,
+                      "real_commission": 45,
+                      "commission_rate": 10.0,
+                      "flow_point": "SETTLE",
+                      "status": 3,
+                      "order_time": "2026-10-20 10:00:00",
+                      "pay_success_time": "2026-10-20 10:01:00",
+                      "confirm_time": "2026-10-22 12:00:00",
+                      "settle_time": "2026-10-25 08:00:00",
+                      "update_time": "2026-10-25 08:01:00",
+                      "external_info": "c123456789abcd"
+                    }]
+                  }
+                }
+                """);
+        List<CpsOrderDTO> orders = client.parseOrderQueryResponse(response);
+        assertEquals(1, orders.size());
+        CpsOrderDTO order = orders.get(0);
+        assertEquals(new BigDecimal("0.99"), order.getFinalPrice());
+        assertEquals(new BigDecimal("0.45"), order.getCommissionAmount());
+        assertEquals("2026-10-22 12:00:00", order.getReceiveTime());
+        assertEquals("2026-10-25 08:00:00", order.getSettleTime());
+        assertEquals("2026-10-25 08:01:00", order.getPlatformUpdateTime());
+    }
+
+    @Test
     @DisplayName("响应成功判断与错误码校验")
     void isSuccessResponse() throws Exception {
         assertTrue(client.isSuccessResponse(objectMapper.readTree("{\"code\": 10000, \"msg\": \"success\"}")));

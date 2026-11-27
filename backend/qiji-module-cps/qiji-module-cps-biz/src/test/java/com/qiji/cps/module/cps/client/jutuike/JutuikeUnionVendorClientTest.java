@@ -239,6 +239,38 @@ class JutuikeUnionVendorClientTest {
         assertEquals("2026-05-27 08:05:00", order.getPlatformUpdateTime());
     }
 
+    @Test
+    @DisplayName("queryOrders maps unified queryType to Jutuike protocol and maps Didi and scoped local_life orders")
+    void queryOrders_mapsQueryTypeDidiBrandAndScopesLocalLifeOrderId() {
+        StubJutuikeUnionVendorClient client = new StubJutuikeUnionVendorClient("""
+                {"code":1,"data":[
+                  {"act_id":15,"sid":"Sid_Didi","order_sn":"DD-100","create_time":"2026-05-26 10:00:00","status":1,"brand_id":15},
+                  {"act_id":99,"sid":"Sid_Kfc","order_sn":"ORD-SAME","create_time":"2026-05-26 10:00:00","status":1,"brand_id":88}
+                ],"total":2}
+                """);
+        CpsOrderQueryRequest updateReq = new CpsOrderQueryRequest();
+        updateReq.setQueryType(4);
+        updateReq.setStartTime("2026-05-26 09:00:00");
+        updateReq.setEndTime("2026-05-26 10:00:00");
+        List<CpsOrderDTO> orders = client.queryOrders(updateReq, config());
+
+        assertEquals(2, client.lastParams.get("query_type"));
+        assertEquals("didi", orders.get(0).getPlatformCode());
+        assertEquals("DD-100", orders.get(0).getPlatformOrderId());
+        assertEquals("local_life", orders.get(1).getPlatformCode());
+        assertEquals("88:ORD-SAME", orders.get(1).getPlatformOrderId());
+
+        CpsOrderQueryRequest createReq = new CpsOrderQueryRequest();
+        createReq.setQueryType(1);
+        client.queryOrders(createReq, config());
+        assertEquals(3, client.lastParams.get("query_type"));
+
+        CpsOrderQueryRequest payReq = new CpsOrderQueryRequest();
+        payReq.setQueryType(2);
+        client.queryOrders(payReq, config());
+        assertEquals(1, client.lastParams.get("query_type"));
+    }
+
     private CpsVendorConfig config() {
         return CpsVendorConfig.builder()
                 .vendorCode("jutuike")

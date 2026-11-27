@@ -139,7 +139,7 @@ public class HdkJdVendorClient extends AbstractHdkVendorClient {
         if (isValidJdPid(pid)) {
             params.put("pid", pid);
         }
-        params.put("subUnionId", firstNonBlank(request.getChannelId(), request.getExternalId()));
+        params.put("subUnionId", firstNonBlank(request.getExternalId(), request.getChannelId()));
         params.put("proType", getExtraConfig(config, "proType"));
         params.put("scene_id", getExtraConfig(config, "scene_id"));
         return params;
@@ -167,7 +167,7 @@ public class HdkJdVendorClient extends AbstractHdkVendorClient {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("min_id", firstNonBlank(request.getPositionIndex(), String.valueOf(request.getPageNo())));
         params.put("back", request.getPageSize());
-        params.put("date_type", request.getQueryType());
+        params.put("date_type", mapHdkUnifyOrderDateType(request.getQueryType()));
         params.put("state", request.getOrderStatus() == null ? 0 : request.getOrderStatus());
         params.put("start_date", toHdkUnixSeconds(request.getStartTime()));
         params.put("end_date", toHdkUnixSeconds(request.getEndTime()));
@@ -199,9 +199,10 @@ public class HdkJdVendorClient extends AbstractHdkVendorClient {
                         .commissionAmount(firstNonZeroDecimal(item, "actual_money", "predict_money", "commission", "estimateFee", "estimate_fee", "actual_commission"))
                         .platformStatus(mapHdkOrderStatus(rawStatus))
                         .refundTag(Integer.valueOf(3).equals(rawStatus) ? 1 : 0)
-                        .orderTime(firstText(item, "create_time", "order_time", "orderTime"))
-                        .payTime(firstText(item, "paid_time", "pay_time", "finish_time"))
-                        .settleTime(firstText(item, "earning_time", "settled_at", "settle_time"))
+                        .orderTime(hdkOrderTime(firstText(item, "create_time", "order_time", "orderTime")))
+                        .payTime(hdkOrderTime(firstText(item, "paid_time", "pay_time", "finish_time")))
+                        .settleTime(hdkOrderTime(firstText(item, "earning_time", "settled_at", "settle_time")))
+                        .platformUpdateTime(hdkOrderTime(firstText(item, "update_time", "updated_at", "modify_time", "modifyTime")))
                         .adzoneId(firstText(item, "position_id", "adzone_id", "pid"))
                         .externalId(firstText(item, "sub_union_id", "subUnionId", "subunionid", "channel_code",
                                 "position_id", "sid", "external_id", "externalId"))

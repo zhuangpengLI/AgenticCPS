@@ -136,7 +136,7 @@ public class HdkPddVendorClient extends AbstractHdkVendorClient {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("goods_sign", firstNonBlank(request.getGoodsSign(), request.getGoodsId()));
         params.put("pid", firstNonBlank(request.getAdzoneId(), config.getDefaultAdzoneId()));
-        params.put("subUnionId", firstNonBlank(request.getChannelId(), request.getExternalId()));
+        params.put("subUnionId", firstNonBlank(request.getExternalId(), request.getChannelId()));
         return params;
     }
 
@@ -160,7 +160,7 @@ public class HdkPddVendorClient extends AbstractHdkVendorClient {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("min_id", firstNonBlank(request.getPositionIndex(), String.valueOf(request.getPageNo())));
         params.put("back", request.getPageSize());
-        params.put("date_type", request.getQueryType());
+        params.put("date_type", mapHdkUnifyOrderDateType(request.getQueryType()));
         params.put("state", request.getOrderStatus() == null ? 0 : request.getOrderStatus());
         params.put("start_date", toHdkUnixSeconds(request.getStartTime()));
         params.put("end_date", toHdkUnixSeconds(request.getEndTime()));
@@ -190,10 +190,11 @@ public class HdkPddVendorClient extends AbstractHdkVendorClient {
                         .commissionAmount(firstNonZeroDecimal(item, "actual_money", "predict_money", "promotion_amount", "promotionAmount"))
                         .platformStatus(mapHdkOrderStatus(rawStatus))
                         .refundTag(Integer.valueOf(3).equals(rawStatus) ? 1 : 0)
-                        .orderTime(firstText(item, "create_time", "order_create_time", "orderCreateTime"))
-                        .payTime(firstText(item, "paid_time", "order_pay_time", "orderPayTime"))
-                        .receiveTime(firstText(item, "order_receive_time", "receive_time", "confirm_time"))
-                        .settleTime(firstText(item, "earning_time", "settled_at", "settle_time"))
+                        .orderTime(hdkOrderTime(firstText(item, "create_time", "order_create_time", "orderCreateTime")))
+                        .payTime(hdkOrderTime(firstText(item, "paid_time", "order_pay_time", "orderPayTime")))
+                        .receiveTime(hdkOrderTime(firstText(item, "order_receive_time", "receive_time", "confirm_time")))
+                        .settleTime(hdkOrderTime(firstText(item, "earning_time", "settled_at", "settle_time")))
+                        .platformUpdateTime(hdkOrderTime(firstText(item, "update_time", "updated_at", "order_modify_at")))
                         .externalId(unwrapCustomParametersUid(rawExternal))
                         .extraFields(selectedFields(item, "order_status", "settled_status", "channel_code",
                                 "custom_parameters", "customParameters", "refund_time", "fail_reason", "price_compare_status"))

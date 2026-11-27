@@ -95,7 +95,7 @@ public class DtkJdVendorClient extends AbstractDtkVendorClient {
         }
         params.put("chainType", 2); // 短链
         params.put("version", "1.0.0");
-        String subUnionId = firstNonBlankExtraConfig(request.getChannelId(), request.getExternalId());
+        String subUnionId = firstNonBlankExtraConfig(request.getExternalId(), request.getChannelId());
         if (subUnionId != null) {
             params.put("subUnionId", subUnionId);
         }
@@ -130,9 +130,14 @@ public class DtkJdVendorClient extends AbstractDtkVendorClient {
             params.put("key", orderKey); // 京东推客授权key
         }
         params.put("version", "1.0.0");
-        if (request.getPositionIndex() != null) {
-            params.put("type", request.getPositionIndex());
-        }
+        int queryType = request.getQueryType() == null ? 1 : request.getQueryType();
+        params.put("type", switch (queryType) {
+            case 1 -> 1;
+            case 3 -> 2;
+            case 4 -> 3;
+            default -> throw new IllegalArgumentException(
+                    "Dataoke JD order query only supports CREATED(1), SETTLED(3), UPDATED(4)");
+        });
         return params;
     }
 

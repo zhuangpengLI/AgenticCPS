@@ -662,14 +662,23 @@ public class CpsRebateActivityServiceImpl implements CpsRebateActivityService {
             return buildFailedPromotion(activity, reqVO, reqVO.getAdzoneId(), "未配置大淘客淘宝供应商，无法生成官方活动链接");
         }
 
+        CpsAdzoneDO memberAdzone = memberId == null
+                ? null : adzoneService.getMemberAdzone(PLATFORM_TAOBAO, memberId);
+        boolean trustedTaobaoRelation = memberAdzone != null
+                && memberId.equals(memberAdzone.getRelationId())
+                && StringUtils.hasText(memberAdzone.getExternalRelationId());
+        String actualAdzoneId = trustedTaobaoRelation && StringUtils.hasText(memberAdzone.getAdzoneId())
+                ? memberAdzone.getAdzoneId()
+                : firstText(reqVO.getAdzoneId(), config.getDefaultAdzoneId());
+
         CpsPromotionLinkRequest request = new CpsPromotionLinkRequest();
         request.setGoodsId(promotionSceneId);
-        String actualAdzoneId = firstText(reqVO.getAdzoneId(), config.getDefaultAdzoneId());
         request.setAdzoneId(actualAdzoneId);
-        CpsTransferRecordDO sidRecord = memberId == null ? null
-                : createPendingSidRecord(activity, memberId, actualAdzoneId, VENDOR_DATAOKE, PLATFORM_TAOBAO);
-        String attributionId = sidRecord == null ? reqVO.getChannelTag() : sidRecord.getAttributionToken();
-        request.setExternalId(attributionId);
+        if (trustedTaobaoRelation) {
+            request.setChannelId(memberAdzone.getExternalRelationId());
+        } else if (memberId == null && StringUtils.hasText(reqVO.getChannelTag())) {
+            request.setExternalId(reqVO.getChannelTag());
+        }
         CpsPromotionLinkResult linkResult = dtkActivityVendorClient.generateActivityLink(request, config);
         if (linkResult == null) {
             return buildFailedPromotion(activity, reqVO, actualAdzoneId, "大淘客官方活动转链暂不可用");
@@ -678,25 +687,18 @@ public class CpsRebateActivityServiceImpl implements CpsRebateActivityService {
         if (!isSafeExternalUrl(promotionUrl)) {
             return buildFailedPromotion(activity, reqVO, actualAdzoneId, "大淘客官方活动转链暂不可用：未返回有效公网链接");
         }
-        if (sidRecord != null) {
-            transferRecordMapper.updateById(CpsTransferRecordDO.builder()
-                    .id(sidRecord.getId())
-                    .promotionUrl(promotionUrl)
-                    .taoCommand(linkResult.getTpwd())
-                    .status(1)
-                    .build());
-        }
 
         String longTpwd = null;
         if (linkResult.getExtraFields() != null) {
             Object value = linkResult.getExtraFields().get("longTpwd");
             longTpwd = value == null ? null : String.valueOf(value);
         }
-        String attributionStatus = sidRecord != null
+        String attributionStatus = trustedTaobaoRelation
                 ? ATTRIBUTION_MEMBER_TRACKED
-                : StringUtils.hasText(attributionId) ? ATTRIBUTION_CHANNEL_TRACKED : ATTRIBUTION_UNTRACKED;
+                : memberId == null && (StringUtils.hasText(reqVO.getChannelTag()) || StringUtils.hasText(actualAdzoneId))
+                ? ATTRIBUTION_CHANNEL_TRACKED : ATTRIBUTION_UNTRACKED;
         String attributionMessage = ATTRIBUTION_MEMBER_TRACKED.equals(attributionStatus)
-                ? "已使用可信会员归因标识，订单同步后可自动绑定会员"
+                ? "已使用可信渠道关系标识，订单同步后可自动绑定会员"
                 : ATTRIBUTION_CHANNEL_TRACKED.equals(attributionStatus)
                 ? "当前链接仅支持渠道跟踪，不能自动绑定具体会员"
                 : "当前链接没有可信会员归因标识，下单后可通过订单号申请找回";

@@ -39,6 +39,16 @@ class CpsPromotionAttributionServiceTest {
         assertEquals("https://example.invalid/mobile",record.getValue().getPromotionUrl());
         assertEquals("c123456789abcd",record.getValue().getAttributionToken());
     }
+    @Test void commandOnlyPromotionStillRegistersTrackingTokenWithTaoCommand() {
+        TenantContextHolder.setTenantId(7L);
+        service.record(22L, "douyin", "official", "sku-dy", "pid_1", "c123456789abcd",
+                CpsPromotionLinkResult.builder().tpwd("8.88 复制打开抖音查看商品").build());
+        var record = ArgumentCaptor.forClass(CpsTransferRecordDO.class);
+        verify(mapper).insert(record.capture());
+        assertNull(record.getValue().getPromotionUrl());
+        assertEquals("8.88 复制打开抖音查看商品", record.getValue().getTaoCommand());
+        assertEquals("c123456789abcd", record.getValue().getAttributionToken());
+    }
     @Test void supportsAllDynamicTokenPlatformsWhileExcludingTaobao() {
         assertTrue(CpsPromotionAttributionService.supports("jd", "official"));
         assertTrue(CpsPromotionAttributionService.supports("jd", "haodanku"));

@@ -94,7 +94,7 @@ public class CpsOrderSyncWindowExecutor {
                                 () -> "REFUND".equals(window.getStreamType())
                                         ? clientFactory.getVendorClient(window.getVendorCode(),window.getPlatformCode()).queryRefundPage(req,
                                             clientFactory.getVendorConfig(window.getVendorCode(),window.getPlatformCode()))
-                                        : clientFactory.getRequiredClient(window.getPlatformCode()).queryOrderPage(req))));
+                                        : queryOrderPageForWindow(window, req))));
         Thread.ofVirtual().name("cps-order-query").start(future);
         try { return future.get(timeoutSeconds, java.util.concurrent.TimeUnit.SECONDS); }
         catch (java.util.concurrent.TimeoutException timeout) { future.cancel(true); throw new IllegalStateException("UPSTREAM_TIMEOUT"); }
@@ -105,6 +105,19 @@ public class CpsOrderSyncWindowExecutor {
             if (cause instanceof RuntimeException runtime) throw runtime;
             throw new IllegalStateException("UPSTREAM_QUERY_FAILED");
         }
+    }
+
+    private CpsOrderPageResult queryOrderPageForWindow(CpsOrderSyncWindowDO window, CpsOrderQueryRequest req) {
+        CpsPlatformClient platformClient = clientFactory.getClient(window.getPlatformCode());
+        if (platformClient != null) {
+            return platformClient.queryOrderPage(req);
+        }
+        CpsApiVendorClient vendorClient = clientFactory.getVendorClient(window.getVendorCode(), window.getPlatformCode());
+        CpsVendorConfig vendorConfig = clientFactory.getVendorConfig(window.getVendorCode(), window.getPlatformCode());
+        if (vendorClient != null && vendorConfig != null) {
+            return vendorClient.queryOrderPage(req, vendorConfig);
+        }
+        return clientFactory.getRequiredClient(window.getPlatformCode()).queryOrderPage(req);
     }
 
     static boolean isAllowedOrderPlatform(CpsOrderSyncWindowDO window, CpsOrderDTO order) {

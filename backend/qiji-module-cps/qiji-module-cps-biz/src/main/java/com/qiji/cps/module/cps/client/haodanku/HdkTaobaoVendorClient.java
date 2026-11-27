@@ -262,6 +262,7 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
                 Integer rawStatus = tkStatus != null ? tkStatus : firstInt(item, "order_status");
                 orders.add(CpsOrderDTO.builder()
                         .platformCode(getPlatformCode())
+                        .vendorCode(getVendorCode())
                         .platformOrderId(firstText(item, "trade_id", "tradeId", "order_id", "orderId"))
                         .parentOrderId(firstText(item, "trade_parent_id", "tradeParentId", "parent_order_id", "parentOrderId"))
                         .itemId(firstText(item, "item_id", "itemId", "goods_id", "goodsId"))

@@ -36,10 +36,12 @@ public class CpsPromotionAttributionService {
         if(result==null) return;
         String promotionUrl=java.util.stream.Stream.of(result.getLongUrl(),result.getShortUrl(),result.getMobileUrl())
                 .filter(value->value!=null && !value.isBlank()).findFirst().orElse(null);
-        if(promotionUrl==null) return;
+        String taoCommand = (result.getTpwd() != null && !result.getTpwd().isBlank()) ? result.getTpwd() : null;
+        if(promotionUrl==null && taoCommand==null) return;
         CpsTransferRecordDO record=CpsTransferRecordDO.builder().memberId(member).platformCode(platform).vendorCode(vendor)
                 .itemId(goods).adzoneId(adzone).attributionType("GOODS_TRACKING").attributionToken(token)
                 .promotionUrl(promotionUrl)
+                .taoCommand(taoCommand)
                 .status(1).expireTime(LocalDateTime.now().plusDays(30)).build();
         record.setTenantId(TenantContextHolder.getRequiredTenantId());
         mapper.insert(record);

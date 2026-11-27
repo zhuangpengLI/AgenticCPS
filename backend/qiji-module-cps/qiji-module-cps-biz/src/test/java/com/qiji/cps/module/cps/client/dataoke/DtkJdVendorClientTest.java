@@ -78,10 +78,35 @@ class DtkJdVendorClientTest {
         List<CpsOrderDTO> orders = client.queryOrders(orderReq, config);
 
         assertEquals("jd-order-auth-key", client.requestedParams.get("key"));
+        assertEquals(1, client.requestedParams.get("type"));
         assertEquals(1, orders.size());
         assertEquals("90001:10086", orders.get(0).getPlatformOrderId());
         assertEquals("c123456789abcd", orders.get(0).getExternalId());
         assertEquals("3107726628", orders.get(0).getAdzoneId());
+    }
+
+    @Test
+    @DisplayName("大淘客京东应按 queryType 映射时间类型 type 且转链 subUnionId 优先使用 externalId")
+    void orderQueryMapsQueryTypeToTypeAndPromotionPrefersExternalId() {
+        TestDtkJdVendorClient client = new TestDtkJdVendorClient(
+                OBJECT_MAPPER.createObjectNode().put("code", 0).set("data", OBJECT_MAPPER.createArrayNode()));
+        CpsVendorConfig config = CpsVendorConfig.builder()
+                .extraConfig(Map.of("unionId", "2018437167", "authKey", "jd-order-auth-key"))
+                .build();
+
+        CpsPromotionLinkRequest linkReq = new CpsPromotionLinkRequest();
+        linkReq.setGoodsId("10086");
+        linkReq.setChannelId("legacy-channel");
+        linkReq.setExternalId("c123456789abcd");
+        Map<String, Object> linkParams = client.buildPromotionLinkParams(linkReq, config);
+        assertEquals("c123456789abcd", linkParams.get("subUnionId"));
+
+        CpsOrderQueryRequest updateReq = new CpsOrderQueryRequest();
+        updateReq.setQueryType(4);
+        updateReq.setPositionIndex("CURSOR-SHOULD-NOT-BE-TYPE");
+        updateReq.setPageNo(2);
+        client.queryOrders(updateReq, config);
+        assertEquals(3, client.requestedParams.get("type"));
     }
 
     private static class TestDtkJdVendorClient extends DtkJdVendorClient {

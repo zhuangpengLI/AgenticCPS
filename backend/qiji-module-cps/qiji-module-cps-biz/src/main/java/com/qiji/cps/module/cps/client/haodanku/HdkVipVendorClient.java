@@ -246,17 +246,6 @@ public class HdkVipVendorClient extends AbstractHdkVendorClient {
         return orders;
     }
 
-    private String hdkOrderTime(String value) {
-        if (value == null || value.isBlank() || "0".equals(value)) return null;
-        if (value.matches("\\d{10,13}")) {
-            long epoch = Long.parseLong(value);
-            if (value.length() == 13) epoch /= 1000;
-            return java.time.LocalDateTime.ofInstant(java.time.Instant.ofEpochSecond(epoch),
-                    java.time.ZoneId.of("Asia/Shanghai")).format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
-        }
-        return value;
-    }
-
     @Override
     protected String getTestConnectionApiPath() {
         return getSearchApiPath();

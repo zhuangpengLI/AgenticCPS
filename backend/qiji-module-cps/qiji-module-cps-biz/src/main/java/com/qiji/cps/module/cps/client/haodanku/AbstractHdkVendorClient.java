@@ -215,6 +215,58 @@ public abstract class AbstractHdkVendorClient extends AbstractAggregatorVendorCl
         };
     }
 
+    /**
+     * 好单库统一订单接口(/unify_jd_order_list、/unify_pdd_order_list)的 date_type：
+     * 1=付款时间，2=结算时间，4=更新时间（无独立下单时间维度，queryType=1 回退为付款时间 1）。
+     */
+    protected int mapHdkUnifyOrderDateType(Integer queryType) {
+        return switch (queryType == null ? 1 : queryType) {
+            case 1, 2 -> 1;
+            case 3 -> 2;
+            case 4 -> 4;
+            default -> throw new IllegalArgumentException("Unsupported Haodanku unify order queryType: " + queryType);
+        };
+    }
+
+    protected String hdkOrderTime(String value) {
+        if (value == null || value.isBlank() || "0".equals(value.trim())) {
+            return null;
+        }
+        String trimmed = value.trim();
+        if (trimmed.matches("\\d{10,13}")) {
+            long epoch = Long.parseLong(trimmed);
+            if (trimmed.length() == 13) {
+                epoch /= 1000;
+            }
+            return LocalDateTime.ofInstant(java.time.Instant.ofEpochSecond(epoch),
+                    ZoneId.of("Asia/Shanghai")).format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        }
+        return trimmed;
+    }
+
+    @Override
+    protected CpsOrderPageResult resolveOrderPageResult(JsonNode response, CpsOrderQueryRequest request,
+                                                        List<CpsOrderDTO> orders) {
+        JsonNode data = response == null ? null : response.path("data");
+        boolean explicitMore = (data != null && (data.path("hasMore").asBoolean(false)
+                || data.path("has_more").asBoolean(false)
+                || data.path("hasNext").asBoolean(false)
+                || data.path("has_next").asBoolean(false)))
+                || (response != null && (response.path("hasMore").asBoolean(false)
+                || response.path("has_more").asBoolean(false)
+                || response.path("hasNext").asBoolean(false)
+                || response.path("has_next").asBoolean(false)));
+        if (orders.isEmpty() && !explicitMore) {
+            return CpsOrderPageResult.page(orders, null, false);
+        }
+        String minId = firstNonBlank(data == null ? null : firstText(data, "min_id"),
+                response == null ? null : firstText(response, "min_id"));
+        if ("0".equals(minId) && !explicitMore) {
+            return CpsOrderPageResult.page(orders, null, false);
+        }
+        return super.resolveOrderPageResult(response, request, orders);
+    }
+
     protected String toHdkUnixSeconds(String value) {
         if (value == null || value.isBlank()) {
             return value;

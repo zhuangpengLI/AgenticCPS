@@ -50,6 +50,8 @@ class CpsOrderClaimServiceImplTest {
     private CpsFreezeRecordMapper freezeRecordMapper;
     @Mock
     private MemberUserApi memberUserApi;
+    @Mock
+    private com.qiji.cps.module.cps.service.rebate.CpsRebateConfigService rebateConfigService;
 
     @Test
     void claimOrder_onlyOrderNumberCreatesPendingReviewWithoutBinding() {
@@ -71,56 +73,132 @@ class CpsOrderClaimServiceImplTest {
 
     @Test
     void claimOrder_uniqueTrustedElemeSidAutoApproves() {
+        LocalDateTime orderTime = LocalDateTime.of(2026, 7, 6, 12, 0);
         CpsOrderDO order = CpsOrderDO.builder().id(11L).platformCode("eleme")
-                .platformOrderId("ELM-CLAIM-1").externalInfo("Sid_123456789").build();
+                .platformOrderId("ELM-CLAIM-1").externalInfo("Sid_123456789")
+                .platformOrderTime(orderTime).build();
         when(orderMapper.selectByPlatformOrderId("eleme", "ELM-CLAIM-1")).thenReturn(order);
         when(orderMapper.selectForUpdateById(11L)).thenReturn(order);
         when(transferRecordMapper.selectValidAttributionTokenCandidates(
-                eq("haodanku"), eq("eleme"), eq("SID"), eq("Sid_123456789"), any(LocalDateTime.class)))
-                .thenReturn(List.of(CpsTransferRecordDO.builder().id(31L).memberId(1001L).build()));
+                eq("haodanku"), eq("eleme"), eq("SID"), eq("Sid_123456789"), eq(orderTime)))
+                .thenReturn(List.of(transferRecord(31L, 1001L, "haodanku", "eleme",
+                        orderTime.minusMinutes(5), orderTime.plusDays(1))));
         when(memberUserApi.getUser(1001L)).thenReturn(member(1001L, "闪购会员"));
-        when(orderMapper.bindMemberIfUnattributed(11L, 1001L, "闪购会员", "sid")).thenReturn(1);
+        when(orderMapper.bindMemberIfUnattributed(11L, 1001L, "闪购会员", null, "sid")).thenReturn(1);
 
         CpsOrderClaimResult result = service.claim(new CpsOrderClaimCommand(
                 1001L, "eleme", "ELM-CLAIM-1", null, null, null, "claim-2"));
 
         assertEquals("APPROVED", result.status());
-        verify(orderMapper).bindMemberIfUnattributed(11L, 1001L, "闪购会员", "sid");
+        verify(orderMapper).bindMemberIfUnattributed(11L, 1001L, "闪购会员", null, "sid");
         verify(attributionLogMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderAttributionLogDO>argThat(log ->
                 "CLAIM_AUTO_APPROVED".equals(log.getAction()) && "APPROVED".equals(log.getReviewStatus())));
     }
 
     @Test
     void claimOrder_uniqueTrustedGoodsTrackingAndMeituanSidAutoApproves() {
+        LocalDateTime orderTime = LocalDateTime.of(2026, 7, 6, 12, 0);
         CpsOrderDO jdOrder = CpsOrderDO.builder().id(16L).platformCode("jd").vendorCode("official")
-                .platformOrderId("JD-CLAIM-1").externalInfo("c123456789abcd").build();
+                .platformOrderId("JD-CLAIM-1").externalInfo("c123456789abcd")
+                .platformOrderTime(orderTime).commissionAmount(new BigDecimal("10.00")).build();
         when(orderMapper.selectByPlatformOrderId("jd", "JD-CLAIM-1")).thenReturn(jdOrder);
         when(orderMapper.selectForUpdateById(16L)).thenReturn(jdOrder);
         when(transferRecordMapper.selectValidAttributionTokenCandidates(
-                eq("official"), eq("jd"), eq("GOODS_TRACKING"), eq("c123456789abcd"), any(LocalDateTime.class)))
-                .thenReturn(List.of(CpsTransferRecordDO.builder().id(41L).memberId(1001L).build()));
+                eq("official"), eq("jd"), eq("GOODS_TRACKING"), eq("c123456789abcd"), eq(orderTime)))
+                .thenReturn(List.of(transferRecord(41L, 1001L, "official", "jd",
+                        orderTime.minusMinutes(10), orderTime.plusDays(30))));
         when(memberUserApi.getUser(1001L)).thenReturn(member(1001L, "京东会员"));
-        when(orderMapper.bindMemberIfUnattributed(16L, 1001L, "京东会员", "goodsTracking")).thenReturn(1);
+        when(rebateConfigService.matchRebateConfig(1001L, null, "jd")).thenReturn(
+                com.qiji.cps.module.cps.dal.dataobject.rebate.CpsRebateConfigDO.builder()
+                        .rebateRate(new BigDecimal("50")).build());
+        when(orderMapper.bindMemberIfUnattributed(16L, 1001L, "京东会员", new BigDecimal("5.00"), "goodsTracking"))
+                .thenReturn(1);
 
         CpsOrderClaimResult jdResult = service.claim(new CpsOrderClaimCommand(
                 1001L, "jd", "JD-CLAIM-1", null, null, null, "claim-jd-1"));
         assertEquals("APPROVED", jdResult.status());
 
         CpsOrderDO mtOrder = CpsOrderDO.builder().id(17L).platformCode("meituan").vendorCode("official")
-                .platformOrderId("MT-CLAIM-1").externalInfo("MtSid_123456789").build();
+                .platformOrderId("MT-CLAIM-1").externalInfo("MtSid_123456789")
+                .platformOrderTime(orderTime).build();
         when(orderMapper.selectByPlatformOrderId("meituan", "MT-CLAIM-1")).thenReturn(mtOrder);
         when(orderMapper.selectForUpdateById(17L)).thenReturn(mtOrder);
         when(transferRecordMapper.selectValidAttributionTokenCandidates(
-                eq("official"), eq("meituan"), eq("GOODS_TRACKING"), eq("MtSid_123456789"), any(LocalDateTime.class)))
+                eq("official"), eq("meituan"), eq("GOODS_TRACKING"), eq("MtSid_123456789"), eq(orderTime)))
                 .thenReturn(List.of());
         when(transferRecordMapper.selectValidAttributionTokenCandidates(
-                eq("official"), eq("meituan"), eq("SID"), eq("MtSid_123456789"), any(LocalDateTime.class)))
-                .thenReturn(List.of(CpsTransferRecordDO.builder().id(42L).memberId(1001L).build()));
-        when(orderMapper.bindMemberIfUnattributed(17L, 1001L, "京东会员", "sid")).thenReturn(1);
+                eq("official"), eq("meituan"), eq("SID"), eq("MtSid_123456789"), eq(orderTime)))
+                .thenReturn(List.of(transferRecord(42L, 1001L, "official", "meituan",
+                        orderTime.minusMinutes(3), orderTime.plusDays(7))));
+        when(orderMapper.bindMemberIfUnattributed(17L, 1001L, "京东会员", null, "sid")).thenReturn(1);
 
         CpsOrderClaimResult mtResult = service.claim(new CpsOrderClaimCommand(
                 1001L, "meituan", "MT-CLAIM-1", null, null, null, "claim-mt-1"));
         assertEquals("APPROVED", mtResult.status());
+    }
+
+    @Test
+    void claimOrder_missingOrderTimeOrPostOrderTokenFallsBackToPendingReview() {
+        CpsOrderDO noOrderTime = CpsOrderDO.builder().id(21L).platformCode("jd").vendorCode("official")
+                .platformOrderId("JD-NO-TIME").externalInfo("c123456789abcd").build();
+        when(orderMapper.selectByPlatformOrderId("jd", "JD-NO-TIME")).thenReturn(noOrderTime);
+        when(orderMapper.selectForUpdateById(21L)).thenReturn(noOrderTime);
+        when(memberUserApi.getUser(1001L)).thenReturn(member(1001L, "申领会员"));
+
+        CpsOrderClaimResult noTimeRes = service.claim(new CpsOrderClaimCommand(
+                1001L, "jd", "JD-NO-TIME", null, null, null, "claim-no-time"));
+        assertEquals("PENDING_REVIEW", noTimeRes.status());
+        verify(transferRecordMapper, never()).selectValidAttributionTokenCandidates(any(), any(), any(), any(), any());
+
+        LocalDateTime orderTime = LocalDateTime.of(2026, 7, 6, 12, 0);
+        CpsOrderDO postTransfer = CpsOrderDO.builder().id(22L).platformCode("jd").vendorCode("official")
+                .platformOrderId("JD-POST-TOKEN").externalInfo("c123456789abcd")
+                .platformOrderTime(orderTime).build();
+        when(orderMapper.selectByPlatformOrderId("jd", "JD-POST-TOKEN")).thenReturn(postTransfer);
+        when(orderMapper.selectForUpdateById(22L)).thenReturn(postTransfer);
+        when(transferRecordMapper.selectValidAttributionTokenCandidates(
+                eq("official"), eq("jd"), eq("GOODS_TRACKING"), eq("c123456789abcd"), eq(orderTime)))
+                .thenReturn(List.of(transferRecord(43L, 1001L, "official", "jd",
+                        orderTime.plusMinutes(1), orderTime.plusDays(1))));
+
+        CpsOrderClaimResult postRes = service.claim(new CpsOrderClaimCommand(
+                1001L, "jd", "JD-POST-TOKEN", null, null, null, "claim-post-token"));
+        assertEquals("PENDING_REVIEW", postRes.status());
+    }
+
+    @Test
+    void claimOrder_conflictingCrossSourceOrDuplicateTokenEvidenceReturnsConflict() {
+        LocalDateTime orderTime = LocalDateTime.of(2026, 7, 6, 12, 0);
+        CpsOrderDO dupTokenOrder = CpsOrderDO.builder().id(23L).platformCode("jd").vendorCode("official")
+                .platformOrderId("JD-DUP-TOKEN").externalInfo("c123456789abcd").adzoneId("pid-member-1001")
+                .platformOrderTime(orderTime).build();
+        when(orderMapper.selectByPlatformOrderId("jd", "JD-DUP-TOKEN")).thenReturn(dupTokenOrder);
+        when(orderMapper.selectForUpdateById(23L)).thenReturn(dupTokenOrder);
+        when(memberUserApi.getUser(1001L)).thenReturn(member(1001L, "申领会员"));
+        when(transferRecordMapper.selectValidAttributionTokenCandidates(
+                eq("official"), eq("jd"), eq("GOODS_TRACKING"), eq("c123456789abcd"), eq(orderTime)))
+                .thenReturn(List.of(
+                        CpsTransferRecordDO.builder().id(51L).memberId(1001L).build(),
+                        CpsTransferRecordDO.builder().id(52L).memberId(2002L).build()));
+
+        CpsOrderClaimResult dupRes = service.claim(new CpsOrderClaimCommand(
+                1001L, "jd", "JD-DUP-TOKEN", null, null, null, "claim-dup-token"));
+        assertEquals("CONFLICT", dupRes.status());
+        verify(adzoneMapper, never()).selectActiveMemberAdzone(org.mockito.ArgumentMatchers.anyString(),
+                org.mockito.ArgumentMatchers.anyString());
+    }
+
+    private CpsTransferRecordDO transferRecord(Long id, Long memberId, String vendorCode, String platformCode,
+                                               LocalDateTime createTime, LocalDateTime expireTime) {
+        CpsTransferRecordDO record = CpsTransferRecordDO.builder()
+                .id(id)
+                .memberId(memberId)
+                .vendorCode(vendorCode)
+                .platformCode(platformCode)
+                .expireTime(expireTime)
+                .build();
+        record.setCreateTime(createTime);
+        return record;
     }
 
     @Test

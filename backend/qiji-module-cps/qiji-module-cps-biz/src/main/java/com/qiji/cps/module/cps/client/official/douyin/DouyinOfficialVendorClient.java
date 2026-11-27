@@ -316,6 +316,17 @@ public class DouyinOfficialVendorClient extends AbstractOfficialVendorClient {
         }
         params.put("page", request.getPageNo() != null ? request.getPageNo() : 1);
         params.put("page_size", request.getPageSize() != null ? request.getPageSize() : 50);
+        if (request.getQueryType() != null) {
+            String timeType = switch (request.getQueryType()) {
+                case 2 -> "pay";
+                case 3 -> "settle";
+                case 4 -> "update";
+                default -> null;
+            };
+            if (timeType != null) {
+                params.put("time_type", timeType);
+            }
+        }
 
         if (config != null && StringUtils.hasText(config.getDefaultAdzoneId())) {
             params.put("pid", config.getDefaultAdzoneId());
@@ -370,18 +381,22 @@ public class DouyinOfficialVendorClient extends AbstractOfficialVendorClient {
             itemPrice = finalPrice;
         }
 
-        BigDecimal commissionAmount = toYuan(item, "estimated_commission", "estimatedCommission", "cos_fee", "commission");
-        BigDecimal commissionRate = parseCommissionRate(item, "commission_rate", "commissionRate", "cos_ratio");
-
         int quantity = firstInt(item, 1, "/item_num", "/itemNum", "/num");
 
         // 订单状态映射
         int rawStatus = parseOrderStatus(item);
         int refundTag = isRefunded(item, rawStatus) ? 1 : 0;
+        BigDecimal commissionAmount = rawStatus == 3
+                ? toYuan(item, "real_commission", "ads_real_commission", "settled_commission",
+                "estimated_commission", "estimatedCommission", "cos_fee", "commission")
+                : toYuan(item, "estimated_commission", "estimatedCommission", "cos_fee", "commission");
+        BigDecimal commissionRate = parseCommissionRate(item, "commission_rate", "commissionRate", "cos_ratio");
 
         String orderTime = formatDateTime(item, "order_time", "create_time");
         String payTime = formatDateTime(item, "pay_success_time", "pay_time");
+        String receiveTime = formatDateTime(item, "confirm_time", "receive_time", "finish_time");
         String settleTime = formatDateTime(item, "settle_time", "settled_time");
+        String platformUpdateTime = formatDateTime(item, "update_time", "modified_time");
 
         String pid = firstText(item, "/pid", "/adzone_id");
         String externalId = firstText(item, "/external_info", "/external_id");
@@ -410,7 +425,9 @@ public class DouyinOfficialVendorClient extends AbstractOfficialVendorClient {
                 .platformStatus(rawStatus)
                 .orderTime(orderTime)
                 .payTime(payTime)
+                .receiveTime(receiveTime)
                 .settleTime(settleTime)
+                .platformUpdateTime(platformUpdateTime)
                 .adzoneId(pid)
                 .externalId(externalId)
                 .refundTag(refundTag)
@@ -532,8 +549,8 @@ public class DouyinOfficialVendorClient extends AbstractOfficialVendorClient {
                 if (!text.isEmpty()) {
                     try {
                         BigDecimal val = new BigDecimal(text);
-                        // 若为整数且大于等于100分（如 2990 表示 29.90元），转换为元
-                        if (!text.contains(".") && val.compareTo(BigDecimal.valueOf(100)) >= 0) {
+                        // 抖音百应接口金额字段（如 price、cos_fee、estimated_commission、real_commission）均为整数分，统一按分转元
+                        if (!text.contains(".")) {
                             return val.divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP);
                         }
                         return val;
