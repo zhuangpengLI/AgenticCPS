@@ -39,4 +39,19 @@ class CpsPromotionAttributionServiceTest {
         assertEquals("https://example.invalid/mobile",record.getValue().getPromotionUrl());
         assertEquals("c123456789abcd",record.getValue().getAttributionToken());
     }
+    @Test void supportsAllDynamicTokenPlatformsWhileExcludingTaobao() {
+        assertTrue(CpsPromotionAttributionService.supports("jd", "official"));
+        assertTrue(CpsPromotionAttributionService.supports("jd", "haodanku"));
+        assertTrue(CpsPromotionAttributionService.supports("jd", "dataoke"));
+        assertTrue(CpsPromotionAttributionService.supports("douyin", "csj"));
+        assertTrue(CpsPromotionAttributionService.supports("douyin", "official"));
+        assertTrue(CpsPromotionAttributionService.supports("meituan", "official"));
+        assertTrue(CpsPromotionAttributionService.supports("pdd", "haodanku"));
+        assertTrue(CpsPromotionAttributionService.supports("pdd", "dataoke"));
+        assertTrue(CpsPromotionAttributionService.supports("vip", "official"));
+        assertTrue(CpsPromotionAttributionService.supports("vip", "haodanku"));
+        assertFalse(CpsPromotionAttributionService.supports("taobao", "dataoke"));
+        assertFalse(CpsPromotionAttributionService.supports("taobao", "haodanku"));
+        assertFalse(CpsPromotionAttributionService.supports("taobao", "official"));
+    }
 }

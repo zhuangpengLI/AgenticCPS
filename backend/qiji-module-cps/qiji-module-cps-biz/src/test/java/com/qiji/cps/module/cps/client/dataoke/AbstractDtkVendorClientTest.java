@@ -827,6 +827,67 @@ class AbstractDtkVendorClientTest {
     }
 
     @Test
+    @DisplayName("大淘客拼多多订单应解包 customParameters JSON 并标准化原生状态与结算时间")
+    void testPddQueryOrdersUnwrapsJsonCustomParametersAndNormalizesStatus() {
+        class CapturingDtkPddVendorClient extends DtkPddVendorClient {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig config) {
+                try {
+                    return new ObjectMapper().readTree("""
+                            {
+                              "code": 0,
+                              "msg": "success",
+                              "data": {
+                                "orderList": [
+                                  {
+                                    "orderSn": "PDD-SETTLED-1",
+                                    "goodsSign": "PDD-GOODS-1",
+                                    "goodsName": "已结算商品",
+                                    "orderAmount": "29.90",
+                                    "promotionRate": "10",
+                                    "promotionAmount": "2.99",
+                                    "orderStatus": 5,
+                                    "orderCreateTime": "2026-07-06 20:00:00",
+                                    "orderPayTime": "2026-07-06 20:01:00",
+                                    "orderReceiveTime": "2026-07-10 10:00:00",
+                                    "orderSettleTime": "2026-07-20 12:00:00",
+                                    "pid": "pdd-pid-1",
+                                    "customParameters": "{\\"uid\\":\\"c123456789abcd\\"}"
+                                  },
+                                  {
+                                    "orderSn": "PDD-REFUND-1",
+                                    "goodsSign": "PDD-GOODS-2",
+                                    "goodsName": "审核失败商品",
+                                    "orderStatus": 4,
+                                    "orderCreateTime": "2026-07-06 20:00:00"
+                                  }
+                                ]
+                              }
+                            }
+                            """);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        }
+
+        var orders = new CapturingDtkPddVendorClient().queryOrders(
+                new CpsOrderQueryRequest(), CpsVendorConfig.builder().build());
+
+        assertEquals(2, orders.size());
+        var settled = orders.get(0);
+        assertEquals("c123456789abcd", settled.getExternalId());
+        assertEquals(3, settled.getPlatformStatus());
+        assertEquals("dataoke", settled.getVendorCode());
+        assertEquals("2026-07-10 10:00:00", settled.getReceiveTime());
+        assertEquals("2026-07-20 12:00:00", settled.getSettleTime());
+
+        var refunded = orders.get(1);
+        assertEquals(-1, refunded.getPlatformStatus());
+        assertEquals(1, refunded.getRefundTag());
+    }
+
+    @Test
     @DisplayName("淘宝订单查询应兼容联盟付款金额和预估佣金字段")
     void testTaobaoQueryOrdersMapsOfficialPaymentAndCommissionFields() {
         class CapturingDtkTaobaoVendorClient extends DtkTaobaoVendorClient {

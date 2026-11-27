@@ -134,4 +134,24 @@ class HdkPddVendorClientTest {
         assertEquals(10L, result.getTotal());
         assertEquals(5, result.getPageSize());
     }
+
+    @Test
+    @DisplayName("好单库拼多多订单解析应解包 custom_parameters JSON 中的 uid 令牌")
+    void pddOrderResponseShouldUnwrapCustomParametersJsonUid() throws Exception {
+        HdkPddVendorClient pddClient = new HdkPddVendorClient();
+        var orders = pddClient.parseOrderQueryResponse(OBJECT_MAPPER.readTree("""
+                {"code":200,"data":[{
+                  "trade_id":"PDD-JSON-1",
+                  "goods_sign":"PDD-SIGN-1",
+                  "item_title":"测试拼多多商品",
+                  "order_status":2,
+                  "create_time":"2026-07-06 18:02:08",
+                  "custom_parameters":"{\\"uid\\":\\"c123456789abcd\\"}"
+                }]}
+                """));
+
+        assertEquals(1, orders.size());
+        assertEquals("c123456789abcd", orders.get(0).getExternalId());
+        assertEquals("haodanku", orders.get(0).getVendorCode());
+    }
 }

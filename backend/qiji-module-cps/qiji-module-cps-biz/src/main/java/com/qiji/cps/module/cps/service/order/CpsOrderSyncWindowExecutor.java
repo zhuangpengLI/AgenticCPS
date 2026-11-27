@@ -53,7 +53,7 @@ public class CpsOrderSyncWindowExecutor {
             validatePage(result, page, cursor, visited);
             List<CpsOrderDTO> orders = result.getItems();
             for (CpsOrderDTO order : orders) {
-                if (!window.getPlatformCode().equals(order.getPlatformCode())) throw new IllegalStateException("PLATFORM_MISMATCH");
+                if (!isAllowedOrderPlatform(window, order)) throw new IllegalStateException("PLATFORM_MISMATCH");
                 order.setVendorCode(window.getVendorCode());
                 order.setSyncBatchNo("window:" + window.getId() + ":" + page + ":" + Objects.toString(cursor, ""));
             }
@@ -105,6 +105,17 @@ public class CpsOrderSyncWindowExecutor {
             if (cause instanceof RuntimeException runtime) throw runtime;
             throw new IllegalStateException("UPSTREAM_QUERY_FAILED");
         }
+    }
+
+    static boolean isAllowedOrderPlatform(CpsOrderSyncWindowDO window, CpsOrderDTO order) {
+        if (window == null || order == null || order.getPlatformCode() == null || order.getPlatformCode().isBlank()) {
+            return false;
+        }
+        if (window.getPlatformCode().equals(order.getPlatformCode())) {
+            return true;
+        }
+        return "union".equalsIgnoreCase(window.getPlatformCode())
+                && "jutuike".equalsIgnoreCase(window.getVendorCode());
     }
 
     static void validatePage(CpsOrderPageResult result, int page, String cursor, Set<String> visited) {

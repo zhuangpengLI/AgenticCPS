@@ -181,11 +181,16 @@ public class HdkJdVendorClient extends AbstractHdkVendorClient {
         if (data.isArray()) {
             for (JsonNode item : data) {
                 Integer rawStatus = firstInt(item, "order_status", "valid_code", "validCode");
+                String rawOrderId = firstText(item, "trade_id", "order_id", "orderId");
+                String skuId = firstText(item, "item_id", "sku_id", "skuId", "goods_id", "goodsId");
+                String normalizedOrderLineId = (rawOrderId != null && skuId != null && !rawOrderId.contains(":"))
+                        ? rawOrderId + ":" + skuId : rawOrderId;
                 orders.add(CpsOrderDTO.builder()
                         .platformCode(getPlatformCode())
-                        .platformOrderId(firstText(item, "trade_id", "order_id", "orderId"))
-                        .parentOrderId(firstText(item, "trade_parent_id", "parent_order_id", "parentOrderId"))
-                        .itemId(firstText(item, "item_id", "sku_id", "skuId", "goods_id", "goodsId"))
+                        .vendorCode(getVendorCode())
+                        .platformOrderId(normalizedOrderLineId)
+                        .parentOrderId(firstText(item, "trade_parent_id", "parent_order_id", "parentOrderId", "order_id", "orderId"))
+                        .itemId(skuId)
                         .itemTitle(firstText(item, "item_title", "goods_name", "goodsName", "sku_name", "skuName"))
                         .itemPic(firstText(item, "item_img", "item_pic", "goods_img", "image_url"))
                         .itemPrice(firstDecimal(item, "item_price", "sku_price", "goods_price", "price"))

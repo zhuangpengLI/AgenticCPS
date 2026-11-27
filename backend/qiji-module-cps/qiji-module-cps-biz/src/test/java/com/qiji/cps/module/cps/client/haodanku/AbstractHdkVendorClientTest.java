@@ -424,7 +424,7 @@ class AbstractHdkVendorClientTest {
                 """));
 
         CpsOrderDTO order = orders.get(0);
-        assertEquals("JD-ORDER-1", order.getPlatformOrderId());
+        assertEquals("JD-ORDER-1:JD-SKU-1", order.getPlatformOrderId());
         assertEquals("JD-PARENT-1", order.getParentOrderId());
         assertEquals("JD-SKU-1", order.getItemId());
         assertEquals(new BigDecimal("4599.00"), order.getFinalPrice());
@@ -432,6 +432,42 @@ class AbstractHdkVendorClientTest {
         assertEquals(new BigDecimal("188.00"), order.getCommissionAmount());
         assertEquals(1, order.getPlatformStatus());
         assertEquals("1002", order.getExternalId());
+    }
+
+    @Test
+    @DisplayName("好单库淘宝订单查询应优先透传请求 orderScene 并在结果中回填")
+    void taobaoOrderQueryShouldRespectRequestOrderScene() throws Exception {
+        Map<String, Object> captured = new HashMap<>();
+        HdkTaobaoVendorClient taobao = new HdkTaobaoVendorClient() {
+            @Override
+            protected JsonNode executeJsonPostRequest(String fullUrl, Map<String, Object> params,
+                                                      CpsVendorConfig config) {
+                captured.putAll(params);
+                try {
+                    return OBJECT_MAPPER.readTree("""
+                            {"code":200,"has_next":false,"data":[{"trade_id":"TB-SCENE-3","item_id":"ITEM-1","tk_status":3,"special_id":"1002"}]}
+                            """);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        };
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setPageNo(1);
+        request.setPageSize(20);
+        request.setOrderScene(3);
+        request.setStartTime("2026-08-11 10:00:00");
+        request.setEndTime("2026-08-11 12:00:00");
+
+        CpsOrderPageResult page = taobao.queryOrderPage(request, CpsVendorConfig.builder()
+                .apiBaseUrl("https://v2.api.haodanku.com")
+                .extraConfig(Map.of("order_scene", "1"))
+                .build());
+
+        assertEquals("3", captured.get("order_scene"));
+        assertEquals(1, page.getItems().size());
+        assertEquals(3, page.getItems().get(0).getOrderScene());
+        assertEquals("haodanku", page.getItems().get(0).getVendorCode());
     }
 
     @Test

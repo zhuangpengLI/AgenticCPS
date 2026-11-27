@@ -290,6 +290,14 @@ public class JutuikeUnionVendorClient extends AbstractAggregatorVendorClient
         if (shareRate != null) {
             shareRate = shareRate.multiply(BigDecimal.valueOf(100));
         }
+        int status = item.path("status").asInt(-1);
+        String updateTime = firstText(item, "modified_time", "update_time");
+        String receiveTime = firstText(item, "receive_time", "confirm_time", "finish_time");
+        String settleTime = firstText(item, "settle_time", "settlement_time", "settled_time",
+                "earning_time", "jtk_settle_time");
+        if (settleTime == null && status == 3) {
+            settleTime = updateTime;
+        }
         return CpsOrderDTO.builder()
                 .vendorCode(getVendorCode())
                 .platformCode(platformFromBrandId(item.path("brand_id").asInt(-1)))
@@ -300,11 +308,14 @@ public class JutuikeUnionVendorClient extends AbstractAggregatorVendorClient
                 .finalPrice(parseDecimal(item, "pay_price"))
                 .commissionRate(shareRate)
                 .commissionAmount(parseDecimal(item, "jtk_share_fee", "share_fee", "profit"))
-                .platformStatus(item.path("status").asInt(-1))
+                .platformStatus(status)
                 .orderTime(firstText(item, "create_time"))
                 .payTime(firstText(item, "pay_time"))
+                .receiveTime(receiveTime)
+                .settleTime(settleTime)
+                .platformUpdateTime(updateTime)
                 .externalId(firstText(item, "sid", "relation_flag_name"))
-                .refundTag(item.path("status").asInt(-1) == 4 ? 1 : 0)
+                .refundTag(status == 4 ? 1 : 0)
                 .extraFields(toMap(item, "act_name", "status_desc", "brand_id", "invalid_reason", "icon", "modified_time"))
                 .rawPayload(toRawPayload(item))
                 .build();

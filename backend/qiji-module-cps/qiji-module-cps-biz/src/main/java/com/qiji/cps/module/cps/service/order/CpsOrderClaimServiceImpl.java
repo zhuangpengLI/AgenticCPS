@@ -212,12 +212,32 @@ public class CpsOrderClaimServiceImpl implements CpsOrderClaimService {
                     return new Evidence(adzone.getRelationId(), "relationId", order.getRelationId(), null);
                 }
             }
-            if ("eleme".equalsIgnoreCase(order.getPlatformCode()) && !isBlank(order.getExternalInfo())) {
-                List<CpsTransferRecordDO> records = transferRecordMapper.selectValidAttributionTokenCandidates(
-                        "haodanku", "eleme", "SID", order.getExternalInfo(), LocalDateTime.now());
-                if (records != null && records.size() == 1 && records.get(0).getMemberId() != null) {
-                    CpsTransferRecordDO record = records.get(0);
-                    return new Evidence(record.getMemberId(), "sid", order.getExternalInfo(), record.getId());
+            if (!isBlank(order.getExternalInfo()) && !isBlank(order.getPlatformCode())) {
+                String vendorCode = isBlank(order.getVendorCode()) && "eleme".equalsIgnoreCase(order.getPlatformCode())
+                        ? "haodanku" : order.getVendorCode();
+                LocalDateTime evidenceTime = order.getPlatformOrderTime() != null
+                        ? order.getPlatformOrderTime() : LocalDateTime.now();
+                if (!isBlank(vendorCode)) {
+                    if (com.qiji.cps.module.cps.service.goods.CpsPromotionAttributionService.supports(
+                            order.getPlatformCode(), vendorCode)) {
+                        List<CpsTransferRecordDO> trackingRecords = transferRecordMapper.selectValidAttributionTokenCandidates(
+                                vendorCode, order.getPlatformCode(), "GOODS_TRACKING", order.getExternalInfo(), evidenceTime);
+                        if (trackingRecords != null && trackingRecords.size() == 1 && trackingRecords.get(0).getMemberId() != null) {
+                            CpsTransferRecordDO record = trackingRecords.get(0);
+                            return new Evidence(record.getMemberId(), "goodsTracking", order.getExternalInfo(), record.getId());
+                        }
+                    }
+                    if (CpsOrderServiceImpl.isSupportedSidAttribution(order.getPlatformCode(), vendorCode)) {
+                        List<CpsTransferRecordDO> records = transferRecordMapper.selectValidAttributionTokenCandidates(
+                                vendorCode, order.getPlatformCode(), "SID", order.getExternalInfo(), evidenceTime);
+                        if ((records == null || records.isEmpty()) && "jutuike".equalsIgnoreCase(vendorCode)) {
+                            records = transferRecordMapper.selectValidJutuikeSidCandidates(order.getExternalInfo(), evidenceTime);
+                        }
+                        if (records != null && records.size() == 1 && records.get(0).getMemberId() != null) {
+                            CpsTransferRecordDO record = records.get(0);
+                            return new Evidence(record.getMemberId(), "sid", order.getExternalInfo(), record.getId());
+                        }
+                    }
                 }
             }
             if (!isBlank(order.getAdzoneId())) {

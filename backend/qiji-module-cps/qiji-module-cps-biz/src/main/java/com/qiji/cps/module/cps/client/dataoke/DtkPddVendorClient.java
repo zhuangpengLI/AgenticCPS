@@ -189,19 +189,59 @@ public class DtkPddVendorClient extends AbstractDtkVendorClient {
     }
 
     private CpsOrderDTO parsePddOrder(JsonNode item) {
+        int rawStatus = item.path("orderStatus").asInt(-1);
+        int mappedStatus = mapPddNativeOrderStatus(rawStatus);
+        int refundTag = (rawStatus == 4 || rawStatus == 10) ? 1 : 0;
+        String rawCustomParams = firstText(item, "customParameters", "custom_parameters");
         return CpsOrderDTO.builder()
                 .platformCode(getPlatformCode())
+                .vendorCode(getVendorCode())
                 .platformOrderId(item.path("orderSn").asText(null))
                 .itemId(item.path("goodsSign").asText(null))
                 .itemTitle(item.path("goodsName").asText(null))
                 .finalPrice(parseDecimal(item, "orderAmount"))
                 .commissionRate(parseDecimal(item, "promotionRate"))
                 .commissionAmount(parseDecimal(item, "promotionAmount"))
-                .platformStatus(item.path("orderStatus").asInt(-1))
-                .orderTime(item.path("orderCreateTime").asText(null))
+                .platformStatus(mappedStatus)
+                .refundTag(refundTag)
+                .orderTime(firstText(item, "orderCreateTime", "order_create_time"))
+                .payTime(firstText(item, "orderPayTime", "order_pay_time"))
+                .receiveTime(firstText(item, "orderReceiveTime", "order_receive_time"))
+                .settleTime(firstText(item, "orderSettleTime", "order_settle_time", "orderVerifyTime", "order_verify_time"))
+                .platformUpdateTime(firstText(item, "orderModifyAt", "order_modify_at"))
                 .adzoneId(firstText(item, "pid", "pId"))
-                .externalId(firstText(item, "customParameters", "custom_parameters"))
+                .externalId(unwrapCustomParametersUid(rawCustomParams))
                 .build();
+    }
+
+    private int mapPddNativeOrderStatus(int rawStatus) {
+        return switch (rawStatus) {
+            case -1 -> 0;
+            case 0, 1 -> 1;
+            case 2, 3 -> 2;
+            case 5 -> 3;
+            case 4, 8, 10 -> -1;
+            default -> rawStatus;
+        };
+    }
+
+    private String unwrapCustomParametersUid(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            try {
+                JsonNode node = objectMapper.readTree(trimmed);
+                String uid = firstText(node, "uid", "sid", "externalId", "external_id");
+                if (uid != null) {
+                    return uid;
+                }
+            } catch (Exception ignored) {
+                // Fall back to raw value if not valid JSON.
+            }
+        }
+        return trimmed;
     }
 
     private Integer convertSortType(Integer sortType) {

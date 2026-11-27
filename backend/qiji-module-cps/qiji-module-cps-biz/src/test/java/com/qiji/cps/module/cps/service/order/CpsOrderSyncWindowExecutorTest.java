@@ -35,4 +35,21 @@ class CpsOrderSyncWindowExecutorTest {
         assertFalse(safe.contains("secret123")); assertFalse(safe.contains("abcdef"));
         assertFalse(safe.contains("letmein")); assertFalse(safe.contains("13800138000"));
     }
+    @Test void jutuikeUnionWindowAllowsBrandMappedPlatformsWhileRegularPlatformsRejectMismatch() {
+        var unionWindow = com.qiji.cps.module.cps.dal.dataobject.order.CpsOrderSyncWindowDO.builder()
+                .platformCode("union").vendorCode("jutuike").build();
+        assertTrue(CpsOrderSyncWindowExecutor.isAllowedOrderPlatform(
+                unionWindow, CpsOrderDTO.builder().platformCode("meituan").build()));
+        assertTrue(CpsOrderSyncWindowExecutor.isAllowedOrderPlatform(
+                unionWindow, CpsOrderDTO.builder().platformCode("local_life").build()));
+        assertFalse(CpsOrderSyncWindowExecutor.isAllowedOrderPlatform(
+                unionWindow, CpsOrderDTO.builder().platformCode("").build()));
+
+        var jdWindow = com.qiji.cps.module.cps.dal.dataobject.order.CpsOrderSyncWindowDO.builder()
+                .platformCode("jd").vendorCode("official").build();
+        assertTrue(CpsOrderSyncWindowExecutor.isAllowedOrderPlatform(
+                jdWindow, CpsOrderDTO.builder().platformCode("jd").build()));
+        assertFalse(CpsOrderSyncWindowExecutor.isAllowedOrderPlatform(
+                jdWindow, CpsOrderDTO.builder().platformCode("meituan").build()));
+    }
 }

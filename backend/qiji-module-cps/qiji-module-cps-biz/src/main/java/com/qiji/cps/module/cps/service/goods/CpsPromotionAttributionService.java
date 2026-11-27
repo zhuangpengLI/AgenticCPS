@@ -21,9 +21,14 @@ public class CpsPromotionAttributionService {
         return token.toString();
     }
     public static boolean supports(String platform,String vendor) {
-        return ("jd".equals(platform) && "official".equals(vendor))
-                || ("vip".equals(platform) && ("official".equals(vendor)||"haodanku".equals(vendor)))
-                || ("douyin".equals(platform)&&"csj".equals(vendor)) || ("meituan".equals(platform)&&"official".equals(vendor));
+        if (platform == null || vendor == null) {
+            return false;
+        }
+        return ("jd".equals(platform) && ("official".equals(vendor) || "haodanku".equals(vendor) || "dataoke".equals(vendor)))
+                || ("vip".equals(platform) && ("official".equals(vendor) || "haodanku".equals(vendor)))
+                || ("douyin".equals(platform) && ("csj".equals(vendor) || "official".equals(vendor)))
+                || ("meituan".equals(platform) && "official".equals(vendor))
+                || ("pdd".equals(platform) && ("haodanku".equals(vendor) || "dataoke".equals(vendor)));
     }
     public void record(Long member,String platform,String vendor,String goods,String adzone,String token,CpsPromotionLinkResult result) {
         if(member==null || member<=0 || !supports(platform,vendor) || token==null || !token.matches("[a-z0-9]{14}"))

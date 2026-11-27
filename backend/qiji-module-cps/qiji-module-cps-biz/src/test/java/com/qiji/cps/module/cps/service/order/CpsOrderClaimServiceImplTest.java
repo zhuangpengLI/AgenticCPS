@@ -91,6 +91,39 @@ class CpsOrderClaimServiceImplTest {
     }
 
     @Test
+    void claimOrder_uniqueTrustedGoodsTrackingAndMeituanSidAutoApproves() {
+        CpsOrderDO jdOrder = CpsOrderDO.builder().id(16L).platformCode("jd").vendorCode("official")
+                .platformOrderId("JD-CLAIM-1").externalInfo("c123456789abcd").build();
+        when(orderMapper.selectByPlatformOrderId("jd", "JD-CLAIM-1")).thenReturn(jdOrder);
+        when(orderMapper.selectForUpdateById(16L)).thenReturn(jdOrder);
+        when(transferRecordMapper.selectValidAttributionTokenCandidates(
+                eq("official"), eq("jd"), eq("GOODS_TRACKING"), eq("c123456789abcd"), any(LocalDateTime.class)))
+                .thenReturn(List.of(CpsTransferRecordDO.builder().id(41L).memberId(1001L).build()));
+        when(memberUserApi.getUser(1001L)).thenReturn(member(1001L, "京东会员"));
+        when(orderMapper.bindMemberIfUnattributed(16L, 1001L, "京东会员", "goodsTracking")).thenReturn(1);
+
+        CpsOrderClaimResult jdResult = service.claim(new CpsOrderClaimCommand(
+                1001L, "jd", "JD-CLAIM-1", null, null, null, "claim-jd-1"));
+        assertEquals("APPROVED", jdResult.status());
+
+        CpsOrderDO mtOrder = CpsOrderDO.builder().id(17L).platformCode("meituan").vendorCode("official")
+                .platformOrderId("MT-CLAIM-1").externalInfo("MtSid_123456789").build();
+        when(orderMapper.selectByPlatformOrderId("meituan", "MT-CLAIM-1")).thenReturn(mtOrder);
+        when(orderMapper.selectForUpdateById(17L)).thenReturn(mtOrder);
+        when(transferRecordMapper.selectValidAttributionTokenCandidates(
+                eq("official"), eq("meituan"), eq("GOODS_TRACKING"), eq("MtSid_123456789"), any(LocalDateTime.class)))
+                .thenReturn(List.of());
+        when(transferRecordMapper.selectValidAttributionTokenCandidates(
+                eq("official"), eq("meituan"), eq("SID"), eq("MtSid_123456789"), any(LocalDateTime.class)))
+                .thenReturn(List.of(CpsTransferRecordDO.builder().id(42L).memberId(1001L).build()));
+        when(orderMapper.bindMemberIfUnattributed(17L, 1001L, "京东会员", "sid")).thenReturn(1);
+
+        CpsOrderClaimResult mtResult = service.claim(new CpsOrderClaimCommand(
+                1001L, "meituan", "MT-CLAIM-1", null, null, null, "claim-mt-1"));
+        assertEquals("APPROVED", mtResult.status());
+    }
+
+    @Test
     void claimOrder_boundToAnotherMemberReturnsConflictWithoutIdentityLeak() {
         CpsOrderDO order = CpsOrderDO.builder().id(12L).platformCode("taobao")
                 .platformOrderId("TB-CLAIM-2").memberId(2002L).build();

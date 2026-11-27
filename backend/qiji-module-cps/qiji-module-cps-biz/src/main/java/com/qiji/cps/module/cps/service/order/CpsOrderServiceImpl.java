@@ -915,18 +915,29 @@ public class CpsOrderServiceImpl implements CpsOrderService {
         if (isBlank(dto.getVendorCode()) || isBlank(dto.getPlatformCode()) || isBlank(dto.getExternalId())) return null;
         LocalDateTime evidenceTime = parseDateTime(dto.getOrderTime());
         if (evidenceTime == null) return AttributionResult.unattributed("MISSING_PLATFORM_ORDER_TIME");
-        if (com.qiji.cps.module.cps.service.goods.CpsPromotionAttributionService.supports(dto.getPlatformCode(),dto.getVendorCode())) {
+        if (com.qiji.cps.module.cps.service.goods.CpsPromotionAttributionService.supports(dto.getPlatformCode(), dto.getVendorCode())) {
             List<CpsTransferRecordDO> tracking = transferRecordMapper.selectValidAttributionTokenCandidates(
                     dto.getVendorCode(), dto.getPlatformCode(), "GOODS_TRACKING", dto.getExternalId(), evidenceTime);
             if (tracking != null && !tracking.isEmpty()) return resolveTokenCandidates(dto, tracking, "goodsTracking", evidenceTime);
         }
-        boolean supportedSidVendor = "jutuike".equalsIgnoreCase(dto.getVendorCode())
-                || ("haodanku".equalsIgnoreCase(dto.getVendorCode()) || "official".equalsIgnoreCase(dto.getVendorCode()))
-                && "eleme".equalsIgnoreCase(dto.getPlatformCode());
-        if (!supportedSidVendor) return null;
+        if (!isSupportedSidAttribution(dto.getPlatformCode(), dto.getVendorCode())) return null;
         List<CpsTransferRecordDO> candidates = transferRecordMapper.selectValidAttributionTokenCandidates(
                 dto.getVendorCode(), dto.getPlatformCode(), "SID", dto.getExternalId(), evidenceTime);
+        if ((candidates == null || candidates.isEmpty()) && "jutuike".equalsIgnoreCase(dto.getVendorCode())) {
+            candidates = transferRecordMapper.selectValidJutuikeSidCandidates(dto.getExternalId(), evidenceTime);
+        }
         return candidates == null || candidates.isEmpty() ? null : resolveTokenCandidates(dto, candidates, "sid", evidenceTime);
+    }
+
+    static boolean isSupportedSidAttribution(String platformCode, String vendorCode) {
+        if (platformCode == null || vendorCode == null) {
+            return false;
+        }
+        return "jutuike".equalsIgnoreCase(vendorCode)
+                || (("haodanku".equalsIgnoreCase(vendorCode) || "official".equalsIgnoreCase(vendorCode))
+                && "eleme".equalsIgnoreCase(platformCode))
+                || ("official".equalsIgnoreCase(vendorCode) && "didi".equalsIgnoreCase(platformCode))
+                || com.qiji.cps.module.cps.service.goods.CpsPromotionAttributionService.supports(platformCode, vendorCode);
     }
 
     private AttributionResult resolveTokenCandidates(CpsOrderDTO dto, List<CpsTransferRecordDO> candidates,
@@ -934,8 +945,10 @@ public class CpsOrderServiceImpl implements CpsOrderService {
         if (candidates.size() != 1) return AttributionResult.conflict("同一可信追踪标识存在多条有效绑定；规则 exact-binding-v2");
         CpsTransferRecordDO record = candidates.get(0);
         Long tenant = com.qiji.cps.framework.tenant.core.context.TenantContextHolder.getTenantId();
+        boolean jutuikeCrossBrand = "jutuike".equalsIgnoreCase(dto.getVendorCode())
+                && "jutuike".equalsIgnoreCase(record.getVendorCode());
         if ((tenant != null && record.getTenantId() != null && !tenant.equals(record.getTenantId()))
-                || (record.getPlatformCode() != null && !dto.getPlatformCode().equals(record.getPlatformCode()))
+                || (!jutuikeCrossBrand && record.getPlatformCode() != null && !dto.getPlatformCode().equals(record.getPlatformCode()))
                 || (record.getVendorCode() != null && !dto.getVendorCode().equals(record.getVendorCode()))
                 || (record.getCreateTime() != null && record.getCreateTime().isAfter(orderTime))
                 || (record.getExpireTime() != null && !record.getExpireTime().isAfter(orderTime))) {

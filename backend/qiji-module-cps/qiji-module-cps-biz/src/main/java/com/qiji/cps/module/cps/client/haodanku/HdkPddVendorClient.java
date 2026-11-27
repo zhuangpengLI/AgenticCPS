@@ -174,8 +174,11 @@ public class HdkPddVendorClient extends AbstractHdkVendorClient {
         if (data.isArray()) {
             for (JsonNode item : data) {
                 Integer rawStatus = firstInt(item, "order_status", "orderStatus");
+                String rawExternal = firstText(item, "channel_code", "custom_parameters", "customParameters",
+                        "channel", "external_id", "externalId", "sid");
                 orders.add(CpsOrderDTO.builder()
                         .platformCode(getPlatformCode())
+                        .vendorCode(getVendorCode())
                         .platformOrderId(firstText(item, "trade_id", "order_sn", "orderSn", "order_id", "orderId"))
                         .parentOrderId(firstText(item, "trade_parent_id", "parent_order_sn", "parentOrderSn"))
                         .itemId(firstText(item, "goods_sign", "goods_id", "goodsId", "item_id", "itemId"))
@@ -191,8 +194,7 @@ public class HdkPddVendorClient extends AbstractHdkVendorClient {
                         .payTime(firstText(item, "paid_time", "order_pay_time", "orderPayTime"))
                         .receiveTime(firstText(item, "order_receive_time", "receive_time", "confirm_time"))
                         .settleTime(firstText(item, "earning_time", "settled_at", "settle_time"))
-                        .externalId(firstText(item, "channel_code", "custom_parameters", "customParameters",
-                                "channel", "external_id", "externalId", "sid"))
+                        .externalId(unwrapCustomParametersUid(rawExternal))
                         .extraFields(selectedFields(item, "order_status", "settled_status", "channel_code",
                                 "custom_parameters", "customParameters", "refund_time", "fail_reason", "price_compare_status"))
                         .rawPayload(item.toString())
@@ -200,6 +202,25 @@ public class HdkPddVendorClient extends AbstractHdkVendorClient {
             }
         }
         return orders;
+    }
+
+    private String unwrapCustomParametersUid(String raw) {
+        if (raw == null || raw.isBlank()) {
+            return null;
+        }
+        String trimmed = raw.trim();
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) {
+            try {
+                JsonNode node = objectMapper.readTree(trimmed);
+                String uid = firstText(node, "uid", "sid", "externalId", "external_id");
+                if (uid != null) {
+                    return uid;
+                }
+            } catch (Exception ignored) {
+                // Fall back to raw value if not valid JSON.
+            }
+        }
+        return trimmed;
     }
 
     @Override

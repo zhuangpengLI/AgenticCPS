@@ -209,6 +209,14 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
                         + getPlatformCode() + "]: upstream rejected request");
             }
             List<CpsOrderDTO> orders = parseOrderQueryResponse(response);
+            for (CpsOrderDTO order : orders) {
+                if (order.getVendorCode() == null || order.getVendorCode().isBlank()) {
+                    order.setVendorCode(getVendorCode());
+                }
+                if (request != null && request.getOrderScene() != null && order.getOrderScene() == null) {
+                    order.setOrderScene(request.getOrderScene());
+                }
+            }
             return resolveOrderPageResult(response, request, orders);
         } catch (CpsVendorException e) {
             throw e;
@@ -234,7 +242,10 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
         params.put("page_size", request.getPageSize());
         params.put("jump_type", firstNonBlank(getExtraConfig(config, "jump_type"), "1"));
         params.put("tk_status", request.getOrderStatus());
-        params.put("order_scene", firstNonBlank(getExtraConfig(config, "order_scene"), "1"));
+        String orderScene = request.getOrderScene() != null
+                ? String.valueOf(request.getOrderScene())
+                : firstNonBlank(getExtraConfig(config, "order_scene"), "1");
+        params.put("order_scene", orderScene);
         params.put("query_type", request.getQueryType());
         params.put("member_type", getExtraConfig(config, "member_type"));
         params.put("position_index", request.getPositionIndex());

@@ -88,6 +88,19 @@ public interface CpsTransferRecordMapper extends BaseMapperX<CpsTransferRecordDO
                 .last("LIMIT 2"));
     }
 
+    default List<CpsTransferRecordDO> selectValidJutuikeSidCandidates(String attributionToken,
+                                                                      LocalDateTime now) {
+        return selectList(new LambdaQueryWrapperX<CpsTransferRecordDO>()
+                .eq(CpsTransferRecordDO::getVendorCode, "jutuike")
+                .eq(CpsTransferRecordDO::getAttributionType, "SID")
+                .eq(CpsTransferRecordDO::getAttributionToken, attributionToken)
+                .eq(CpsTransferRecordDO::getStatus, 1)
+                .and(wrapper -> wrapper.isNull(CpsTransferRecordDO::getExpireTime)
+                        .or().gt(CpsTransferRecordDO::getExpireTime, now))
+                .orderByDesc(CpsTransferRecordDO::getId)
+                .last("LIMIT 2"));
+    }
+
     default CpsTransferRecordDO selectReusableMemberSid(Long memberId, String vendorCode,
                                                          String platformCode, LocalDateTime now) {
         return selectOne(new LambdaQueryWrapperX<CpsTransferRecordDO>()

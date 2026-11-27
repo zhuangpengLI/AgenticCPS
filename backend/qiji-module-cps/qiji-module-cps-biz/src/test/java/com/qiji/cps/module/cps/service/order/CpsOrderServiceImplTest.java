@@ -1123,4 +1123,58 @@ class CpsOrderServiceImplTest {
                         && Integer.valueOf(1).equals(log.getNewCount())));
         assertEquals("平台[taobao] 手动同步完成: 共1条，新增1，更新0，跳过0", result);
     }
+
+    @Test
+    @DisplayName("saveOrUpdateOrder - 活动转链 SID 应支持美团、京东、穿山甲、滴滴自动归因，同时继续拒绝淘宝 SID")
+    void saveOrUpdateOrder_attributesActivitySidForSupportedPlatformsAndRejectsTaobaoSid() {
+        MemberUserRespDTO member = new MemberUserRespDTO();
+        member.setId(3003L);
+        member.setNickname("活动会员");
+        when(memberUserApi.getUser(3003L)).thenReturn(member);
+
+        // 1. 美团官方活动 SID
+        when(orderMapper.selectByPlatformOrderId("meituan", "MT-ACT-1")).thenReturn(null);
+        when(transferRecordMapper.selectValidAttributionTokenCandidates(
+                eq("official"), eq("meituan"), eq("GOODS_TRACKING"), eq("MtActSid_123456"), any()))
+                .thenReturn(List.of());
+        when(transferRecordMapper.selectValidAttributionTokenCandidates(
+                eq("official"), eq("meituan"), eq("SID"), eq("MtActSid_123456"), any()))
+                .thenReturn(List.of(CpsTransferRecordDO.builder()
+                        .id(51L).memberId(3003L).vendorCode("official").platformCode("meituan")
+                        .attributionType("SID").attributionToken("MtActSid_123456").build()));
+
+        assertEquals(1, orderService.saveOrUpdateOrder(CpsOrderDTO.builder()
+                .vendorCode("official").platformCode("meituan").platformOrderId("MT-ACT-1")
+                .externalId("MtActSid_123456").orderTime("2026-11-26 10:00:00").platformStatus(1).build()));
+        verify(orderMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderDO>argThat(order ->
+                "MT-ACT-1".equals(order.getPlatformOrderId())
+                        && Long.valueOf(3003L).equals(order.getMemberId())
+                        && "sid".equals(order.getAttributionSource())));
+
+        // 2. 聚推客活动存 local_life 但回单 brand_id 映射为 meituan 时应按 vendor+token 回退归因
+        when(orderMapper.selectByPlatformOrderId("meituan", "JTK-CROSS-1")).thenReturn(null);
+        when(transferRecordMapper.selectValidAttributionTokenCandidates(
+                eq("jutuike"), eq("meituan"), eq("SID"), eq("JtkCrossSid1234"), any()))
+                .thenReturn(List.of());
+        when(transferRecordMapper.selectValidJutuikeSidCandidates(eq("JtkCrossSid1234"), any()))
+                .thenReturn(List.of(CpsTransferRecordDO.builder()
+                        .id(52L).memberId(3003L).vendorCode("jutuike").platformCode("local_life")
+                        .attributionType("SID").attributionToken("JtkCrossSid1234").build()));
+
+        assertEquals(1, orderService.saveOrUpdateOrder(CpsOrderDTO.builder()
+                .vendorCode("jutuike").platformCode("meituan").platformOrderId("JTK-CROSS-1")
+                .externalId("JtkCrossSid1234").orderTime("2026-11-26 10:00:00").platformStatus(1).build()));
+        verify(orderMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderDO>argThat(order ->
+                "JTK-CROSS-1".equals(order.getPlatformOrderId())
+                        && Long.valueOf(3003L).equals(order.getMemberId())
+                        && "sid".equals(order.getAttributionSource())));
+
+        // 3. 淘宝大淘客不得走 SID 自动归因
+        when(orderMapper.selectByPlatformOrderId("taobao", "TB-SID-REJECT")).thenReturn(null);
+        assertEquals(1, orderService.saveOrUpdateOrder(CpsOrderDTO.builder()
+                .vendorCode("dataoke").platformCode("taobao").platformOrderId("TB-SID-REJECT")
+                .externalId("TbActSid_123456").orderTime("2026-11-26 10:00:00").platformStatus(1).build()));
+        verify(orderMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderDO>argThat(order ->
+                "TB-SID-REJECT".equals(order.getPlatformOrderId()) && order.getMemberId() == null));
+    }
 }

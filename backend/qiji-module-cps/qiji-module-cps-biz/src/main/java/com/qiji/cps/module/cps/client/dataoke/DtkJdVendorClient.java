@@ -83,11 +83,21 @@ public class DtkJdVendorClient extends AbstractDtkVendorClient {
         String materialId = request.getItemLink() != null ? request.getItemLink()
                 : "https://item.jd.com/" + request.getGoodsId() + ".html";
         params.put("materialId", materialId);
-        params.put("unionId", config.getAuthToken()); // 京东联盟 unionId
+        String unionId = firstNonBlankExtraConfig(
+                getExtraConfig(config, "unionId"), getExtraConfig(config, "union_id"), config.getAuthToken());
+        if (unionId != null) {
+            params.put("unionId", unionId); // 京东联盟 unionId
+        }
+        String positionId = extractJdPositionId(firstNonBlankExtraConfig(
+                request.getAdzoneId(), config.getDefaultAdzoneId()));
+        if (positionId != null) {
+            params.put("positionId", positionId);
+        }
         params.put("chainType", 2); // 短链
         params.put("version", "1.0.0");
-        if (request.getChannelId() != null) {
-            params.put("subUnionId", request.getChannelId());
+        String subUnionId = firstNonBlankExtraConfig(request.getChannelId(), request.getExternalId());
+        if (subUnionId != null) {
+            params.put("subUnionId", subUnionId);
         }
         return params;
     }
@@ -114,7 +124,11 @@ public class DtkJdVendorClient extends AbstractDtkVendorClient {
         params.put("startTime", request.getStartTime());
         params.put("endTime", request.getEndTime());
         params.put("pageNo", request.getPageNo());
-        params.put("key", config.getAuthToken()); // 京东推客授权key
+        String orderKey = firstNonBlankExtraConfig(
+                getExtraConfig(config, "authKey"), getExtraConfig(config, "orderKey"), config.getAuthToken());
+        if (orderKey != null) {
+            params.put("key", orderKey); // 京东推客授权key
+        }
         params.put("version", "1.0.0");
         if (request.getPositionIndex() != null) {
             params.put("type", request.getPositionIndex());
@@ -194,7 +208,29 @@ public class DtkJdVendorClient extends AbstractDtkVendorClient {
                 .settleTime(com.qiji.cps.module.cps.client.common.JdOrderSemantics.settlementTime(item.path("payMonth").asText(null)))
                 .platformUpdateTime(item.path("modifyTime").asText(null)).extraFields(evidence)
                 .adzoneId(item.path("positionId").asText(null))
+                .externalId(firstText(item, "subUnionId", "sub_union_id", "subunionid"))
                 .build();
+    }
+
+    private String extractJdPositionId(String rawAdzoneId) {
+        if (rawAdzoneId == null || rawAdzoneId.isBlank()) {
+            return null;
+        }
+        String trimmed = rawAdzoneId.trim();
+        if (trimmed.matches("\\d+_\\d+_\\d+")) {
+            return trimmed.substring(trimmed.lastIndexOf('_') + 1);
+        }
+        return trimmed.matches("\\d+") ? trimmed : null;
+    }
+
+    private String firstText(JsonNode node, String... fieldNames) {
+        for (String fieldName : fieldNames) {
+            String value = node.path(fieldName).asText(null);
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
     }
 
 }
