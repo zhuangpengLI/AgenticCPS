@@ -18,4 +18,17 @@ public interface CpsRebateAssetPolicyService {
     void savePolicy(CpsRebateAssetPolicyDO policy);
 
     void assertWritable();
+
+    default Long getDefaultAttributionMemberId() {
+        CpsRebateAssetPolicyDO policy = getPolicy();
+        return policy == null ? null : policy.getDefaultAttributionMemberId();
+    }
+
+    default CpsRebateAssetPolicyDO updateDefaultAttributionMember(Long memberId) {
+        CpsRebateAssetPolicyDO policy = getPolicy();
+        if (policy != null) {
+            policy.setDefaultAttributionMemberId(memberId);
+        }
+        return policy;
+    }
 }

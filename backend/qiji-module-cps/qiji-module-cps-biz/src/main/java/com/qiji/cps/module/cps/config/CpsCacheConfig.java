@@ -1,23 +1,29 @@
 package com.qiji.cps.module.cps.config;
 
 import com.qiji.cps.framework.redis.config.QijiRedisAutoConfiguration;
+import com.qiji.cps.framework.tenant.core.redis.TenantRedisCacheManager;
 import org.springframework.cache.CacheManager;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.data.redis.cache.RedisCache;
 import org.springframework.data.redis.cache.RedisCacheConfiguration;
-import org.springframework.data.redis.cache.RedisCacheManager;
+import org.springframework.data.redis.cache.RedisCacheWriter;
 import org.springframework.data.redis.connection.RedisConnectionFactory;
 import org.springframework.data.redis.serializer.RedisSerializationContext;
 import org.springframework.data.redis.serializer.RedisSerializer;
 
 import java.time.Duration;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * CPS 缓存配置
  *
- * <p>基于 Redis 的 Spring Cache 配置，为 CPS 模块高频读取的数据提供缓存支持：
+ * <p>基于框架 {@link TenantRedisCacheManager} 的多租户隔离 Redis Spring Cache 配置，
+ * 按当前可信租户上下文自动追加租户后缀，避免多租户同平台/同供应商配置串读或误清：
  * <ul>
- *   <li>{@link #CACHE_PLATFORM}：平台配置缓存，TTL=30分钟，按 platformCode 缓存</li>
+ *   <li>{@link #CACHE_PLATFORM}：平台配置缓存，TTL=30分钟，按 tenant + platformCode 隔离</li>
+ *   <li>{@link #CACHE_API_VENDOR}：API 供应商配置缓存，TTL=30分钟，按 tenant + vendorCode:platformCode 隔离</li>
  *   <li>{@link #CACHE_REBATE_CONFIG}：返利配置缓存，TTL=10分钟</li>
  *   <li>{@link #CACHE_RISK_RATE_RULE}：风控频率限制规则缓存，TTL=5分钟</li>
  * </ul>
@@ -37,6 +43,13 @@ public class CpsCacheConfig {
     /** 风控频率限制规则缓存名称 */
     public static final String CACHE_RISK_RATE_RULE = "cps:riskRateRule";
 
+    private static final Map<String, Duration> CACHE_TTL_BY_PREFIX = Map.of(
+            CACHE_PLATFORM, Duration.ofMinutes(30),
+            CACHE_API_VENDOR, Duration.ofMinutes(30),
+            CACHE_REBATE_CONFIG, Duration.ofMinutes(10),
+            CACHE_RISK_RATE_RULE, Duration.ofMinutes(5)
+    );
+
     @Bean("cpsCacheManager")
     public CacheManager cpsCacheManager(RedisConnectionFactory factory) {
         // 使用框架统一的 Redis JSON 序列化器（含 @class 类型信息，支持正确反序列化）
@@ -50,16 +63,36 @@ public class CpsCacheConfig {
                 .serializeValuesWith(serializationPair)
                 .disableCachingNullValues();
 
-        return RedisCacheManager.builder(factory)
-                // 平台配置缓存 30 分钟（变更频率低）
-                .withCacheConfiguration(CACHE_PLATFORM, defaultConfig.entryTtl(Duration.ofMinutes(30)))
-                // API供应商配置缓存 30 分钟（变更频率低）
-                .withCacheConfiguration(CACHE_API_VENDOR, defaultConfig.entryTtl(Duration.ofMinutes(30)))
-                // 返利配置缓存 10 分钟
-                .withCacheConfiguration(CACHE_REBATE_CONFIG, defaultConfig.entryTtl(Duration.ofMinutes(10)))
-                // 风控频率规则缓存 5 分钟（需要相对及时更新）
-                .withCacheConfiguration(CACHE_RISK_RATE_RULE, defaultConfig.entryTtl(Duration.ofMinutes(5)))
-                .build();
+        RedisCacheWriter cacheWriter = RedisCacheWriter.nonLockingRedisCacheWriter(factory);
+        return new CpsTenantRedisCacheManager(cacheWriter, defaultConfig, CACHE_TTL_BY_PREFIX);
+    }
+
+    static class CpsTenantRedisCacheManager extends TenantRedisCacheManager {
+
+        private final Map<String, Duration> ttlByPrefix;
+
+        CpsTenantRedisCacheManager(RedisCacheWriter cacheWriter,
+                                   RedisCacheConfiguration defaultCacheConfiguration,
+                                   Map<String, Duration> ttlByPrefix) {
+            super(cacheWriter, defaultCacheConfiguration, Set.of());
+            this.ttlByPrefix = ttlByPrefix;
+        }
+
+        @Override
+        protected RedisCache createRedisCache(String name, RedisCacheConfiguration cacheConfig) {
+            RedisCacheConfiguration effectiveConfig = cacheConfig;
+            if (name != null && cacheConfig != null && !name.contains("#")) {
+                for (Map.Entry<String, Duration> entry : ttlByPrefix.entrySet()) {
+                    String prefix = entry.getKey();
+                    if (name.equals(prefix) || name.startsWith(prefix + ":")) {
+                        effectiveConfig = cacheConfig.entryTtl(entry.getValue());
+                        break;
+                    }
+                }
+            }
+            return super.createRedisCache(name, effectiveConfig);
+        }
+
     }
 
 }

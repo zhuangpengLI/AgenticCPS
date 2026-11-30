@@ -3732,6 +3732,9 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'system
 INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
 SELECT 'cps', 'v2.1.16', '2026-11-27 16:36:00', 'cps-update.sql', '允许cps_transfer_record.member_id为空以支持管理端无会员运营转链落库', 'SUCCESS', 0, b'0', 'system', 'system'
 WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.16' AND `schema_update_time` = '2026-11-27 16:36:00');
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.17', '2026-11-30 12:05:34', 'cps-update.sql', 'cps_rebate_asset_policy新增default_attribution_member_id以支持管理端默认归因会员配置', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.17' AND `schema_update_time` = '2026-11-30 12:05:34');
 COMMIT;
 
 

@@ -266,7 +266,7 @@
   </ContentWrap>
 
   <el-dialog v-model="linkVisible" title="生成推广内容" width="720px">
-    <el-alert class="mb-16px" type="info" :closable="false" title="运营推广链接不绑定会员。会员返利请使用登录后的商品入口。" />
+    <DefaultAttributionMemberBanner compact />
     <el-form ref="linkFormRef" :model="linkForm" label-width="100px">
       <el-form-item label="商品">
         <div class="min-w-0">
@@ -299,7 +299,11 @@
       v-if="linkResult"
       class="mb-12px"
       :type="linkResult.linkStatus === 'SUCCESS' ? 'success' : 'warning'"
-      :title="linkResult.linkMessage || '已生成'"
+      :title="
+        linkResult.attributedMemberId
+          ? `${linkResult.linkMessage || '已生成'}（归因会员：${linkResult.attributedMemberNickname || `ID:${linkResult.attributedMemberId}`}）`
+          : linkResult.linkMessage || '已生成'
+      "
       show-icon
       :closable="false"
     />
@@ -331,6 +335,7 @@
 import { useClipboard } from '@vueuse/core'
 import type { FormInstance } from 'element-plus'
 import { CpsAdzoneApi, type CpsAdzoneVO } from '@/api/cps/adzone'
+import DefaultAttributionMemberBanner from '@/views/cps/components/DefaultAttributionMemberBanner.vue'
 import { VENDOR_CODE_OPTIONS } from '@/api/cps/apiVendor'
 import {
   CpsGoodsSquareApi,
@@ -654,12 +659,20 @@ const linkRows = computed(() => [
   { label: '推广文案', value: linkResult.value?.promotionContent || '' }
 ])
 
+const DETAIL_CACHE_TTL_MS = 5 * 60 * 1000
+let detailLoadSeq = 0
+
 const loadGoodsFromCache = () => {
   const raw = sessionStorage.getItem(goodsSquareDetailCacheKey)
   if (!raw) return false
   try {
-    const cached = JSON.parse(raw) as CpsGoodsSquareGoodsVO
-    if (cached.goodsId && cached.goodsId === routeGoodsId.value) {
+    const cached = JSON.parse(raw) as CpsGoodsSquareGoodsVO & { _cachedAt?: number }
+    const sameGoods = cached.goodsId && cached.goodsId === routeGoodsId.value
+    const samePlatform = !routePlatformCode.value || cached.platformCode === routePlatformCode.value
+    const sameVendor = !routeVendorCode.value || cached.vendorCode === routeVendorCode.value
+    const sameSign = !routeGoodsSign.value || !cached.goodsSign || cached.goodsSign === routeGoodsSign.value
+    const isFresh = typeof cached._cachedAt === 'number' && Date.now() - cached._cachedAt <= DETAIL_CACHE_TTL_MS
+    if (sameGoods && samePlatform && sameVendor && sameSign && isFresh) {
       goods.value = cached
       return true
     }
@@ -669,7 +682,7 @@ const loadGoodsFromCache = () => {
   return false
 }
 
-const loadGoods = async () => {
+const loadGoods = async (seq: number) => {
   if (loadGoodsFromCache()) return
   if (!routeGoodsId.value) return
   loading.value = true
@@ -680,16 +693,25 @@ const loadGoods = async () => {
       platformCode: routePlatformCode.value,
       vendorCode: routeVendorCode.value,
       pageNo: 1,
-      pageSize: 1,
+      pageSize: 5,
       goodsSign: routeGoodsSign.value
     })
-    goods.value = data.list?.[0]
+    if (seq !== detailLoadSeq) return
+    const items = data.list || []
+    goods.value =
+      items.find(
+        (item) =>
+          item.goodsId === routeGoodsId.value &&
+          (!routePlatformCode.value || item.platformCode === routePlatformCode.value)
+      ) || items[0]
   } finally {
-    loading.value = false
+    if (seq === detailLoadSeq) {
+      loading.value = false
+    }
   }
 }
 
-const loadSimilarGoods = async () => {
+const loadSimilarGoods = async (seq?: number) => {
   if (!goods.value) return
   similarLoading.value = true
   try {
@@ -702,27 +724,32 @@ const loadSimilarGoods = async () => {
       pageSize: 6,
       sortType: 0
     })
+    if (seq !== undefined && seq !== detailLoadSeq) return
     similarGoods.value = (data.list || []).filter((item) => item.goodsId !== goods.value?.goodsId).slice(0, 5)
   } finally {
-    similarLoading.value = false
+    if (seq === undefined || seq === detailLoadSeq) {
+      similarLoading.value = false
+    }
   }
 }
 
 const switchGoods = async (item: CpsGoodsSquareGoodsVO) => {
-  sessionStorage.setItem(goodsSquareDetailCacheKey, JSON.stringify(item))
+  const nextVendor = item.vendorCode || effectiveVendorCode.value
+  sessionStorage.setItem(
+    goodsSquareDetailCacheKey,
+    JSON.stringify({ ...item, vendorCode: nextVendor, _cachedAt: Date.now() })
+  )
   goods.value = item
   linkResult.value = undefined
   await router.replace({
     name: 'CpsGoodsSquareDetail',
     query: {
       platformCode: item.platformCode,
-      vendorCode: item.vendorCode,
+      vendorCode: nextVendor,
       goodsId: item.goodsId,
       goodsSign: item.goodsSign
     }
   })
-  await loadSimilarGoods()
-  await loadPriceTrend()
 }
 
 const openLinkDialog = async () => {
@@ -843,11 +870,29 @@ const formatCount = (value?: number) => {
   return value >= 10000 ? `${(value / 10000).toFixed(1)}万` : `${value}`
 }
 
+const routeIdentityKey = computed(() =>
+  [routePlatformCode.value || '', routeVendorCode.value || '', routeGoodsId.value || '', routeGoodsSign.value || ''].join('|')
+)
+
+const reloadDetailPage = async () => {
+  const seq = ++detailLoadSeq
+  linkResult.value = undefined
+  linkVisible.value = false
+  similarGoods.value = []
+  await loadGoods(seq)
+  if (seq !== detailLoadSeq) return
+  await Promise.allSettled([loadSimilarGoods(seq), loadPriceTrend()])
+}
+
+watch(routeIdentityKey, (nextKey, prevKey) => {
+  if (prevKey !== undefined && nextKey !== prevKey) {
+    reloadDetailPage()
+  }
+})
+
 onMounted(async () => {
   await loadPlatformOptions()
-  await loadGoods()
-  await loadSimilarGoods()
-  await loadPriceTrend()
+  await reloadDetailPage()
 })
 </script>
 

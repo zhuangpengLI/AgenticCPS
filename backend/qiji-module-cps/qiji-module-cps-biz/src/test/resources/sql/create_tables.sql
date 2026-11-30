@@ -485,6 +485,7 @@ CREATE TABLE IF NOT EXISTS "cps_rebate_asset_policy" (
     "normal_reminder_days" int NOT NULL DEFAULT 30,
     "large_reminder_days" int NOT NULL DEFAULT 180,
     "sms_interval_days" int NOT NULL DEFAULT 30,
+    "default_attribution_member_id" bigint NULL DEFAULT NULL,
     "creator" varchar(64) NULL DEFAULT '',
     "create_time" datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updater" varchar(64) NULL DEFAULT '',

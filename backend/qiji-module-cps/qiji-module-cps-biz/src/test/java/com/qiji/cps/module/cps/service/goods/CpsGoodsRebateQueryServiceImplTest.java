@@ -220,4 +220,52 @@ class CpsGoodsRebateQueryServiceImplTest {
         verify(goodsService, never()).generatePromotionLink(anyString(), any(), any(), any(), any(), any(), any());
         verify(transferRecordMapper, never()).insert(org.mockito.ArgumentMatchers.<CpsTransferRecordDO>any());
     }
+
+    @Test
+    @DisplayName("queryRebate - 配置默认归因会员时服务端自动绑定该会员并拒绝请求体传memberId")
+    void queryRebate_usesDefaultAttributionMemberAndRejectsRequestBodyMemberId() {
+        var defaultMemberService = mock(
+                com.qiji.cps.module.cps.service.rebate.CpsDefaultAttributionMemberService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                service, "defaultAttributionMemberService", defaultMemberService);
+        when(defaultMemberService.getDefaultAttributionMember()).thenReturn(
+                com.qiji.cps.module.cps.controller.admin.rebate.vo.CpsDefaultAttributionMemberRespVO.builder()
+                        .configured(true)
+                        .memberId(6601L)
+                        .nickname("工具箱默认会员")
+                        .build());
+
+        CpsGoodsRebateQueryReqVO untrusted = new CpsGoodsRebateQueryReqVO();
+        untrusted.setPlatformCode("taobao");
+        untrusted.setOriginalContent("https://item.taobao.com/item.htm?id=123456");
+        untrusted.setMemberId(999L);
+        assertThrows(IllegalArgumentException.class, () -> service.queryRebate(untrusted));
+
+        CpsGoodsRebateQueryReqVO reqVO = new CpsGoodsRebateQueryReqVO();
+        reqVO.setPlatformCode("taobao");
+        reqVO.setOriginalContent("https://item.taobao.com/item.htm?id=123456");
+        when(goodsService.resolvePromotionAdzoneId("taobao", 6601L, null)).thenReturn("mm_member_6601");
+        when(goodsService.generatePromotionLink("taobao", "123456", null, 6601L, "mm_member_6601", null,
+                "https://item.taobao.com/item.htm?id=123456"))
+                .thenReturn(CpsPromotionLinkResult.builder()
+                        .shortUrl("https://s.click.taobao.com/6601")
+                        .actualVendorCode("dataoke")
+                        .actualAdzoneId("mm_member_6601")
+                        .build());
+        when(transferRecordMapper.insert(any(CpsTransferRecordDO.class))).thenAnswer(invocation -> {
+            CpsTransferRecordDO record = invocation.getArgument(0);
+            record.setId(501L);
+            return 1;
+        });
+
+        var resp = service.queryRebate(reqVO);
+
+        assertEquals("SUCCESS", resp.getParseStatus());
+        assertEquals(6601L, resp.getRebate().getAttributedMemberId());
+        assertEquals("工具箱默认会员", resp.getRebate().getAttributedMemberNickname());
+        ArgumentCaptor<CpsTransferRecordDO> captor = ArgumentCaptor.forClass(CpsTransferRecordDO.class);
+        verify(transferRecordMapper).insert(captor.capture());
+        assertEquals(6601L, captor.getValue().getMemberId());
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "defaultAttributionMemberService", null);
+    }
 }

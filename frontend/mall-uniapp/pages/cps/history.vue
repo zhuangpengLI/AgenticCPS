@@ -79,6 +79,7 @@
       platformCode: item.platformCode,
       goodsId: item.goodsId,
       goodsSign: item.goodsSign || '',
+      vendorCode: item.vendorCode || '',
     });
   }
 

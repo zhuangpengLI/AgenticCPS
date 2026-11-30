@@ -332,4 +332,49 @@ class AppCpsGoodsControllerTest {
 
         verify(transferRecordMapper, never()).insert(any(CpsTransferRecordDO.class));
     }
+
+    @Test
+    @DisplayName("generateLink records actual vendorCode and adzoneId from link result and enriches with same vendor")
+    void generateLink_recordsActualVendorAndAdzoneAndEnrichesWithVendor() {
+        AppCpsLinkReqVO reqVO = new AppCpsLinkReqVO();
+        reqVO.setPlatformCode("taobao");
+        reqVO.setGoodsId("ITEM-9");
+        reqVO.setVendorCode("official");
+        when(cpsGoodsService.generatePromotionLink(
+                "taobao", "ITEM-9", null, 1001L, null, "official", null))
+                .thenReturn(CpsPromotionLinkResult.builder()
+                        .shortUrl("https://s.click/fallback-9")
+                        .requestedVendorCode("official")
+                        .actualVendorCode("dataoke")
+                        .actualAdzoneId("dtk-default-pid")
+                        .fallbackUsed(true)
+                        .build());
+        when(cpsGoodsService.searchGoods(
+                org.mockito.ArgumentMatchers.eq("taobao"),
+                any(),
+                org.mockito.ArgumentMatchers.eq("dataoke")))
+                .thenReturn(CpsGoodsSearchResult.builder()
+                        .list(List.of(CpsGoodsItem.builder()
+                                .goodsId("ITEM-9")
+                                .platformCode("taobao")
+                                .vendorCode("dataoke")
+                                .title("精准商品")
+                                .build()))
+                        .total(1L)
+                        .build());
+
+        try (MockedStatic<CpsAppMemberContext> memberMock = mockStatic(CpsAppMemberContext.class)) {
+            memberMock.when(CpsAppMemberContext::requireMemberId).thenReturn(1001L);
+
+            var response = controller.generateLink(reqVO);
+
+            assertEquals("dataoke", response.getData().getVendorCode());
+            assertEquals("精准商品", response.getData().getTitle());
+        }
+
+        ArgumentCaptor<CpsTransferRecordDO> captor = ArgumentCaptor.forClass(CpsTransferRecordDO.class);
+        verify(transferRecordMapper).insert(captor.capture());
+        assertEquals("dataoke", captor.getValue().getVendorCode());
+        assertEquals("dtk-default-pid", captor.getValue().getAdzoneId());
+    }
 }

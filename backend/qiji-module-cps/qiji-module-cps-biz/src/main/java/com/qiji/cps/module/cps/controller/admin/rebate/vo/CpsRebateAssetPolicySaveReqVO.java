@@ -18,4 +18,5 @@ public class CpsRebateAssetPolicySaveReqVO {
     private Integer largeReminderDays;
     @Min(1)
     private Integer smsIntervalDays;
+    private Long defaultAttributionMemberId;
 }

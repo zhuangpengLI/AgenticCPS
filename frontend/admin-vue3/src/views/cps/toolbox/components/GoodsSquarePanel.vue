@@ -35,9 +35,9 @@
               clearable
               filterable
               class="w-full"
-              placeholder="默认路由"
+              placeholder="自动路由（平台默认）"
               :loading="vendorLoading"
-              @change="handleSearch"
+              @change="handleVendorChange"
             >
               <el-option
                 v-for="item in vendorOptions"
@@ -199,6 +199,7 @@ const fallbackPlatformOptions: CpsPlatformVO[] = [
 ]
 
 const showTaobaoSelection = computed(() => queryParams.platformCode === 'taobao')
+let requestSeq = 0
 
 const handleSearch = () => {
   queryParams.pageNo = 1
@@ -221,11 +222,38 @@ const handleReset = async () => {
 }
 
 const handlePlatformChange = async () => {
+  const seq = ++requestSeq
+  const targetPlatform = queryParams.platformCode || 'taobao'
   queryParams.vendorCode = undefined
   queryParams.channelCode = undefined
-  queryParams.categoryId = queryParams.platformCode === 'taobao' ? '0' : undefined
-  await Promise.all([loadVendorOptions(), loadMeta()])
-  handleSearch()
+  queryParams.activityTag = undefined
+  queryParams.categoryId = targetPlatform === 'taobao' ? '0' : undefined
+  queryParams.pageNo = 1
+  goodsList.value = []
+  total.value = 0
+  loading.value = true
+  await Promise.allSettled([loadVendorOptions(seq), loadMeta(seq, targetPlatform, '')])
+  if (seq !== requestSeq) return
+  await getGoodsList(seq)
+}
+
+const handleVendorChange = async () => {
+  const seq = ++requestSeq
+  if (!queryParams.vendorCode) {
+    queryParams.vendorCode = undefined
+  }
+  const targetPlatform = queryParams.platformCode || 'taobao'
+  const targetVendor = queryParams.vendorCode || ''
+  queryParams.channelCode = undefined
+  queryParams.activityTag = undefined
+  queryParams.categoryId = targetPlatform === 'taobao' ? '0' : undefined
+  queryParams.pageNo = 1
+  goodsList.value = []
+  total.value = 0
+  loading.value = true
+  await Promise.allSettled([loadMeta(seq, targetPlatform, targetVendor)])
+  if (seq !== requestSeq) return
+  await getGoodsList(seq)
 }
 
 const handleCouponOnlyChange = (checked: string | number | boolean) => {
@@ -244,26 +272,40 @@ const selectKeyword = (keyword: string) => {
   handleSearch()
 }
 
-const getGoodsList = async () => {
+const getGoodsList = async (seqOverride?: number) => {
+  const seq = seqOverride ?? ++requestSeq
+  const snapshot: CpsGoodsSquareSearchReqVO = {
+    ...queryParams,
+    vendorCode: queryParams.vendorCode || undefined
+  }
   loading.value = true
   try {
-    const data = await CpsGoodsSquareApi.searchGoods(queryParams)
+    const data = await CpsGoodsSquareApi.searchGoods(snapshot)
+    if (seq !== requestSeq) return
     goodsList.value = data.list || []
     total.value = data.total || goodsList.value.length
   } finally {
-    loading.value = false
+    if (seq === requestSeq) {
+      loading.value = false
+    }
   }
 }
 
-const loadMeta = async () => {
+const loadMeta = async (seq?: number, platformCode?: string, vendorCode?: string) => {
   metaLoading.value = true
   try {
-    metaInfo.value = await CpsGoodsSquareApi.getMeta({
-      platformCode: queryParams.platformCode,
-      vendorCode: queryParams.vendorCode
+    const data = await CpsGoodsSquareApi.getMeta({
+      platformCode: platformCode ?? queryParams.platformCode,
+      vendorCode: (vendorCode !== undefined ? vendorCode : queryParams.vendorCode) || undefined
     })
+    if (seq !== undefined && seq !== requestSeq) return
+    metaInfo.value = data
+  } catch {
+    // 元数据加载失败不阻断商品搜索
   } finally {
-    metaLoading.value = false
+    if (seq === undefined || seq === requestSeq) {
+      metaLoading.value = false
+    }
   }
 }
 
@@ -276,13 +318,17 @@ const loadPlatformOptions = async () => {
   }
 }
 
-const loadVendorOptions = async () => {
+const loadVendorOptions = async (seq?: number) => {
   if (!queryParams.platformCode) return
   vendorLoading.value = true
   try {
-    vendorOptions.value = await CpsApiVendorApi.getVendorListByPlatform(queryParams.platformCode)
+    const data = await CpsApiVendorApi.getVendorListByPlatform(queryParams.platformCode)
+    if (seq !== undefined && seq !== requestSeq) return
+    vendorOptions.value = data || []
   } finally {
-    vendorLoading.value = false
+    if (seq === undefined || seq === requestSeq) {
+      vendorLoading.value = false
+    }
   }
 }
 

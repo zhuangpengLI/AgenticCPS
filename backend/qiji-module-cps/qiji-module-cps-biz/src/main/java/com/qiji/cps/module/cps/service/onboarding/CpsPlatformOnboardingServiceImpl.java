@@ -8,6 +8,8 @@ import com.qiji.cps.module.cps.controller.admin.platform.vo.CpsPlatformSaveReqVO
 import com.qiji.cps.module.cps.controller.admin.rebate.vo.CpsRebateConfigSaveReqVO;
 import com.qiji.cps.module.cps.controller.admin.vendor.vo.CpsApiVendorSaveReqVO;
 import com.qiji.cps.module.cps.dal.dataobject.platform.CpsPlatformDO;
+import com.qiji.cps.module.cps.dal.dataobject.order.CpsOrderSyncPolicyDO;
+import com.qiji.cps.module.cps.dal.mysql.order.CpsOrderSyncPolicyMapper;
 import com.qiji.cps.module.cps.enums.onboarding.CpsPlatformOnboardingStatusEnum;
 import com.qiji.cps.module.cps.service.adzone.CpsAdzoneService;
 import com.qiji.cps.module.cps.service.onboarding.model.CpsOnboardingAdzone;
@@ -18,6 +20,7 @@ import com.qiji.cps.module.cps.service.platform.CpsPlatformService;
 import com.qiji.cps.module.cps.service.rebate.CpsRebateConfigService;
 import com.qiji.cps.module.cps.service.vendor.CpsApiVendorService;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.transaction.annotation.Transactional;
@@ -47,6 +50,9 @@ public class CpsPlatformOnboardingServiceImpl implements CpsPlatformOnboardingSe
     private final CpsAdzoneService adzoneService;
     private final CpsRebateConfigService rebateService;
     private final CpsPlatformOnboardingCacheInvalidator cacheInvalidator;
+
+    @Autowired(required = false)
+    private CpsOrderSyncPolicyMapper orderSyncPolicyMapper;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -91,7 +97,20 @@ public class CpsPlatformOnboardingServiceImpl implements CpsPlatformOnboardingSe
         upsertPlatformLast(platformCode, payload,
                 Boolean.TRUE.equals(request.getEnableAfterPublish()));
 
-        vendorService.deleteVendorsNotIn(platformCode, retainedVendorCodes);
+        Set<String> vendorsToRetain = new LinkedHashSet<>(retainedVendorCodes);
+        if (orderSyncPolicyMapper != null) {
+            List<CpsOrderSyncPolicyDO> enabledPolicies = orderSyncPolicyMapper.enabled();
+            if (enabledPolicies != null) {
+                for (CpsOrderSyncPolicyDO policy : enabledPolicies) {
+                    if (policy != null
+                            && Objects.equals(platformCode, policy.getPlatformCode())
+                            && StringUtils.hasText(policy.getVendorCode())) {
+                        vendorsToRetain.add(policy.getVendorCode());
+                    }
+                }
+            }
+        }
+        vendorService.deleteVendorsNotIn(platformCode, vendorsToRetain);
         adzoneService.deleteAdzonesNotIn(platformCode, retainedAdzoneIds);
         rebateService.deleteManagedRebateRulesNotIn(platformCode, retainedRebateScopes);
 

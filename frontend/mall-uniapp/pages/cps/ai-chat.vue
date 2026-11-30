@@ -414,6 +414,7 @@
         platformCode: product.platformCode || '',
         goodsId: product.goodsId || '',
         goodsSign: product.goodsSign || '',
+        vendorCode: product.vendorCode || '',
       });
       return;
     }

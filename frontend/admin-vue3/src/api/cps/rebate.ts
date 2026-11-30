@@ -130,3 +130,27 @@ export const deleteCpsRebateRecordList = async (ids: number[]) => {
 export const reverseCpsRebate = async (orderId: number) => {
   return await request.post({ url: '/cps/rebate-record/reverse', params: { orderId } })
 }
+
+
+export interface CpsDefaultAttributionMemberVO {
+  configured: boolean
+  memberId?: number
+  nickname?: string
+  mobile?: string
+  avatar?: string
+}
+
+// 获取当前租户管理端默认归因会员
+export const getDefaultAttributionMember = async () => {
+  return await request.get<CpsDefaultAttributionMemberVO>({
+    url: '/cps/rebate-config/default-attribution-member'
+  })
+}
+
+// 保存或清除当前租户管理端默认归因会员
+export const saveDefaultAttributionMember = async (memberId?: number | null) => {
+  return await request.put<CpsDefaultAttributionMemberVO>({
+    url: '/cps/rebate-config/default-attribution-member',
+    data: { memberId: memberId ?? null }
+  })
+}

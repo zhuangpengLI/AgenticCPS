@@ -75,6 +75,11 @@ export interface CpsGoodsSquareSearchRespVO {
   nextPageId?: string
   pageNo: number
   pageSize: number
+  requestedVendorCode?: string
+  actualVendorCode?: string
+  routeMode?: 'STRICT' | 'AUTO' | 'LOCAL_THEME' | string
+  fallbackUsed?: boolean
+  fallbackReason?: string
 }
 
 export interface CpsGoodsSquareLinkReqVO {
@@ -101,6 +106,13 @@ export interface CpsGoodsSquareLinkRespVO {
   commissionAmount?: number
   couponInfo?: string
   promotionContent?: string
+  requestedVendorCode?: string
+  actualVendorCode?: string
+  routeMode?: string
+  fallbackUsed?: boolean
+  fallbackReason?: string
+  attributedMemberId?: number
+  attributedMemberNickname?: string
 }
 
 export interface CpsGoodsSquareMetaItemVO {
@@ -117,6 +129,14 @@ export interface CpsGoodsSquareMetaRespVO {
   metaSource: string
   usingVendorMeta: boolean
   taobaoSelectionSupported: boolean
+  supportsPromotionLink?: boolean
+  supportsImageSearch?: boolean
+  supportsVendorRanking?: boolean
+  supportsSuggestions?: boolean
+  hotKeywordsSource?: string
+  categoriesSource?: string
+  usingDefaultHotKeywords?: boolean
+  usingDefaultCategories?: boolean
   capabilityDesc?: string
   activities: CpsGoodsSquareMetaItemVO[]
   hotKeywords: CpsGoodsSquareMetaItemVO[]

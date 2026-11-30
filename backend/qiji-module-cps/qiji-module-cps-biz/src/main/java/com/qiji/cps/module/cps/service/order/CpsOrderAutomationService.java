@@ -23,20 +23,45 @@ public class CpsOrderAutomationService {
 
     public int produceDueWork() {
         int count = 0;
+        List<CpsOrderSyncPolicyDO> allEnabledPolicies = policyMapper.enabled();
         for (CpsPlatformDO platform : platformService.getEnabledPlatformList()) {
             try {
-            String code = platform.getPlatformCode(), vendor = platform.getActiveVendorCode();
-            if (vendor == null || vendor.isBlank()) continue;
-            CpsOrderSyncPolicyDO policy = policyMapper.find(code, vendor);
-            if (policy == null && BOOTSTRAP.contains(code)) {
-                policy = defaults(code, vendor);
-                try { policyMapper.insert(policy); } catch (DuplicateKeyException race) { policy = policyMapper.find(code, vendor); }
-            }
-            if (policy != null && Boolean.TRUE.equals(policy.getEnabled())) {
-                Long id = policy.getId();
-                Integer created = transactionTemplate.execute(status -> produceLocked(id, LocalDateTime.now(ZoneId.of("Asia/Shanghai"))));
-                count += created == null ? 0 : created;
-            }
+                String code = platform.getPlatformCode();
+                String activeVendor = platform.getActiveVendorCode();
+                Map<String, CpsOrderSyncPolicyDO> targetPolicies = new LinkedHashMap<>();
+                if (allEnabledPolicies != null) {
+                    for (CpsOrderSyncPolicyDO enabledPolicy : allEnabledPolicies) {
+                        if (enabledPolicy != null
+                                && Objects.equals(code, enabledPolicy.getPlatformCode())
+                                && enabledPolicy.getVendorCode() != null
+                                && !enabledPolicy.getVendorCode().isBlank()) {
+                            targetPolicies.put(enabledPolicy.getVendorCode(), enabledPolicy);
+                        }
+                    }
+                }
+                if (activeVendor != null && !activeVendor.isBlank() && !targetPolicies.containsKey(activeVendor)) {
+                    CpsOrderSyncPolicyDO activePolicy = policyMapper.find(code, activeVendor);
+                    if (activePolicy == null && BOOTSTRAP.contains(code)) {
+                        activePolicy = defaults(code, activeVendor);
+                        try {
+                            policyMapper.insert(activePolicy);
+                        } catch (DuplicateKeyException race) {
+                            activePolicy = policyMapper.find(code, activeVendor);
+                        }
+                    }
+                    if (activePolicy != null && Boolean.TRUE.equals(activePolicy.getEnabled())) {
+                        targetPolicies.put(activeVendor, activePolicy);
+                    }
+                }
+                for (CpsOrderSyncPolicyDO policy : targetPolicies.values()) {
+                    if (policy == null || !Boolean.TRUE.equals(policy.getEnabled()) || policy.getId() == null) {
+                        continue;
+                    }
+                    Long id = policy.getId();
+                    Integer created = transactionTemplate.execute(
+                            status -> produceLocked(id, LocalDateTime.now(ZoneId.of("Asia/Shanghai"))));
+                    count += created == null ? 0 : created;
+                }
             } catch (RuntimeException ex) {
                 org.slf4j.LoggerFactory.getLogger(getClass()).error("CPS_SYNC_PRODUCTION_FAILED platform={} category={}",
                         platform.getPlatformCode(), ex.getClass().getSimpleName());

@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.cache.annotation.Cacheable;
+import org.springframework.context.annotation.Lazy;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
@@ -57,6 +58,10 @@ public class CpsApiVendorServiceImpl implements CpsApiVendorService {
 
     @Resource
     private CpsPlatformOnboardingCacheInvalidator cacheInvalidator;
+
+    @Lazy
+    @Resource
+    private CpsApiVendorService self;
 
     @Override
     public Long createVendor(CpsApiVendorSaveReqVO createReqVO) {
@@ -189,7 +194,12 @@ public class CpsApiVendorServiceImpl implements CpsApiVendorService {
 
     @Override
     public CpsVendorConfig getVendorConfig(String vendorCode, String platformCode) {
-        CpsApiVendorDO vendorDO = getVendorByCodeAndPlatform(vendorCode, platformCode);
+        CpsApiVendorDO vendorDO = self != null
+                ? self.getVendorByCodeAndPlatform(vendorCode, platformCode)
+                : getVendorByCodeAndPlatform(vendorCode, platformCode);
+        if (vendorDO == null || !VENDOR_ENABLE_STATUS.equals(vendorDO.getStatus())) {
+            return null;
+        }
         return buildVendorConfig(vendorDO);
     }
 

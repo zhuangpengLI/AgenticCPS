@@ -916,12 +916,7 @@
 
     <!-- 选品库商品快速生成推广内容弹窗 -->
     <el-dialog v-model="linkVisible" title="生成推广内容" width="720px">
-      <el-alert
-        class="mb-16px"
-        type="info"
-        :closable="false"
-        title="运营推广链接不绑定会员。会员返利请使用登录后的商品入口。"
-      />
+      <DefaultAttributionMemberBanner compact />
       <el-form ref="linkFormRef" :model="linkForm" label-width="100px">
         <el-form-item label="商品">
           <div class="min-w-0">
@@ -955,7 +950,11 @@
         v-if="linkResult"
         class="mb-12px"
         :type="linkResult.linkStatus === 'SUCCESS' ? 'success' : 'warning'"
-        :title="linkResult.linkMessage || '已生成'"
+        :title="
+          linkResult.linkStatus === 'SUCCESS' && linkResult.attributedMemberId
+            ? `${linkResult.linkMessage || '已生成'} · 归因会员：${linkResult.attributedMemberNickname || linkResult.attributedMemberId} (ID: ${linkResult.attributedMemberId})`
+            : linkResult.linkMessage || '已生成'
+        "
         show-icon
         :closable="false"
       />
@@ -984,6 +983,7 @@ import { useClipboard } from '@vueuse/core'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useRouter } from 'vue-router'
 import { CpsAdzoneApi, type CpsAdzoneVO } from '@/api/cps/adzone'
+import DefaultAttributionMemberBanner from '@/views/cps/components/DefaultAttributionMemberBanner.vue'
 import {
   CpsGoodsSquareApi,
   type CpsGoodsSquareLinkReqVO,

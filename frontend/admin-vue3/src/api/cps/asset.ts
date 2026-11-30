@@ -47,6 +47,7 @@ export interface CpsRebateAssetPolicyVO {
   normalReminderDays: number
   largeReminderDays: number
   smsIntervalDays: number
+  defaultAttributionMemberId?: number | null
 }
 
 export interface CpsRebateAssetMigrationCheckReportVO {

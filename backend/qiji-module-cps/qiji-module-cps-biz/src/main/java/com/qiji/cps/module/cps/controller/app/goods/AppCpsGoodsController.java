@@ -131,14 +131,19 @@ public class AppCpsGoodsController {
         request.setKeyword(firstText(reqVO.getGoodsId(), reqVO.getGoodsSign()));
         request.setSearchField("goods_id");
         request.setPageNo(1);
-        request.setPageSize(1);
+        request.setPageSize(5);
         CpsGoodsSearchResult result = StringUtils.hasText(reqVO.getVendorCode())
                 ? cpsGoodsService.searchGoods(reqVO.getPlatformCode(), request, reqVO.getVendorCode())
                 : cpsGoodsService.searchGoods(reqVO.getPlatformCode(), request);
         if (result == null || result.getList() == null || result.getList().isEmpty()) {
             return success(null);
         }
-        return success(toGoodsRespVO(result.getList().get(0)));
+        CpsGoodsItem matched = selectMatchingGoodsItem(result.getList(), reqVO.getGoodsId(), reqVO.getGoodsSign());
+        AppCpsGoodsRespVO vo = toGoodsRespVO(matched);
+        if (!StringUtils.hasText(vo.getVendorCode())) {
+            vo.setVendorCode(firstText(result.getActualVendorCode(), reqVO.getVendorCode()));
+        }
+        return success(vo);
     }
 
     @PostMapping("/parse")
@@ -167,20 +172,28 @@ public class AppCpsGoodsController {
                 reqVO.getVendorCode(),
                 reqVO.getOriginalContent()
         );
-        if (result == null) {
+        if (result == null || !result.hasPromotionMaterial()) {
             return success(null);
         }
-        if (!isServiceTrackedGoodsPlatform(reqVO.getPlatformCode(), reqVO.getVendorCode())) {
-            String resolvedAdzoneId = cpsGoodsService.resolvePromotionAdzoneId(
-                    reqVO.getPlatformCode(), memberId, reqVO.getAdzoneId());
+        String actualVendorCode = firstText(
+                result.getActualVendorCode(),
+                reqVO.getVendorCode(),
+                platformClientFactory != null ? platformClientFactory.resolveActiveVendorCode(reqVO.getPlatformCode()) : null);
+        String actualAdzoneId = firstText(
+                result.getActualAdzoneId(),
+                StringUtils.hasText(actualVendorCode)
+                        ? cpsGoodsService.resolvePromotionAdzoneId(reqVO.getPlatformCode(), memberId, reqVO.getAdzoneId(), actualVendorCode)
+                        : cpsGoodsService.resolvePromotionAdzoneId(reqVO.getPlatformCode(), memberId, reqVO.getAdzoneId()));
+        if (!isServiceTrackedGoodsPlatform(reqVO.getPlatformCode(), actualVendorCode)) {
             CpsTransferRecordDO record = CpsTransferRecordDO.builder()
                     .memberId(memberId)
                     .platformCode(reqVO.getPlatformCode())
+                    .vendorCode(actualVendorCode)
                     .originalContent(firstText(reqVO.getOriginalContent(), reqVO.getGoodsId(), reqVO.getGoodsSign()))
                     .itemId(firstText(reqVO.getGoodsId(), reqVO.getGoodsSign()))
                     .promotionUrl(firstText(result.getShortUrl(), result.getLongUrl(), result.getMobileUrl()))
                     .taoCommand(result.getTpwd())
-                    .adzoneId(resolvedAdzoneId)
+                    .adzoneId(actualAdzoneId)
                     .status(1)
                     .build();
             transferRecordMapper.insert(record);
@@ -190,6 +203,7 @@ public class AppCpsGoodsController {
         vo.setPlatformCode(reqVO.getPlatformCode());
         vo.setGoodsId(reqVO.getGoodsId());
         vo.setGoodsSign(reqVO.getGoodsSign());
+        vo.setVendorCode(actualVendorCode);
         vo.setShortUrl(result.getShortUrl());
         vo.setLongUrl(result.getLongUrl());
         vo.setTpwd(result.getTpwd());
@@ -203,7 +217,7 @@ public class AppCpsGoodsController {
         vo.setCommissionRate(result.getCommissionRate());
         vo.setEstimateRebateAmount(result.getCommissionAmount());
         vo.setCouponInfo(result.getCouponInfo());
-        enrichLinkRespWithGoodsDetail(vo, reqVO);
+        enrichLinkRespWithGoodsDetail(vo, reqVO, actualVendorCode);
         return success(vo);
     }
 
@@ -238,6 +252,7 @@ public class AppCpsGoodsController {
                 vo.setCommissionRate(item.getCommissionRate());
                 vo.setMonthSales(item.getMonthSales());
                 vo.setShopName(item.getShopName());
+                vo.setVendorCode(firstText(item.getVendorCode(), result.getActualVendorCode()));
                 if (item.getCouponPrice() != null && item.getCouponPrice().compareTo(BigDecimal.ZERO) > 0) {
                     vo.setCouponInfo("券 ¥" + item.getCouponPrice().stripTrailingZeros().toPlainString());
                 }
@@ -247,7 +262,7 @@ public class AppCpsGoodsController {
         }
     }
 
-    private void enrichLinkRespWithGoodsDetail(AppCpsLinkRespVO vo, AppCpsLinkReqVO reqVO) {
+    private void enrichLinkRespWithGoodsDetail(AppCpsLinkRespVO vo, AppCpsLinkReqVO reqVO, String effectiveVendorCode) {
         if (vo.getCouponPrice() == null && StringUtils.hasText(vo.getCouponInfo())) {
             BigDecimal parsed = extractCouponAmount(vo.getCouponInfo());
             if (parsed != null) {
@@ -261,11 +276,14 @@ public class AppCpsGoodsController {
         try {
             CpsGoodsSearchRequest request = new CpsGoodsSearchRequest();
             request.setKeyword(keyword);
+            request.setSearchField("goods_id");
             request.setPageNo(1);
             request.setPageSize(1);
-            CpsGoodsSearchResult result = cpsGoodsService.searchGoods(reqVO.getPlatformCode(), request);
+            CpsGoodsSearchResult result = StringUtils.hasText(effectiveVendorCode)
+                    ? cpsGoodsService.searchGoods(reqVO.getPlatformCode(), request, effectiveVendorCode)
+                    : cpsGoodsService.searchGoods(reqVO.getPlatformCode(), request);
             if (result != null && result.getList() != null && !result.getList().isEmpty()) {
-                CpsGoodsItem item = result.getList().get(0);
+                CpsGoodsItem item = selectMatchingGoodsItem(result.getList(), reqVO.getGoodsId(), reqVO.getGoodsSign());
                 if (!StringUtils.hasText(vo.getTitle())) {
                     vo.setTitle(item.getTitle());
                 }
@@ -291,6 +309,21 @@ public class AppCpsGoodsController {
         } catch (Exception ignored) {
             // 安全降级
         }
+    }
+
+    private CpsGoodsItem selectMatchingGoodsItem(List<CpsGoodsItem> items, String goodsId, String goodsSign) {
+        for (CpsGoodsItem item : items) {
+            if (item == null) {
+                continue;
+            }
+            if (StringUtils.hasText(goodsId) && goodsId.equals(item.getGoodsId())) {
+                return item;
+            }
+            if (StringUtils.hasText(goodsSign) && goodsSign.equals(item.getGoodsSign())) {
+                return item;
+            }
+        }
+        return items.get(0);
     }
 
     private BigDecimal extractCouponAmount(String text) {

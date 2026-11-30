@@ -13,6 +13,7 @@ import com.qiji.cps.module.cps.dal.dataobject.rebate.CpsRebateAssetLedgerDO;
 import com.qiji.cps.module.cps.dal.dataobject.rebate.CpsRebateAssetPolicyDO;
 import com.qiji.cps.module.cps.dal.dataobject.rebate.CpsRebateDebtDO;
 import com.qiji.cps.module.cps.dal.dataobject.rebate.CpsRebateAssetMigrationCheckArchiveDO;
+import com.qiji.cps.module.cps.service.rebate.CpsDefaultAttributionMemberService;
 import com.qiji.cps.module.cps.service.rebate.asset.CpsAssetOperatorContext;
 import com.qiji.cps.module.cps.service.rebate.asset.CpsDebtAdjustAction;
 import com.qiji.cps.module.cps.service.rebate.asset.CpsRebateAssetQueryService;
@@ -50,6 +51,8 @@ public class CpsRebateAssetController {
     private CpsRebateAssetMigrationService migrationService;
     @Resource
     private CpsRebateAssetMigrationCheckService migrationCheckService;
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CpsDefaultAttributionMemberService defaultAttributionMemberService;
 
     @GetMapping("/policy")
     @Operation(summary = "获取当前租户资产策略")
@@ -109,6 +112,9 @@ public class CpsRebateAssetController {
                 .normalReminderDays(reqVO.getNormalReminderDays())
                 .largeReminderDays(reqVO.getLargeReminderDays())
                 .smsIntervalDays(reqVO.getSmsIntervalDays()).build());
+        if (defaultAttributionMemberService != null) {
+            defaultAttributionMemberService.saveDefaultAttributionMember(reqVO.getDefaultAttributionMemberId());
+        }
         return success(true);
     }
 

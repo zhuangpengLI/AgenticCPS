@@ -2,6 +2,7 @@ package com.qiji.cps.module.cps.service.goods;
 
 import com.qiji.cps.module.cps.client.CpsPlatformClient;
 import com.qiji.cps.module.cps.client.CpsPlatformClientFactory;
+import com.qiji.cps.module.cps.client.CpsVendorRouteContext;
 import com.qiji.cps.module.cps.client.dto.*;
 import com.qiji.cps.module.cps.dal.dataobject.adzone.CpsAdzoneDO;
 import com.qiji.cps.module.cps.dal.dataobject.platform.CpsPlatformDO;
@@ -166,6 +167,9 @@ public class CpsGoodsServiceImpl implements CpsGoodsService {
         linkRequest.setDefaultAdzone(adzoneContext.defaultAdzone());
         linkRequest.setOriginalContent(originalContent);
         linkRequest.setPropagateVendorError(propagateVendorError);
+        if (CpsVendorRouteContext.isStrict()) {
+            linkRequest.setStrictVendor(Boolean.TRUE);
+        }
         String vendor = platformClientFactory.resolveActiveVendorCode(platformCode);
         String trackingToken = memberId!=null && CpsPromotionAttributionService.supports(platformCode,vendor)
                 ? promotionAttributionService.newToken() : null;
@@ -178,8 +182,17 @@ public class CpsGoodsServiceImpl implements CpsGoodsService {
         }
 
         CpsPromotionLinkResult result = client.generatePromotionLink(linkRequest);
-        if(trackingToken!=null) promotionAttributionService.record(memberId,platformCode,vendor,goodsId,
-                linkRequest.getAdzoneId(),trackingToken,result);
+        if (trackingToken != null && result != null) {
+            String actualVendor = StringUtils.hasText(result.getActualVendorCode()) ? result.getActualVendorCode() : vendor;
+            String actualAdzoneId = StringUtils.hasText(result.getActualAdzoneId()) ? result.getActualAdzoneId() : linkRequest.getAdzoneId();
+            if (CpsPromotionAttributionService.supports(platformCode, actualVendor)) {
+                Long recordId = promotionAttributionService.record(memberId, platformCode, actualVendor, goodsId,
+                        actualAdzoneId, trackingToken, result);
+                if (recordId != null) {
+                    result.setAttributionRecordId(recordId);
+                }
+            }
+        }
         return result;
     }
 

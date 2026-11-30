@@ -373,6 +373,11 @@
     </el-dialog>
 
     <el-dialog v-model="promotionVisible" title="生成活动推广内容" width="720px">
+      <DefaultAttributionMemberBanner
+        compact
+        @loaded="handleDefaultMemberLoaded"
+        @updated="handleDefaultMemberUpdated"
+      />
       <el-form
         ref="promotionFormRef"
         :model="promotionForm"
@@ -397,7 +402,7 @@
             reserve-keyword
             clearable
             class="w-full"
-            placeholder="请输入会员昵称或手机号"
+            placeholder="留空默认使用管理端默认归因会员，也可搜索指定其他会员"
             :remote-method="searchMemberOptions"
             :loading="memberLoading"
             @visible-change="handleMemberDropdownVisible"
@@ -508,6 +513,8 @@
 import { useClipboard } from '@vueuse/core'
 import type { FormInstance, FormRules } from 'element-plus'
 import { CpsAdzoneApi, type CpsAdzoneVO } from '@/api/cps/adzone'
+import { getDefaultAttributionMember, type CpsDefaultAttributionMemberVO } from '@/api/cps/rebate'
+import DefaultAttributionMemberBanner from '@/views/cps/components/DefaultAttributionMemberBanner.vue'
 import { getUserPage, type UserVO } from '@/api/member/user/index'
 import {
   ACTIVITY_BILLING_TYPE_OPTIONS,
@@ -570,15 +577,28 @@ const promotionResult = ref<CpsRebateActivityPromotionRespVO>()
 const adzoneLoading = ref(false)
 const adzoneOptions = ref<CpsAdzoneVO[]>([])
 const memberLoading = ref(false)
-const memberOptions = ref<UserVO[]>([])
+type MemberOption = UserVO & { id: number }
+const memberOptions = ref<MemberOption[]>([])
+const defaultAttributionMember = ref<CpsDefaultAttributionMemberVO>()
 const promotionForm = reactive<CpsRebateActivityPromotionReqVO>({
   activityId: undefined as unknown as number,
-  memberId: undefined as unknown as number,
+  memberId: undefined,
   adzoneId: undefined,
   channelTag: ''
 })
 const promotionFormRules = reactive<FormRules>({
-  memberId: [{ required: true, message: '请选择会员', trigger: 'change' }]
+  memberId: [
+    {
+      validator: (_rule, value, callback) => {
+        if (value || defaultAttributionMember.value?.configured) {
+          callback()
+          return
+        }
+        callback(new Error('请选择会员或先配置默认归因会员'))
+      },
+      trigger: 'change'
+    }
+  ]
 })
 const sortOptions = [
   { label: '热门', value: 'hot' },
@@ -979,6 +999,35 @@ const promotionActionLabel = (item: CpsRebateActivityCenterCardVO) => {
   return '查看状态'
 }
 
+const applyDefaultAttributionMember = (info?: CpsDefaultAttributionMemberVO, forceOverwrite = false) => {
+  defaultAttributionMember.value = info
+  if (info?.configured && info.memberId) {
+    if (!memberOptions.value.some((option) => option.id === info.memberId)) {
+      memberOptions.value = [
+        {
+          id: info.memberId,
+          nickname: info.nickname,
+          mobile: info.mobile
+        } as MemberOption,
+        ...memberOptions.value
+      ]
+    }
+    if (forceOverwrite || !promotionForm.memberId) {
+      promotionForm.memberId = info.memberId
+    }
+  } else if (forceOverwrite) {
+    promotionForm.memberId = undefined
+  }
+}
+
+const handleDefaultMemberLoaded = (info: CpsDefaultAttributionMemberVO) => {
+  applyDefaultAttributionMember(info, false)
+}
+
+const handleDefaultMemberUpdated = (info: CpsDefaultAttributionMemberVO) => {
+  applyDefaultAttributionMember(info, true)
+}
+
 const openPromotionDialog = async (item: CpsRebateActivityCenterCardVO) => {
   selectedActivity.value = item
   promotionResult.value = undefined
@@ -989,7 +1038,12 @@ const openPromotionDialog = async (item: CpsRebateActivityCenterCardVO) => {
     channelTag: ''
   })
   promotionVisible.value = true
-  await loadAdzoneOptions(item.platformCode)
+  await Promise.all([
+    loadAdzoneOptions(item.platformCode),
+    getDefaultAttributionMember()
+      .then((info) => applyDefaultAttributionMember(info, false))
+      .catch(() => undefined)
+  ])
 }
 
 const handleGeneratePromotion = async () => {
@@ -1163,7 +1217,9 @@ const searchMemberOptions = async (keyword: string) => {
       mobile: /^\d+$/.test(queryText || '') ? queryText : undefined,
       nickname: queryText && !/^\d+$/.test(queryText) ? queryText : undefined
     })
-    memberOptions.value = data?.list || []
+    memberOptions.value = ((data?.list || []) as UserVO[]).filter(
+      (item): item is MemberOption => typeof item.id === 'number'
+    )
   } finally {
     memberLoading.value = false
   }

@@ -17,6 +17,7 @@ import com.qiji.cps.module.cps.service.activity.CpsRebateActivityService;
 import com.qiji.cps.module.cps.service.activity.CpsRebateActivitySyncRequest;
 import com.qiji.cps.module.cps.service.activity.CpsRebateActivitySyncResult;
 import com.qiji.cps.module.cps.service.activity.CpsRebateActivitySyncServiceImpl;
+import com.qiji.cps.module.cps.service.rebate.CpsDefaultAttributionMemberService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -48,6 +49,9 @@ public class CpsRebateActivityController {
 
     @Resource
     private CpsRebateActivitySyncServiceImpl activitySyncService;
+
+    @org.springframework.beans.factory.annotation.Autowired(required = false)
+    private CpsDefaultAttributionMemberService defaultAttributionMemberService;
 
     @PostMapping("/create")
     @Operation(summary = "创建返利活动")
@@ -119,7 +123,11 @@ public class CpsRebateActivityController {
     @PreAuthorize("@ss.hasPermission('cps:rebate-activity:query')")
     public CommonResult<CpsRebateActivityPromotionRespVO> generatePromotionContent(
             @Valid @RequestBody CpsRebateActivityPromotionReqVO reqVO) {
-        return success(activityService.generatePromotionContent(reqVO, reqVO.getMemberId()));
+        Long effectiveMemberId = reqVO.getMemberId();
+        if (effectiveMemberId == null && defaultAttributionMemberService != null) {
+            effectiveMemberId = defaultAttributionMemberService.resolveDefaultAttributionMemberId();
+        }
+        return success(activityService.generatePromotionContent(reqVO, effectiveMemberId));
     }
 
     @PostMapping("/sync")

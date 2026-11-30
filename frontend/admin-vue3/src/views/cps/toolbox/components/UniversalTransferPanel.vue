@@ -84,7 +84,7 @@
         <template v-if="formData.platformCode === 'auto'">
           <span>⚡ 平台模式：智能自动识别</span>
           <span>API 供应商：各平台已配置主供应商</span>
-          <span>推广位：未指定时使用平台默认推广位；会员返利请使用登录后的商品入口。</span>
+          <span>推广位：未指定时使用平台默认推广位；已配置默认归因会员时自动归因返利。</span>
           <el-tag size="small" type="success" effect="plain">全自动零配置转链</el-tag>
         </template>
         <template v-else>
@@ -248,9 +248,19 @@
                 返利 {{ formatMoney(row.rebate?.estimateRebateAmount || row.rebate?.commissionAmount) }}
               </span>
             </div>
-            <el-tag :type="row.status === 'SUCCESS' ? 'success' : 'warning'" effect="plain" size="small">
-              {{ statusText(row.status) }}
-            </el-tag>
+            <div class="flex flex-wrap items-center gap-4px">
+              <el-tag :type="row.status === 'SUCCESS' ? 'success' : 'warning'" effect="plain" size="small">
+                {{ statusText(row.status) }}
+              </el-tag>
+              <el-tag
+                v-if="row.rebate?.attributedMemberId"
+                type="success"
+                effect="plain"
+                size="small"
+              >
+                归因：{{ row.rebate.attributedMemberNickname || `ID:${row.rebate.attributedMemberId}` }}
+              </el-tag>
+            </div>
           </div>
         </div>
 

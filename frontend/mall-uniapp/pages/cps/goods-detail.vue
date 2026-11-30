@@ -176,6 +176,7 @@
       platformCode: goods.platformCode,
       goodsId: goods.goodsId,
       goodsSign: goods.goodsSign,
+      vendorCode: goods.vendorCode || state.query.vendorCode || undefined,
       title: goods.title,
       mainPic: goods.mainPic,
       originalPrice: goods.originalPrice,

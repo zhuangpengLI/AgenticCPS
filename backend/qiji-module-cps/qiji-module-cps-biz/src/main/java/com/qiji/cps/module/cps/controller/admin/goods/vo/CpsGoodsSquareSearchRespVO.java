@@ -26,4 +26,19 @@ public class CpsGoodsSquareSearchRespVO {
     @Schema(description = "每页大小")
     private Integer pageSize;
 
+    @Schema(description = "请求的供应商编码（空表示自动路由）")
+    private String requestedVendorCode;
+
+    @Schema(description = "实际执行并返回结果的供应商编码")
+    private String actualVendorCode;
+
+    @Schema(description = "路由模式：STRICT / AUTO / LOCAL_THEME")
+    private String routeMode;
+
+    @Schema(description = "是否发生备用供应商回退")
+    private Boolean fallbackUsed;
+
+    @Schema(description = "回退或降级原因")
+    private String fallbackReason;
+
 }

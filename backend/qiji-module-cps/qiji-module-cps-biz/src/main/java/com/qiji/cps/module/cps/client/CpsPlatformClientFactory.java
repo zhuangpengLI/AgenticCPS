@@ -181,21 +181,40 @@ public class CpsPlatformClientFactory {
      */
     public String resolveOrderSyncVendorCode(String platformCode) {
         List<CpsApiVendorDO> enabled = vendorService.getEnabledVendorsByPlatform(platformCode);
-        if (enabled.isEmpty()) {
+        if (enabled == null || enabled.isEmpty()) {
             return null;
         }
-        String active = resolveActiveVendorCode(platformCode);
-        List<CpsApiVendorDO> candidates = enabled.stream()
-                .sorted(Comparator.comparing(vendor -> !vendor.getVendorCode().equals(active)))
-                .toList();
-        for (CpsApiVendorDO candidate : candidates) {
-            CpsApiVendorClient client = getVendorClient(candidate.getVendorCode(), platformCode);
-            if (client != null && client.getCapabilities().contains(CpsVendorCapability.ORDER_QUERY)) {
-                return candidate.getVendorCode();
-            }
+        List<String> vendorCodes = filterOrderSyncVendorCodes(platformCode, enabled);
+        if (vendorCodes.isEmpty()) {
+            throw CpsVendorException.capabilityUnsupported(enabled.getFirst().getVendorCode(),
+                    platformCode, CpsVendorCapability.ORDER_QUERY);
         }
-        throw CpsVendorException.capabilityUnsupported(candidates.getFirst().getVendorCode(),
-                platformCode, CpsVendorCapability.ORDER_QUERY);
+        return vendorCodes.getFirst();
+    }
+
+    /**
+     * 返回当前租户下某平台所有已启用且具备 ORDER_QUERY 能力的供应商列表（激活供应商优先）。
+     * 用于切换默认供应商后仍保留历史供应商订单与售后追踪。
+     */
+    public List<String> resolveOrderSyncVendorCodes(String platformCode) {
+        List<CpsApiVendorDO> enabled = vendorService.getEnabledVendorsByPlatform(platformCode);
+        if (enabled == null || enabled.isEmpty()) {
+            return List.of();
+        }
+        return filterOrderSyncVendorCodes(platformCode, enabled);
+    }
+
+    private List<String> filterOrderSyncVendorCodes(String platformCode, List<CpsApiVendorDO> enabled) {
+        String active = resolveActiveVendorCode(platformCode);
+        return enabled.stream()
+                .sorted(Comparator.comparing(vendor -> !vendor.getVendorCode().equals(active)))
+                .map(CpsApiVendorDO::getVendorCode)
+                .distinct()
+                .filter(vendorCode -> {
+                    CpsApiVendorClient client = getVendorClient(vendorCode, platformCode);
+                    return client != null && client.getCapabilities().contains(CpsVendorCapability.ORDER_QUERY);
+                })
+                .toList();
     }
 
     /**
@@ -221,6 +240,21 @@ public class CpsPlatformClientFactory {
                 vendorCodeOverride.remove();
             }
         }
+    }
+
+    /**
+     * 在当前线程中以严格指定模式使用目标供应商执行回调（禁止适配器隐式回退到其他供应商）。
+     */
+    public <T> T withStrictVendorCode(String vendorCode, Supplier<T> supplier) {
+        boolean strict = StringUtils.hasText(vendorCode);
+        return CpsVendorRouteContext.runStrict(strict, () -> withVendorCode(vendorCode, supplier));
+    }
+
+    /**
+     * 当前线程是否处于严格指定供应商模式。
+     */
+    public boolean isStrictVendorMode() {
+        return CpsVendorRouteContext.isStrict();
     }
 
     public String resolveActiveVendorCode(String platformCode) {

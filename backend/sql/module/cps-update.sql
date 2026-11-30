@@ -2624,7 +2624,15 @@ WHERE NOT EXISTS (
   SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.14' AND `schema_update_time` = '2026-11-24 23:49:30'
 );
 
-
+-- ============================================================
+-- 修改时间：2026-11-30 12:05:34
+-- 目的：cps_rebate_asset_policy新增default_attribution_member_id以支持管理端默认归因会员配置
+-- ============================================================
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.17', '2026-11-30 12:05:34', 'cps-update.sql', 'cps_rebate_asset_policy新增default_attribution_member_id以支持管理端默认归因会员配置', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (
+  SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.17' AND `schema_update_time` = '2026-11-30 12:05:34'
+);
 
 SET FOREIGN_KEY_CHECKS = 1;
 -- Autonomous multi-platform order pipeline v2.1.15
@@ -2915,3 +2923,22 @@ SELECT 'cps', 'v2.1.16', '2026-11-27 16:36:00', 'cps-update.sql', '允许cps_tra
 WHERE NOT EXISTS (
   SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.16' AND `schema_update_time` = '2026-11-27 16:36:00'
 );
+
+
+-- ============================================================
+-- 修改时间：2026-11-30 12:05:00
+-- 目的：cps_rebate_asset_policy 新增 default_attribution_member_id 列，支持管理端配置默认归因会员
+-- ============================================================
+SET @cps_default_member_ddl := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'cps_rebate_asset_policy'
+      AND column_name = 'default_attribution_member_id'
+  ),
+  'SELECT 1',
+  'ALTER TABLE `cps_rebate_asset_policy` ADD COLUMN `default_attribution_member_id` bigint DEFAULT NULL COMMENT ''管理端默认归因会员ID'' AFTER `sms_interval_days`'
+);
+PREPARE cps_default_member_stmt FROM @cps_default_member_ddl;
+EXECUTE cps_default_member_stmt;
+DEALLOCATE PREPARE cps_default_member_stmt;

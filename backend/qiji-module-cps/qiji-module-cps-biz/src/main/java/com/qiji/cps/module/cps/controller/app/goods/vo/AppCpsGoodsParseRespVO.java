@@ -72,4 +72,7 @@ public class AppCpsGoodsParseRespVO {
     @Schema(description = "店铺名称")
     private String shopName;
 
+    @Schema(description = "解析/查询到的供应商来源编码")
+    private String vendorCode;
+
 }

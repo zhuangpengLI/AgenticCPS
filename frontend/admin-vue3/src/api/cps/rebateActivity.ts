@@ -161,7 +161,7 @@ export interface CpsRebateActivitySyncRespVO {
 
 export interface CpsRebateActivityPromotionReqVO {
   activityId: number
-  memberId: number
+  memberId?: number
   adzoneId?: string
   channelTag?: string
 }

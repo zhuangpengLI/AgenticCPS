@@ -294,6 +294,29 @@ class CpsPlatformClientFactoryTest {
         verify(vendorService, times(3)).getEnabledVendorsByPlatform("taobao");
     }
 
+    @Test
+    @DisplayName("withStrictVendorCode 应设置严格模式并在结束后清理")
+    void withStrictVendorCode_setsStrictModeAndRestores() {
+        assertFalse(factory.isStrictVendorMode());
+        boolean inside = factory.withStrictVendorCode("official", () -> {
+            assertEquals("official", factory.resolveActiveVendorCode("taobao"));
+            return factory.isStrictVendorMode();
+        });
+        assertTrue(inside);
+        assertFalse(factory.isStrictVendorMode());
+    }
+
+    @Test
+    @DisplayName("resolveOrderSyncVendorCodes 返回全部已启用且支持查单的供应商且默认优先")
+    void resolveOrderSyncVendorCodes_returnsAllCapableEnabledVendorsWithActiveFirst() throws Exception {
+        registerSearchOnlyOfficialVendor();
+        when(platformService.getPlatformByCode("taobao")).thenReturn(platformWithActiveVendor("haodanku"));
+        when(vendorService.getEnabledVendorsByPlatform("taobao")).thenReturn(List.of(
+                enabledVendor("dataoke"), enabledVendor("official"), enabledVendor("haodanku")));
+
+        assertEquals(List.of("haodanku", "dataoke"), factory.resolveOrderSyncVendorCodes("taobao"));
+    }
+
     private CpsPlatformDO platformWithActiveVendor(String vendorCode) {
         return CpsPlatformDO.builder().platformCode("taobao").activeVendorCode(vendorCode).build();
     }

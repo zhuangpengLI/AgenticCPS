@@ -116,6 +116,7 @@
         platformCode: parsed.data.platformCode || content.value.platformCode,
         goodsId: parsed.data.goodsId,
         goodsSign: parsed.data.goodsSign,
+        vendorCode: parsed.data.vendorCode || undefined,
         originalContent,
       });
       if (linked?.code !== 0 || !linked.data) {

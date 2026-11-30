@@ -3,10 +3,13 @@ package com.qiji.cps.module.cps.controller.admin.rebate;
 import com.qiji.cps.framework.common.pojo.CommonResult;
 import com.qiji.cps.framework.common.pojo.PageResult;
 import com.qiji.cps.framework.common.util.object.BeanUtils;
+import com.qiji.cps.module.cps.controller.admin.rebate.vo.CpsDefaultAttributionMemberRespVO;
+import com.qiji.cps.module.cps.controller.admin.rebate.vo.CpsDefaultAttributionMemberSaveReqVO;
 import com.qiji.cps.module.cps.controller.admin.rebate.vo.CpsRebateConfigPageReqVO;
 import com.qiji.cps.module.cps.controller.admin.rebate.vo.CpsRebateConfigRespVO;
 import com.qiji.cps.module.cps.controller.admin.rebate.vo.CpsRebateConfigSaveReqVO;
 import com.qiji.cps.module.cps.dal.dataobject.rebate.CpsRebateConfigDO;
+import com.qiji.cps.module.cps.service.rebate.CpsDefaultAttributionMemberService;
 import com.qiji.cps.module.cps.service.rebate.CpsRebateConfigService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.Parameter;
@@ -34,6 +37,9 @@ public class CpsRebateConfigController {
 
     @Resource
     private CpsRebateConfigService rebateConfigService;
+
+    @Resource
+    private CpsDefaultAttributionMemberService defaultAttributionMemberService;
 
     @PostMapping("/create")
     @Operation(summary = "创建返利配置")
@@ -82,6 +88,21 @@ public class CpsRebateConfigController {
     public CommonResult<List<CpsRebateConfigRespVO>> getEnabledRebateConfigList() {
         List<CpsRebateConfigDO> list = rebateConfigService.getEnabledRebateConfigList();
         return success(BeanUtils.toBean(list, CpsRebateConfigRespVO.class));
+    }
+
+    @GetMapping("/default-attribution-member")
+    @Operation(summary = "获取管理端默认归因会员配置")
+    @PreAuthorize("@ss.hasAnyPermissions('cps:rebate-config:query','cps:goods-square:query','cps:goods-square:link','cps:goods-rebate-query:query','cps:rebate-activity:query','cps:rebate-asset-policy:query')")
+    public CommonResult<CpsDefaultAttributionMemberRespVO> getDefaultAttributionMember() {
+        return success(defaultAttributionMemberService.getDefaultAttributionMember());
+    }
+
+    @PutMapping("/default-attribution-member")
+    @Operation(summary = "设置管理端默认归因会员")
+    @PreAuthorize("@ss.hasAnyPermissions('cps:rebate-config:update','cps:rebate-asset-policy:update')")
+    public CommonResult<CpsDefaultAttributionMemberRespVO> saveDefaultAttributionMember(
+            @Valid @RequestBody CpsDefaultAttributionMemberSaveReqVO reqVO) {
+        return success(defaultAttributionMemberService.saveDefaultAttributionMember(reqVO.getMemberId()));
     }
 
 }

@@ -5,6 +5,7 @@ import com.qiji.cps.module.cps.client.CpsPlatformClient;
 import com.qiji.cps.module.cps.client.CpsPlatformClientFactory;
 import com.qiji.cps.module.cps.client.CpsVendorCapability;
 import com.qiji.cps.module.cps.client.CpsVendorException;
+import com.qiji.cps.module.cps.client.CpsVendorRouteContext;
 import com.qiji.cps.module.cps.client.dto.*;
 import com.qiji.cps.module.cps.enums.CpsPlatformCodeEnum;
 import com.qiji.cps.module.cps.enums.CpsVendorCodeEnum;
@@ -63,6 +64,10 @@ public class ElemePlatformClientAdapter implements CpsPlatformClient {
 
     @Override
     public CpsPromotionLinkResult generatePromotionLink(CpsPromotionLinkRequest request) {
+        boolean strict = (request != null && Boolean.TRUE.equals(request.getStrictVendor()))
+                || CpsVendorRouteContext.isStrict()
+                || factory.isStrictVendorMode();
+        String routeMode = strict ? "STRICT" : "AUTO";
         CpsApiVendorClient vendor = factory.getActiveVendorClient(getPlatformCode());
         CpsVendorConfig config = factory.getActiveVendorConfig(getPlatformCode());
         if (vendor == null || config == null) {
@@ -70,31 +75,51 @@ public class ElemePlatformClientAdapter implements CpsPlatformClient {
             return null;
         }
 
+        String primaryVendorCode = vendor.getVendorCode() != null && !vendor.getVendorCode().isBlank()
+                ? vendor.getVendorCode() : config.getVendorCode();
         CpsVendorException primaryVendorEx = null;
         CpsPromotionLinkResult result = null;
         try {
             result = vendor.generatePromotionLink(request, config);
         } catch (CpsVendorException e) {
             primaryVendorEx = e;
-            log.warn("[淘宝闪购适配器] 主供应商 {} 转链失败: {}", vendor.getVendorCode(), e.getMessage());
+            log.warn("[淘宝闪购适配器] 主供应商 {} 转链失败: {}", primaryVendorCode, e.getMessage());
         } catch (Exception e) {
-            log.warn("[淘宝闪购适配器] 主供应商 {} 转链异常: {}", vendor.getVendorCode(), e.getMessage());
+            log.warn("[淘宝闪购适配器] 主供应商 {} 转链异常: {}", primaryVendorCode, e.getMessage());
         }
 
         if (result != null && hasPromotionMaterial(result)) {
+            result.setRequestedVendorCode(primaryVendorCode);
+            result.setActualVendorCode(primaryVendorCode);
+            result.setActualAdzoneId(request == null ? null : request.getAdzoneId());
+            result.setRouteMode(routeMode);
+            result.setFallbackUsed(false);
             return result;
         }
 
-        // 若主供应商转链未返回有效内容，尝试使用备用供应商兜底
-        String fallbackVendorCode = resolveFallbackVendorCode(vendor.getVendorCode());
+        if (strict) {
+            if (primaryVendorEx != null && request != null && request.isPropagateVendorError()) {
+                throw primaryVendorEx;
+            }
+            return null;
+        }
+
+        // 自动路由模式：若主供应商转链未返回有效内容，尝试使用已启用的备用供应商兜底
+        String fallbackVendorCode = resolveFallbackVendorCode(primaryVendorCode);
         CpsApiVendorClient fallbackVendor = factory.getVendorClient(fallbackVendorCode, getPlatformCode());
         CpsVendorConfig fallbackConfig = factory.getVendorConfig(fallbackVendorCode, getPlatformCode());
         if (fallbackVendor != null && fallbackConfig != null) {
             log.info("[淘宝闪购适配器] 主供应商 {} 转链未返回有效信息，尝试备用供应商 {} 兜底",
-                    vendor.getVendorCode(), fallbackVendorCode);
+                    primaryVendorCode, fallbackVendorCode);
             try {
                 CpsPromotionLinkResult fallbackResult = fallbackVendor.generatePromotionLink(request, fallbackConfig);
                 if (fallbackResult != null && hasPromotionMaterial(fallbackResult)) {
+                    fallbackResult.setRequestedVendorCode(primaryVendorCode);
+                    fallbackResult.setActualVendorCode(fallbackVendorCode);
+                    fallbackResult.setActualAdzoneId(request == null ? null : request.getAdzoneId());
+                    fallbackResult.setRouteMode("AUTO");
+                    fallbackResult.setFallbackUsed(true);
+                    fallbackResult.setFallbackReason(primaryVendorEx != null ? "PRIMARY_LINK_VENDOR_ERROR" : "PRIMARY_NO_PROMOTION_MATERIAL");
                     return fallbackResult;
                 }
             } catch (Exception e) {
@@ -102,7 +127,7 @@ public class ElemePlatformClientAdapter implements CpsPlatformClient {
             }
         }
 
-        if (primaryVendorEx != null && request.isPropagateVendorError()) {
+        if (primaryVendorEx != null && request != null && request.isPropagateVendorError()) {
             throw primaryVendorEx;
         }
         return result;

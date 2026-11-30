@@ -30,14 +30,14 @@ public class CpsPromotionAttributionService {
                 || ("meituan".equals(platform) && "official".equals(vendor))
                 || ("pdd".equals(platform) && ("haodanku".equals(vendor) || "dataoke".equals(vendor)));
     }
-    public void record(Long member,String platform,String vendor,String goods,String adzone,String token,CpsPromotionLinkResult result) {
+    public Long record(Long member,String platform,String vendor,String goods,String adzone,String token,CpsPromotionLinkResult result) {
         if(member==null || member<=0 || !supports(platform,vendor) || token==null || !token.matches("[a-z0-9]{14}"))
             throw new IllegalArgumentException("Invalid trusted promotion attribution");
-        if(result==null) return;
+        if(result==null) return null;
         String promotionUrl=java.util.stream.Stream.of(result.getLongUrl(),result.getShortUrl(),result.getMobileUrl())
                 .filter(value->value!=null && !value.isBlank()).findFirst().orElse(null);
         String taoCommand = (result.getTpwd() != null && !result.getTpwd().isBlank()) ? result.getTpwd() : null;
-        if(promotionUrl==null && taoCommand==null) return;
+        if(promotionUrl==null && taoCommand==null) return null;
         CpsTransferRecordDO record=CpsTransferRecordDO.builder().memberId(member).platformCode(platform).vendorCode(vendor)
                 .itemId(goods).adzoneId(adzone).attributionType("GOODS_TRACKING").attributionToken(token)
                 .promotionUrl(promotionUrl)
@@ -45,5 +45,6 @@ public class CpsPromotionAttributionService {
                 .status(1).expireTime(LocalDateTime.now().plusDays(30)).build();
         record.setTenantId(TenantContextHolder.getRequiredTenantId());
         mapper.insert(record);
+        return record.getId();
     }
 }

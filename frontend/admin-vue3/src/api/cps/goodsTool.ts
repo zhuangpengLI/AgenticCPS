@@ -27,6 +27,8 @@ export interface CpsGoodsRebateQueryRespVO {
     estimateRebateAmount?: number
     usedAdzoneId?: string
     usedVendorCode?: string
+    attributedMemberId?: number
+    attributedMemberNickname?: string
   }
   links?: {
     shortUrl?: string

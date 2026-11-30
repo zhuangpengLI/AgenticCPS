@@ -9,7 +9,7 @@
         <Icon icon="ep:tools" class="mr-5px" /> 进入返利工具箱
       </el-button>
     </div>
-    <el-alert class="mb-16px" type="info" :closable="false" title="运营推广链接不绑定会员。会员返利请使用登录后的商品入口。" />
+    <DefaultAttributionMemberBanner />
     <el-form ref="formRef" :model="formData" :rules="formRules" label-width="90px">
       <el-row :gutter="16">
         <el-col :xs="24" :sm="12" :lg="6">
@@ -162,6 +162,16 @@
           <el-descriptions-item label="API供应商">
             {{ vendorLabel(result.rebate?.usedVendorCode || formData.vendorCode) }}
           </el-descriptions-item>
+          <el-descriptions-item label="归因会员">
+            <el-tag v-if="result.rebate?.attributedMemberId" type="success" size="small">
+              {{
+                result.rebate.attributedMemberNickname
+                  ? `${result.rebate.attributedMemberNickname}（ID:${result.rebate.attributedMemberId}）`
+                  : `ID:${result.rebate.attributedMemberId}`
+              }}
+            </el-tag>
+            <span v-else class="text-gray-400">未绑定（运营推广）</span>
+          </el-descriptions-item>
           <el-descriptions-item label="转链记录">
             {{ result.transferRecordId || '-' }}
           </el-descriptions-item>
@@ -195,6 +205,7 @@ import type { FormInstance, FormRules } from 'element-plus'
 import { CpsAdzoneApi, type CpsAdzoneVO } from '@/api/cps/adzone'
 import { CpsApiVendorApi, VENDOR_CODE_OPTIONS, type CpsApiVendorVO } from '@/api/cps/apiVendor'
 import { CpsPlatformApi, type CpsPlatformVO } from '@/api/cps/platform'
+import DefaultAttributionMemberBanner from '@/views/cps/components/DefaultAttributionMemberBanner.vue'
 import {
   CpsGoodsToolApi,
   type CpsGoodsRebateQueryReqVO,

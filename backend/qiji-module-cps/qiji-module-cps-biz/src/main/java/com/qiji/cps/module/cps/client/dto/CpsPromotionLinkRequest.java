@@ -82,6 +82,11 @@ public class CpsPromotionLinkRequest {
      */
     private boolean defaultAdzone;
 
+    /**
+     * 是否严格限制只调用目标供应商，禁止隐式回退到其他供应商。
+     */
+    private Boolean strictVendor;
+
     public CpsPromotionLinkRequest copyWithAdzoneId(String newAdzoneId) {
         CpsPromotionLinkRequest copy = new CpsPromotionLinkRequest();
         copy.setGoodsId(this.goodsId);
@@ -98,6 +103,7 @@ public class CpsPromotionLinkRequest {
         copy.setOriginalContent(this.originalContent);
         copy.setPropagateVendorError(this.propagateVendorError);
         copy.setDefaultAdzone(this.defaultAdzone);
+        copy.setStrictVendor(this.strictVendor);
         return copy;
     }
 

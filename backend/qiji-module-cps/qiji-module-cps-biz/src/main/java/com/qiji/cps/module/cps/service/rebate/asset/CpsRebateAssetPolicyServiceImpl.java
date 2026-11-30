@@ -1,5 +1,6 @@
 package com.qiji.cps.module.cps.service.rebate.asset;
 
+import com.baomidou.mybatisplus.core.conditions.update.LambdaUpdateWrapper;
 import com.qiji.cps.framework.tenant.core.context.TenantContextHolder;
 import com.qiji.cps.module.cps.dal.dataobject.freeze.CpsFreezeConfigDO;
 import com.qiji.cps.module.cps.dal.dataobject.rebate.CpsRebateAssetMigrationCheckArchiveDO;
@@ -104,6 +105,9 @@ public class CpsRebateAssetPolicyServiceImpl implements CpsRebateAssetPolicyServ
         policy.setLatestReadyCheckBatchNo(existing.getLatestReadyCheckBatchNo());
         policy.setReadyCheckTime(existing.getReadyCheckTime());
         policy.setMigrationApprovalRef(existing.getMigrationApprovalRef());
+        if (policy.getDefaultAttributionMemberId() == null) {
+            policy.setDefaultAttributionMemberId(existing.getDefaultAttributionMemberId());
+        }
         if (!Boolean.TRUE.equals(existing.getV2Enabled()) && Boolean.TRUE.equals(policy.getV2Enabled())) {
             validateReleaseBApproval(existing);
             CpsRebateAssetMigrationCheckReport report =
@@ -127,6 +131,29 @@ public class CpsRebateAssetPolicyServiceImpl implements CpsRebateAssetPolicyServ
         if (Boolean.TRUE.equals(policy.getReadOnly())) {
             throw new IllegalStateException("当前租户返利资产已切换为只读模式");
         }
+    }
+
+    @Override
+    public Long getDefaultAttributionMemberId() {
+        CpsRebateAssetPolicyDO policy = policyMapper.selectCurrentTenant();
+        return policy == null ? null : policy.getDefaultAttributionMemberId();
+    }
+
+    @Override
+    @Transactional(rollbackFor = Exception.class, isolation = Isolation.SERIALIZABLE)
+    public CpsRebateAssetPolicyDO updateDefaultAttributionMember(Long memberId) {
+        CpsRebateAssetPolicyDO existing = policyMapper.selectCurrentTenant();
+        if (existing == null) {
+            CpsRebateAssetPolicyDO created = defaultPolicy();
+            created.setDefaultAttributionMemberId(memberId);
+            policyMapper.insert(created);
+            return created;
+        }
+        policyMapper.update(null, new LambdaUpdateWrapper<CpsRebateAssetPolicyDO>()
+                .eq(CpsRebateAssetPolicyDO::getId, existing.getId())
+                .set(CpsRebateAssetPolicyDO::getDefaultAttributionMemberId, memberId));
+        existing.setDefaultAttributionMemberId(memberId);
+        return normalize(existing);
     }
 
     private CpsRebateAssetPolicyDO defaultPolicy() {
