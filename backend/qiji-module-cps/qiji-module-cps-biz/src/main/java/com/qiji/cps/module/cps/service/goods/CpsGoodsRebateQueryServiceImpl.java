@@ -111,6 +111,8 @@ public class CpsGoodsRebateQueryServiceImpl implements CpsGoodsRebateQueryServic
         return CpsTransferRecordDO.builder()
                 .memberId(reqVO.getMemberId())
                 .platformCode(reqVO.getPlatformCode())
+                .vendorCode(firstNonBlank(reqVO.getVendorCode(),
+                        platformClientFactory.resolveActiveVendorCode(reqVO.getPlatformCode())))
                 .originalContent(reqVO.getOriginalContent())
                 .itemId(firstNonBlank(parseResult.getGoodsId(), parseResult.getGoodsSign()))
                 .itemTitle(parseResult.getTitle())

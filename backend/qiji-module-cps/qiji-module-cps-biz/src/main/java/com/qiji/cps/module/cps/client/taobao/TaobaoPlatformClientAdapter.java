@@ -56,11 +56,13 @@ public class TaobaoPlatformClientAdapter implements CpsPlatformClient {
             return result;
         }
 
-        // 当主供应商（如大淘客选品库）搜索无结果或异常时，尝试从备选供应商（如好单库全网超级搜索）进行召回补量
-        String fallbackVendorCode = resolveFallbackVendorCode(vendor.getVendorCode());
-        CpsApiVendorClient fallbackVendor = factory.getVendorClient(fallbackVendorCode, getPlatformCode());
-        CpsVendorConfig fallbackConfig = factory.getVendorConfig(fallbackVendorCode, getPlatformCode());
-        if (fallbackVendor != null && fallbackConfig != null) {
+        // 当主供应商搜索无结果或异常时，按优先级依次尝试备选供应商召回补量
+        for (String fallbackVendorCode : resolveFallbackVendorCodes(vendor.getVendorCode())) {
+            CpsApiVendorClient fallbackVendor = factory.getVendorClient(fallbackVendorCode, getPlatformCode());
+            CpsVendorConfig fallbackConfig = factory.getVendorConfig(fallbackVendorCode, getPlatformCode());
+            if (fallbackVendor == null || fallbackConfig == null) {
+                continue;
+            }
             log.info("[淘宝适配器] 主供应商 {} 搜索结果为空，触发兜底供应商 {} 搜索补量",
                     vendor.getVendorCode(), fallbackVendorCode);
             try {
@@ -100,15 +102,18 @@ public class TaobaoPlatformClientAdapter implements CpsPlatformClient {
             return result;
         }
 
-        // 若主供应商未返回有效推广信息（如好单库未完成淘宝授权），尝试使用备用供应商（如大淘客免授权高效转链）兜底
-        String fallbackVendorCode = resolveFallbackVendorCode(vendor.getVendorCode());
-        CpsApiVendorClient fallbackVendor = factory.getVendorClient(fallbackVendorCode, getPlatformCode());
-        CpsVendorConfig fallbackConfig = factory.getVendorConfig(fallbackVendorCode, getPlatformCode());
-        if (fallbackVendor != null && fallbackConfig != null) {
+        // 若主供应商未返回有效推广信息（如官方未实现转链、好单库未完成淘宝授权），按优先级尝试备用供应商兜底
+        for (String fallbackVendorCode : resolveFallbackVendorCodes(vendor.getVendorCode())) {
+            CpsApiVendorClient fallbackVendor = factory.getVendorClient(fallbackVendorCode, getPlatformCode());
+            CpsVendorConfig fallbackConfig = factory.getVendorConfig(fallbackVendorCode, getPlatformCode());
+            if (fallbackVendor == null || fallbackConfig == null) {
+                continue;
+            }
             log.info("[淘宝适配器] 主供应商 {} 转链未返回有效信息，尝试备用供应商 {} 兜底",
                     vendor.getVendorCode(), fallbackVendorCode);
             try {
-                CpsPromotionLinkResult fallbackResult = fallbackVendor.generatePromotionLink(request, fallbackConfig);
+                CpsPromotionLinkRequest fallbackRequest = buildFallbackPromotionRequest(request, config, fallbackConfig);
+                CpsPromotionLinkResult fallbackResult = fallbackVendor.generatePromotionLink(fallbackRequest, fallbackConfig);
                 if (fallbackResult != null && hasPromotionMaterial(fallbackResult)) {
                     return fallbackResult;
                 }
@@ -123,14 +128,35 @@ public class TaobaoPlatformClientAdapter implements CpsPlatformClient {
         return result;
     }
 
-    private String resolveFallbackVendorCode(String activeVendorCode) {
+    private List<String> resolveFallbackVendorCodes(String activeVendorCode) {
         if (CpsVendorCodeEnum.DATAOKE.getCode().equals(activeVendorCode)) {
-            return CpsVendorCodeEnum.HAODANKU.getCode();
+            return List.of(CpsVendorCodeEnum.HAODANKU.getCode());
         }
         if (CpsVendorCodeEnum.HAODANKU.getCode().equals(activeVendorCode)) {
-            return CpsVendorCodeEnum.DATAOKE.getCode();
+            return List.of(CpsVendorCodeEnum.DATAOKE.getCode());
         }
-        return CpsVendorCodeEnum.HAODANKU.getCode();
+        return List.of(CpsVendorCodeEnum.DATAOKE.getCode(), CpsVendorCodeEnum.HAODANKU.getCode());
+    }
+
+    private CpsPromotionLinkRequest buildFallbackPromotionRequest(CpsPromotionLinkRequest request,
+                                                                  CpsVendorConfig primaryConfig,
+                                                                  CpsVendorConfig fallbackConfig) {
+        if (request == null || fallbackConfig == null
+                || fallbackConfig.getDefaultAdzoneId() == null
+                || fallbackConfig.getDefaultAdzoneId().isBlank()) {
+            return request;
+        }
+        boolean usingPrimaryDefaultAdzone = request.isDefaultAdzone()
+                || (request.getSpecialId() == null
+                    && request.getRelationId() == null
+                    && (request.getAdzoneId() == null || request.getAdzoneId().isBlank()
+                        || (primaryConfig != null
+                            && primaryConfig.getDefaultAdzoneId() != null
+                            && primaryConfig.getDefaultAdzoneId().equals(request.getAdzoneId()))));
+        if (!usingPrimaryDefaultAdzone || fallbackConfig.getDefaultAdzoneId().equals(request.getAdzoneId())) {
+            return request;
+        }
+        return request.copyWithAdzoneId(fallbackConfig.getDefaultAdzoneId());
     }
 
     private boolean hasPromotionMaterial(CpsPromotionLinkResult result) {

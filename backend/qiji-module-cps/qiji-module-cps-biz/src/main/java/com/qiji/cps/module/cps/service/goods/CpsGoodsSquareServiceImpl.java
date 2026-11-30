@@ -353,8 +353,11 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
     @Override
     public CpsGoodsSquareLinkRespVO generateLink(CpsGoodsSquareLinkReqVO reqVO) {
         if(reqVO.getMemberId()!=null) throw new IllegalArgumentException("UNTRUSTED_IDENTITY: memberId cannot be supplied by the request");
-        String adzoneId = goodsService.resolvePromotionAdzoneId(
-                reqVO.getPlatformCode(), reqVO.getMemberId(), reqVO.getAdzoneId());
+        String adzoneId = !StringUtils.hasText(reqVO.getAdzoneId()) && StringUtils.hasText(reqVO.getVendorCode())
+                ? goodsService.resolvePromotionAdzoneId(
+                        reqVO.getPlatformCode(), reqVO.getMemberId(), reqVO.getAdzoneId(), reqVO.getVendorCode())
+                : goodsService.resolvePromotionAdzoneId(
+                        reqVO.getPlatformCode(), reqVO.getMemberId(), reqVO.getAdzoneId());
         CpsPromotionLinkResult linkResult = goodsService.generatePromotionLink(
                 reqVO.getPlatformCode(), reqVO.getGoodsId(), reqVO.getGoodsSign(), reqVO.getMemberId(),
                 adzoneId, reqVO.getVendorCode());
@@ -367,9 +370,12 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
         }
 
         String promotionUrl = firstText(linkResult.getShortUrl(), linkResult.getLongUrl(), linkResult.getMobileUrl());
+        String effectiveVendorCode = firstText(reqVO.getVendorCode(),
+                platformClientFactory.resolveActiveVendorCode(reqVO.getPlatformCode()));
         CpsTransferRecordDO record = CpsTransferRecordDO.builder()
                 .memberId(reqVO.getMemberId())
                 .platformCode(reqVO.getPlatformCode())
+                .vendorCode(effectiveVendorCode)
                 .originalContent(reqVO.getOriginalContent())
                 .itemId(reqVO.getGoodsId())
                 .itemTitle(reqVO.getTitle())

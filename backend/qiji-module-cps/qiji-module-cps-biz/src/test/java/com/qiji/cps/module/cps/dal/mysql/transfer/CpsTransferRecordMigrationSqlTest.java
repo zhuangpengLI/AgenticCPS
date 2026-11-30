@@ -30,6 +30,22 @@ class CpsTransferRecordMigrationSqlTest {
         assertIdempotentModifyToText(updateSql, "tao_command");
     }
 
+    @Test
+    @DisplayName("cps_transfer_record.member_id 应在全量与增量脚本中允许为空以支持管理端运营转链")
+    void transferRecordMemberId_shouldAllowNullInBaselineAndUpgradeSql() throws Exception {
+        String baselineSql = compact(readSql("cps-all.sql"));
+        String updateSql = compact(readSql("cps-update.sql")).replace("''", "'");
+
+        String createTableSection = extractCreateTable(baselineSql, "cps_transfer_record");
+        assertTrue(createTableSection.contains("`member_id` bigint DEFAULT NULL"),
+                "baseline cps_transfer_record.member_id must allow NULL for non-member operational links");
+
+        String check = "table_name = 'cps_transfer_record' AND column_name = 'member_id'";
+        String alter = "ALTER TABLE `cps_transfer_record` MODIFY COLUMN `member_id` bigint DEFAULT NULL";
+        assertTrue(updateSql.contains(check), "cps-update.sql must check information_schema before altering member_id");
+        assertTrue(updateSql.contains(alter), "cps-update.sql must alter cps_transfer_record.member_id to bigint DEFAULT NULL");
+    }
+
     private void assertIdempotentModifyToText(String updateSql, String columnName) {
         String check = "table_name = 'cps_transfer_record' AND column_name = '" + columnName + "'";
         String alter = "ALTER TABLE `cps_transfer_record` MODIFY COLUMN `" + columnName + "` text";

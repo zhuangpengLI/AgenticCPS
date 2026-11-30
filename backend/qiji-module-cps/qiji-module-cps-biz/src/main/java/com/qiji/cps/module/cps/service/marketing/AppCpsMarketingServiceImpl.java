@@ -97,7 +97,7 @@ public class AppCpsMarketingServiceImpl implements AppCpsMarketingService {
         }
         return themeItemMapper.selectEnabledListByThemeId(themeId).stream()
                 .filter(item -> CpsSelectionConstants.ItemStatus.ENABLED.equals(item.getStatus()))
-                .map(this::toThemeItemResp)
+                .map(item -> toThemeItemResp(item, theme))
                 .toList();
     }
 
@@ -131,8 +131,14 @@ public class AppCpsMarketingServiceImpl implements AppCpsMarketingService {
         return StringUtils.hasText(value) && value.contains(keyword);
     }
 
-    private AppCpsMarketingSelectionThemeItemRespVO toThemeItemResp(CpsSelectionThemeItemDO item) {
-        return BeanUtils.toBean(item, AppCpsMarketingSelectionThemeItemRespVO.class);
+    private AppCpsMarketingSelectionThemeItemRespVO toThemeItemResp(CpsSelectionThemeItemDO item,
+                                                                    CpsSelectionThemeDO theme) {
+        AppCpsMarketingSelectionThemeItemRespVO respVO =
+                BeanUtils.toBean(item, AppCpsMarketingSelectionThemeItemRespVO.class);
+        if (!StringUtils.hasText(respVO.getVendorCode()) && theme != null) {
+            respVO.setVendorCode(theme.getVendorCode());
+        }
+        return respVO;
     }
 
     private AppCpsMarketingActivityRespVO toActivityResp(CpsRebateActivityDO activity, Long memberId) {

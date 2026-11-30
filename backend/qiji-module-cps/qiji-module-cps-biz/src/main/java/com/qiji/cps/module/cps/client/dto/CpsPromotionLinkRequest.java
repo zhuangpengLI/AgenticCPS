@@ -77,4 +77,28 @@ public class CpsPromotionLinkRequest {
      */
     private boolean propagateVendorError;
 
+    /**
+     * 当前推广位是否来源于平台/供应商默认配置（而非调用方显式指定或会员专属绑定）。
+     */
+    private boolean defaultAdzone;
+
+    public CpsPromotionLinkRequest copyWithAdzoneId(String newAdzoneId) {
+        CpsPromotionLinkRequest copy = new CpsPromotionLinkRequest();
+        copy.setGoodsId(this.goodsId);
+        copy.setGoodsSign(this.goodsSign);
+        copy.setTitle(this.title);
+        copy.setAdzoneId(newAdzoneId);
+        copy.setExternalId(this.externalId);
+        copy.setChannelId(this.channelId);
+        copy.setRelationId(this.relationId);
+        copy.setSpecialId(this.specialId);
+        copy.setOrderScene(this.orderScene);
+        copy.setItemLink(this.itemLink);
+        copy.setCouponUrl(this.couponUrl);
+        copy.setOriginalContent(this.originalContent);
+        copy.setPropagateVendorError(this.propagateVendorError);
+        copy.setDefaultAdzone(this.defaultAdzone);
+        return copy;
+    }
+
 }

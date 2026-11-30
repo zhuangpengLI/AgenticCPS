@@ -475,6 +475,51 @@ class CpsGoodsSquareServiceImplTest {
         assertNull(result.getTransferRecordId());
     }
 
+    @Test
+    @DisplayName("generateLink - 选品库商品未传推广位时按商品供应商解析默认推广位并记录供应商")
+    void generateLink_resolvesVendorScopedDefaultAdzoneAndPersistsVendorCode() {
+        CpsGoodsSquareLinkReqVO reqVO = new CpsGoodsSquareLinkReqVO();
+        reqVO.setPlatformCode("taobao");
+        reqVO.setGoodsId("K2grz5S3toVj65gQMTmVOFJtW-5n4WgaoHWdmBeR0mUZ");
+        reqVO.setGoodsSign("K2grz5S3toVj65gQMTmVOFJtW-5n4WgaoHWdmBeR0mUZ");
+        reqVO.setVendorCode("dataoke");
+        reqVO.setTitle("ISDIN怡思丁儿童防晒啫喱250ml");
+        reqVO.setOriginalContent("https://uland.taobao.com/item/edetail?id=K2grz5S3toVj65gQMTmVOFJtW-5n4WgaoHWdmBeR0mUZ");
+
+        when(goodsService.resolvePromotionAdzoneId("taobao", null, null, "dataoke"))
+                .thenReturn("mm_44480323_46012675_116291900443");
+        when(goodsService.generatePromotionLink("taobao",
+                "K2grz5S3toVj65gQMTmVOFJtW-5n4WgaoHWdmBeR0mUZ",
+                "K2grz5S3toVj65gQMTmVOFJtW-5n4WgaoHWdmBeR0mUZ",
+                null,
+                "mm_44480323_46012675_116291900443",
+                "dataoke"))
+                .thenReturn(CpsPromotionLinkResult.builder()
+                        .shortUrl("https://s.click.taobao.com/tUyLjOh")
+                        .longUrl("https://uland.taobao.com/coupon/edetail?e=coupon-140")
+                        .tpwd("￥cMI06hNaNX3￥")
+                        .couponInfo("满280元减140元")
+                        .actualPrice(new BigDecimal("142.00"))
+                        .commissionRate(new BigDecimal("4.50"))
+                        .commissionAmount(new BigDecimal("6.39"))
+                        .build());
+        when(transferRecordMapper.insert(any(CpsTransferRecordDO.class))).thenAnswer(invocation -> {
+            CpsTransferRecordDO record = invocation.getArgument(0);
+            record.setId(88L);
+            return 1;
+        });
+
+        var result = service.generateLink(reqVO);
+
+        ArgumentCaptor<CpsTransferRecordDO> captor = ArgumentCaptor.forClass(CpsTransferRecordDO.class);
+        verify(transferRecordMapper).insert(captor.capture());
+        assertEquals("SUCCESS", result.getLinkStatus());
+        assertEquals("mm_44480323_46012675_116291900443", result.getAdzoneId());
+        assertNull(captor.getValue().getMemberId());
+        assertEquals("dataoke", captor.getValue().getVendorCode());
+        assertEquals("mm_44480323_46012675_116291900443", captor.getValue().getAdzoneId());
+    }
+
     private CpsGoodsSquareLinkReqVO buildLinkReqVO() {
         CpsGoodsSquareLinkReqVO reqVO = new CpsGoodsSquareLinkReqVO();
         reqVO.setPlatformCode("taobao");

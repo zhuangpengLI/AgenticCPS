@@ -3729,6 +3729,9 @@ WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' A
 INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
 SELECT 'system', 'v2.0.1', '2026-11-26 23:47:17', 'system-update.sql', '清理演示任务和已移除IoT模块的定时任务及Quartz持久化调度', 'SUCCESS', 0, b'0', 'system', 'system'
 WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'system' AND `version` = 'v2.0.1' AND `schema_update_time` = '2026-11-26 23:47:17');
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.16', '2026-11-27 16:36:00', 'cps-update.sql', '允许cps_transfer_record.member_id为空以支持管理端无会员运营转链落库', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.16' AND `schema_update_time` = '2026-11-27 16:36:00');
 COMMIT;
 
 

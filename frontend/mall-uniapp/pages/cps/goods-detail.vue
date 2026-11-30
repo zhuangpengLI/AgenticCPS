@@ -161,7 +161,7 @@
     errorMessage: '',
     imageFailed: false,
     goods: null,
-    query: { platformCode: '', goodsId: '', goodsSign: '' },
+    query: { platformCode: '', goodsId: '', goodsSign: '', vendorCode: '' },
     linkLoading: false,
     showActionPopup: false,
     promotionAction: null,
@@ -243,6 +243,7 @@
         platformCode: state.goods.platformCode,
         goodsId: state.goods.goodsId,
         goodsSign: state.goods.goodsSign,
+        vendorCode: state.goods.vendorCode || state.query.vendorCode || undefined,
       });
       if (code !== 0 || !data) {
         trackCpsEvent('cps_promotion_link', {
@@ -334,6 +335,7 @@
     state.query.platformCode = decodeURIComponent(options.platformCode || '');
     state.query.goodsId = decodeURIComponent(options.goodsId || '');
     state.query.goodsSign = decodeURIComponent(options.goodsSign || '');
+    state.query.vendorCode = decodeURIComponent(options.vendorCode || '');
     getDetail();
   });
 </script>

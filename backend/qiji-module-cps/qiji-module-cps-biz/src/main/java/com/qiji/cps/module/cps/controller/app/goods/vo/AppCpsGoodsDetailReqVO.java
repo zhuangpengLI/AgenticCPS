@@ -25,6 +25,9 @@ public class AppCpsGoodsDetailReqVO {
     @Schema(description = "商品goodsSign（拼多多必填，传此字段时 goodsId 可不填）")
     private String goodsSign;
 
+    @Schema(description = "API供应商编码（可选，选品库等场景透传）")
+    private String vendorCode;
+
     @AssertTrue(message = "商品ID和goodsSign至少填写一个")
     @Schema(hidden = true)
     public boolean isGoodsIdentifierValid() {

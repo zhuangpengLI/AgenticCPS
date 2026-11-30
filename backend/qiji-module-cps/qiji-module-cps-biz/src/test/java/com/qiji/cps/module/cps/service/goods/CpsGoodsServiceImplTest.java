@@ -401,6 +401,27 @@ class CpsGoodsServiceImplTest {
         assertEquals(3, captor.getValue().getOrderScene());
     }
 
+    @Test
+    @DisplayName("generatePromotionLink - 未传推广位且无会员专属位时优先使用激活供应商默认 PID")
+    void generatePromotionLink_prefersActiveVendorDefaultAdzoneOverPlatformDefault() {
+        mockEnabledPlatform("taobao", "mm_10343758606_3420100257_116286950253");
+        when(platformClientFactory.getRequiredClient("taobao")).thenReturn(platformClient);
+        when(platformClientFactory.getActiveVendorConfig("taobao")).thenReturn(
+                com.qiji.cps.module.cps.client.dto.CpsVendorConfig.builder()
+                        .vendorCode("dataoke")
+                        .platformCode("taobao")
+                        .defaultAdzoneId("mm_44480323_46012675_116291900443")
+                        .build());
+        when(platformClient.generatePromotionLink(any())).thenReturn(CpsPromotionLinkResult.builder().build());
+
+        service.generatePromotionLink("taobao", "K2grz5S3toVj65gQMTmVOFJtW-5n4WgaoHWdmBeR0mUZ",
+                null, null, null, "dataoke");
+
+        ArgumentCaptor<CpsPromotionLinkRequest> captor = ArgumentCaptor.forClass(CpsPromotionLinkRequest.class);
+        verify(platformClient).generatePromotionLink(captor.capture());
+        assertEquals("mm_44480323_46012675_116291900443", captor.getValue().getAdzoneId());
+    }
+
     private void mockEnabledPlatform(String platformCode, String defaultAdzoneId) {
         CpsPlatformDO platform = new CpsPlatformDO();
         platform.setPlatformCode(platformCode);

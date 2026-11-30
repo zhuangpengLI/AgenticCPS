@@ -112,4 +112,44 @@ class TaobaoPlatformClientAdapterTest {
         assertEquals("https://s.click.taobao.com/test", result.getShortUrl());
         verify(fallbackVendor).generatePromotionLink(request, fallbackConfig);
     }
+
+    @Test
+    void generatePromotionLink_fallsBackToDataokeWithVendorDefaultPidWhenOfficialUnsupported() {
+        CpsVendorConfig officialConfig = CpsVendorConfig.builder()
+                .vendorCode("official")
+                .platformCode("taobao")
+                .defaultAdzoneId("mm_10343758606_3420100257_116286950253")
+                .build();
+        CpsVendorConfig dataokeConfig = CpsVendorConfig.builder()
+                .vendorCode("dataoke")
+                .platformCode("taobao")
+                .defaultAdzoneId("mm_44480323_46012675_116291900443")
+                .build();
+        CpsPromotionLinkRequest request = new CpsPromotionLinkRequest();
+        request.setGoodsId("K2grz5S3toVj65gQMTmVOFJtW-5n4WgaoHWdmBeR0mUZ");
+        request.setAdzoneId("mm_10343758606_3420100257_116286950253");
+
+        CpsPromotionLinkResult dtkLinkResult = CpsPromotionLinkResult.builder()
+                .shortUrl("https://s.click.taobao.com/GEU1jOh")
+                .tpwd("￥Hjxu6hNc3Kq￥")
+                .build();
+
+        when(factory.getActiveVendorClient("taobao")).thenReturn(primaryVendor);
+        when(factory.getActiveVendorConfig("taobao")).thenReturn(officialConfig);
+        when(primaryVendor.getVendorCode()).thenReturn("official");
+        when(primaryVendor.generatePromotionLink(request, officialConfig))
+                .thenThrow(com.qiji.cps.module.cps.client.CpsVendorException.capabilityUnsupported(
+                        "official", "taobao", com.qiji.cps.module.cps.client.CpsVendorCapability.PROMOTION_LINK));
+
+        when(factory.getVendorClient("dataoke", "taobao")).thenReturn(fallbackVendor);
+        when(factory.getVendorConfig("dataoke", "taobao")).thenReturn(dataokeConfig);
+        when(fallbackVendor.generatePromotionLink(argThat(req ->
+                "mm_44480323_46012675_116291900443".equals(req.getAdzoneId())), eq(dataokeConfig)))
+                .thenReturn(dtkLinkResult);
+
+        CpsPromotionLinkResult result = adapter.generatePromotionLink(request);
+
+        assertNotNull(result);
+        assertEquals("https://s.click.taobao.com/GEU1jOh", result.getShortUrl());
+    }
 }

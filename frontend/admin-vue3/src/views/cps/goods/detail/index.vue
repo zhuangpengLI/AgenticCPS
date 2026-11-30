@@ -2,7 +2,7 @@
   <ContentWrap class="detail-shell">
     <div class="detail-toolbar">
       <el-button @click="goBack">
-        <Icon icon="ep:arrow-left" class="mr-5px" /> 返回广场
+        <Icon icon="ep:arrow-left" class="mr-5px" /> {{ isFromSelectionTheme ? '返回选品库' : '返回广场' }}
       </el-button>
       <div class="toolbar-actions">
         <el-button :disabled="!goods?.itemLink" @click="openOriginalLink(goods?.itemLink)">
@@ -303,7 +303,7 @@
       show-icon
       :closable="false"
     />
-    <div v-if="linkResult" class="link-result-list">
+    <div v-if="linkResult?.linkStatus === 'SUCCESS'" class="link-result-list">
       <div v-for="row in linkRows" :key="row.label" class="link-result-row">
         <span>{{ row.label }}</span>
         <el-input :model-value="row.value" readonly>
@@ -378,6 +378,9 @@ const routeSelectionItemId = computed(() => {
   const raw = routeText(route.query.selectionItemId)
   return raw ? Number(raw) : undefined
 })
+const isFromSelectionTheme = computed(() =>
+  Boolean(routeSelectionItemId.value || routeText(route.query.themeId))
+)
 
 const padDatePart = (value: number) => String(value).padStart(2, '0')
 
@@ -794,6 +797,10 @@ const openOriginalLink = (url?: string) => {
 }
 
 const goBack = () => {
+  if (isFromSelectionTheme.value) {
+    router.push({ name: 'CpsSelectionTheme' })
+    return
+  }
   router.push({ name: 'CpsGoodsSquare' })
 }
 

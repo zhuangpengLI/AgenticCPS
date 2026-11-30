@@ -274,13 +274,21 @@ public class DtkTaobaoVendorClient extends AbstractDtkVendorClient
     @Override
     protected CpsPromotionLinkResult parsePromotionLinkResponse(JsonNode response) {
         JsonNode data = response.path("data");
+        java.math.BigDecimal actualPrice = parseDecimal(data, "actualPrice", "originalPrice");
+        java.math.BigDecimal commissionRate = parseDecimal(data, "maxCommissionRate", "commissionRate", "minCommissionRate");
+        java.math.BigDecimal commissionAmount = parseDecimal(data, "commissionAmount");
+        if (commissionAmount == null && actualPrice != null && commissionRate != null) {
+            commissionAmount = actualPrice.multiply(commissionRate)
+                    .divide(java.math.BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP);
+        }
         return CpsPromotionLinkResult.builder()
-                .shortUrl(data.path("shortUrl").asText(null))
-                .longUrl(data.path("itemUrl").asText(null))
-                .tpwd(data.path("tpwd").asText(null))
-                .couponInfo(data.path("couponInfo").asText(null))
-                .commissionRate(parseDecimal(data, "maxCommissionRate"))
-                .actualPrice(parseDecimal(data, "actualPrice"))
+                .shortUrl(firstText(data, "shortUrl"))
+                .longUrl(firstText(data, "couponClickUrl", "itemUrl"))
+                .tpwd(firstText(data, "tpwd", "longTpwd"))
+                .couponInfo(firstText(data, "couponInfo"))
+                .commissionRate(commissionRate)
+                .commissionAmount(commissionAmount)
+                .actualPrice(actualPrice)
                 .build();
     }
 

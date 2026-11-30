@@ -129,9 +129,12 @@ public class AppCpsGoodsController {
     public CommonResult<AppCpsGoodsRespVO> getDetail(@Valid AppCpsGoodsDetailReqVO reqVO) {
         CpsGoodsSearchRequest request = new CpsGoodsSearchRequest();
         request.setKeyword(firstText(reqVO.getGoodsId(), reqVO.getGoodsSign()));
+        request.setSearchField("goods_id");
         request.setPageNo(1);
         request.setPageSize(1);
-        CpsGoodsSearchResult result = cpsGoodsService.searchGoods(reqVO.getPlatformCode(), request);
+        CpsGoodsSearchResult result = StringUtils.hasText(reqVO.getVendorCode())
+                ? cpsGoodsService.searchGoods(reqVO.getPlatformCode(), request, reqVO.getVendorCode())
+                : cpsGoodsService.searchGoods(reqVO.getPlatformCode(), request);
         if (result == null || result.getList() == null || result.getList().isEmpty()) {
             return success(null);
         }

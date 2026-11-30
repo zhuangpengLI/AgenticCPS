@@ -36,7 +36,7 @@ for (const [filename, exportName, method] of [
 
 for (const filename of [
   'goods/rebate-query/index.vue', 'goods/square/index.vue', 'goods/detail/index.vue',
-  'toolbox/components/UniversalTransferPanel.vue'
+  'selection/theme/index.vue', 'toolbox/components/UniversalTransferPanel.vue'
 ]) {
   test(`${filename} does not require operations to choose a member for promotion`, () => {
     const source = readFileSync(resolve('src/views/cps', filename), 'utf8')
@@ -44,3 +44,14 @@ for (const filename of [
     expect(source.includes('cps_toolbox_last_member_id')).toBe(false)
   })
 }
+
+test('selection/theme/index.vue preserves theme vendorCode fallback and supports operational link generation', () => {
+  const selectionSource = readFileSync(resolve('src/views/cps/selection/theme/index.vue'), 'utf8')
+  expect(selectionSource).toContain('CpsGoodsSquareApi.generateLink')
+  expect(selectionSource).toContain('selectedTheme.value?.vendorCode')
+  expect(selectionSource).toContain('运营推广链接不绑定会员')
+
+  const detailSource = readFileSync(resolve('src/views/cps/goods/detail/index.vue'), 'utf8')
+  expect(detailSource).toContain("linkResult?.linkStatus === 'SUCCESS'")
+  expect(detailSource).toContain("name: 'CpsSelectionTheme'")
+})

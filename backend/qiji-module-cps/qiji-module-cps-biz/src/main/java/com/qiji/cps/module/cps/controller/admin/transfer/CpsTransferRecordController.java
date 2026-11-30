@@ -56,15 +56,21 @@ public class CpsTransferRecordController {
         if (CollectionUtils.isEmpty(result.getList())) {
             return success(result);
         }
-        Map<Long, MemberUserDO> userMap = convertMap(
-                memberUserService.getUserList(convertSet(page.getList(), CpsTransferRecordDO::getMemberId)),
-                MemberUserDO::getId);
-        result.getList().forEach(record -> {
-            MemberUserDO user = userMap.get(record.getMemberId());
-            if (user != null) {
-                record.setMemberName(user.getNickname());
-            }
-        });
+        var memberIds = page.getList().stream()
+                .map(CpsTransferRecordDO::getMemberId)
+                .filter(Objects::nonNull)
+                .collect(java.util.stream.Collectors.toSet());
+        if (!memberIds.isEmpty()) {
+            Map<Long, MemberUserDO> userMap = convertMap(
+                    memberUserService.getUserList(memberIds),
+                    MemberUserDO::getId);
+            result.getList().forEach(record -> {
+                MemberUserDO user = userMap.get(record.getMemberId());
+                if (user != null) {
+                    record.setMemberName(user.getNickname());
+                }
+            });
+        }
         return success(result);
     }
 

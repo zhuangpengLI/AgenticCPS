@@ -94,4 +94,17 @@ public interface CpsGoodsService {
      */
     String resolvePromotionAdzoneId(String platformCode, Long memberId, String adzoneId);
 
+    /**
+     * 在指定供应商上下文中解析最终使用的推广位 ID.
+     *
+     * @param platformCode 平台编码
+     * @param memberId     会员ID
+     * @param adzoneId     请求指定推广位ID
+     * @param vendorCode   供应商编码；为空时使用平台激活供应商
+     * @return 实际推广位ID
+     */
+    default String resolvePromotionAdzoneId(String platformCode, Long memberId, String adzoneId, String vendorCode) {
+        return resolvePromotionAdzoneId(platformCode, memberId, adzoneId);
+    }
+
 }

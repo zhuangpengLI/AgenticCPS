@@ -120,7 +120,7 @@ public class CpsRecommendFromSelectionThemeToolFunction
             boolean generateLink = Boolean.TRUE.equals(request.getGenerateLink()) && memberId != null;
             List<Item> items = selectionThemeService.listEnabledItems(theme.getId()).stream()
                     .limit(limit)
-                    .map(item -> toItem(item, generateLink ? memberId : null))
+                    .map(item -> toItem(item, theme, generateLink ? memberId : null))
                     .toList();
             Response response = new Response("SUCCESS", "已返回主题商品推荐", "selection_theme", toTheme(theme), items);
             CpsMcpToolAuditSupport.record(accessLogMapper, "cps_recommend_from_selection_theme", request, response, null, toolContext, startedAt);
@@ -136,16 +136,17 @@ public class CpsRecommendFromSelectionThemeToolFunction
         return new Theme(theme.getId(), theme.getThemeCode(), theme.getThemeName(), theme.getStatus());
     }
 
-    private Item toItem(CpsSelectionThemeItemDO item, Long memberId) {
+    private Item toItem(CpsSelectionThemeItemDO item, CpsSelectionThemeDO theme, Long memberId) {
+        String effectiveVendorCode = firstText(item.getVendorCode(), theme.getVendorCode());
         String promotionUrl = null;
         if (memberId != null) {
             CpsPromotionLinkResult linkResult = goodsService.generatePromotionLink(item.getPlatformCode(), item.getGoodsId(),
-                    item.getGoodsSign(), memberId, null, item.getVendorCode());
+                    item.getGoodsSign(), memberId, null, effectiveVendorCode);
             if (linkResult != null) {
                 promotionUrl = firstText(linkResult.getShortUrl(), linkResult.getMobileUrl(), linkResult.getLongUrl());
             }
         }
-        return new Item(item.getPlatformCode(), item.getVendorCode(), item.getGoodsId(), item.getGoodsSign(),
+        return new Item(item.getPlatformCode(), effectiveVendorCode, item.getGoodsId(), item.getGoodsSign(),
                 item.getTitle(), item.getMainPic(), item.getActualPrice(), item.getCouponPrice(),
                 item.getCommissionRate(), item.getCommissionAmount(), item.getMonthSales(), item.getRecommendScore(),
                 item.getRecommendReason(), promotionUrl);

@@ -2886,3 +2886,32 @@ SELECT 'cps', 'v2.1.15', '2026-11-26 16:31:54', 'cps-update.sql', '多平台订�
 WHERE NOT EXISTS (
   SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.15' AND `schema_update_time` = '2026-11-26 16:31:54'
 );
+
+-- ============================================================
+-- 修改时间：2026-11-27 16:36:00
+-- 目的：允许 cps_transfer_record.member_id 为 NULL，修复选品库与商品广场运营转链落库报错
+-- ============================================================
+SET @schema_alignment_sql := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'cps_transfer_record'
+      AND column_name = 'member_id'
+      AND UPPER(is_nullable) = 'YES'
+  ),
+  'SELECT 1',
+  'ALTER TABLE `cps_transfer_record` MODIFY COLUMN `member_id` bigint DEFAULT NULL COMMENT ''会员ID（管理端运营转链为NULL）'''
+);
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+-- ============================================================
+-- 修改时间：2026-11-27 16:36:00
+-- 目的：允许cps_transfer_record.member_id为空以支持管理端无会员运营转链落库
+-- ============================================================
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.16', '2026-11-27 16:36:00', 'cps-update.sql', '允许cps_transfer_record.member_id为空以支持管理端无会员运营转链落库', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (
+  SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.16' AND `schema_update_time` = '2026-11-27 16:36:00'
+);
