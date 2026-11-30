@@ -28,6 +28,7 @@ import org.springframework.data.redis.listener.RedisMessageListenerContainer;
 import org.springframework.data.redis.stream.StreamMessageListenerContainer;
 import org.springframework.scheduling.annotation.EnableScheduling;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.Properties;
 
@@ -47,11 +48,15 @@ public class QijiRedisMQConsumerAutoConfiguration {
     @Bean
     @ConditionalOnBean(AbstractRedisChannelMessageListener.class) // 只有 AbstractChannelMessageListener 存在的时候，才需要注册 Redis pubsub 监听
     public RedisMessageListenerContainer redisMessageListenerContainer(
-            RedisMQTemplate redisMQTemplate, List<AbstractRedisChannelMessageListener<?>> listeners) {
+            RedisMQTemplate redisMQTemplate, List<AbstractRedisChannelMessageListener<?>> listeners,
+            @Value("${spring.data.redis.listener.subscription-registration-timeout:15s}") Duration subscriptionRegistrationTimeout) {
         // 创建 RedisMessageListenerContainer 对象
         RedisMessageListenerContainer container = new RedisMessageListenerContainer();
         // 设置 RedisConnection 工厂。
         container.setConnectionFactory(redisMQTemplate.getRedisTemplate().getRequiredConnectionFactory());
+        if (subscriptionRegistrationTimeout != null && subscriptionRegistrationTimeout.toMillis() > 0) {
+            container.setMaxSubscriptionRegistrationWaitingTime(subscriptionRegistrationTimeout.toMillis());
+        }
         // 添加监听器
         listeners.forEach(listener -> {
             listener.setRedisMQTemplate(redisMQTemplate);

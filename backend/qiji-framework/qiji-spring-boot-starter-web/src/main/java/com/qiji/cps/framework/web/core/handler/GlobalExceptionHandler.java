@@ -20,6 +20,7 @@ import com.fasterxml.jackson.databind.exc.InvalidFormatException;
 import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.google.common.util.concurrent.UncheckedExecutionException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.ValidationException;
@@ -37,6 +38,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.NoHandlerFoundException;
@@ -342,6 +345,30 @@ public class GlobalExceptionHandler {
             }
         }
         return CommonResult.error(ex.getCode(), ex.getMessage());
+    }
+
+    /**
+     * 处理 SpringMVC 异步请求超时（例如 SSE 长连接超时或停机中断）
+     *
+     * 避免落入 {@link #defaultExceptionHandler}，防止对已预设 text/event-stream 的响应写出 CommonResult
+     * 触发 HttpMessageNotWritableException，并避免产生无意义的异常日志。
+     */
+    @ExceptionHandler(AsyncRequestTimeoutException.class)
+    public void asyncRequestTimeoutExceptionHandler(HttpServletRequest req, HttpServletResponse resp,
+                                                    AsyncRequestTimeoutException ex) {
+        log.debug("[asyncRequestTimeoutExceptionHandler][url({}) 异步请求超时]", req.getRequestURI(), ex);
+        if (!resp.isCommitted()) {
+            resp.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        }
+    }
+
+    /**
+     * 处理 SpringMVC 异步响应不可用异常（例如 SSE 客户端主动断开连接）
+     */
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public void asyncRequestNotUsableExceptionHandler(HttpServletRequest req, HttpServletResponse resp,
+                                                      AsyncRequestNotUsableException ex) {
+        log.debug("[asyncRequestNotUsableExceptionHandler][url({}) 客户端已断开连接]", req.getRequestURI(), ex);
     }
 
     /**

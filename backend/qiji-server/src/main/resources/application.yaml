@@ -123,6 +123,8 @@ spring:
     redis:
       repositories:
         enabled: false # 项目未使用到 Spring Data Redis 的 Repository，所以直接禁用，保证启动速度
+      listener:
+        subscription-registration-timeout: 15s # 远程 Redis 或启动并发较高时，默认 2s 容易触发 Subscription registration timeout exceeded
 
 # VO 转换（数据翻译）相关
 easy-trans:
