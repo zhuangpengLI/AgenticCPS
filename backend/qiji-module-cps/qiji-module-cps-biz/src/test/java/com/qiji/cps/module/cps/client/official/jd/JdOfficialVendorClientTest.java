@@ -401,6 +401,38 @@ class JdOfficialVendorClientTest {
         assertTrue(ex.getMessage().contains("不支持siteId存在此地址形式推广,只支持网站/APP"));
     }
 
+    @Test
+    void searchGoods_shouldReportQuotaLimitReasonWhenJdReturnsCode2000() {
+        CapturingClient client = new CapturingClient();
+        com.jd.open.api.sdk.response.kplunion.UnionOpenGoodsQueryResponse response =
+                new com.jd.open.api.sdk.response.kplunion.UnionOpenGoodsQueryResponse();
+        response.setCode("2000");
+        response.setZhDesc("已达接口调用上限，请0点后再试");
+        client.nextResponse = response;
+
+        TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(client);
+        var result = vendor.searchGoods(request(null), config(Map.of()));
+
+        assertTrue(result.getList().isEmpty());
+        assertEquals("[2000] 已达接口调用上限，请0点后再试", result.getFallbackReason());
+    }
+
+    @Test
+    void searchGoods_jingfenShouldReportUpstreamFailureReason() {
+        CapturingClient client = new CapturingClient();
+        com.jd.open.api.sdk.response.kplunion.UnionOpenGoodsJingfenQueryResponse response =
+                new com.jd.open.api.sdk.response.kplunion.UnionOpenGoodsJingfenQueryResponse();
+        response.setCode("2000");
+        response.setZhDesc("已达接口调用上限，请0点后再试");
+        client.nextResponse = response;
+
+        TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(client);
+        var result = vendor.searchGoods(request("jingfen"), config(Map.of("jdEliteId", "1")));
+
+        assertTrue(result.getList().isEmpty());
+        assertEquals("[2000] 已达接口调用上限，请0点后再试", result.getFallbackReason());
+    }
+
     private CpsGoodsSearchRequest request(String mode) {
         CpsGoodsSearchRequest request = new CpsGoodsSearchRequest();
         request.setSearchMode(mode);

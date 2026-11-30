@@ -367,7 +367,18 @@
       </div>
     </div>
 
-    <el-empty v-if="!loading && goodsList.length === 0" description="暂无商品" />
+    <el-alert
+      v-if="!loading && goodsList.length === 0 && emptyReasonText"
+      class="mb-12px"
+      type="warning"
+      :title="`上游接口未返回商品：${emptyReasonText}`"
+      show-icon
+      :closable="false"
+    />
+    <el-empty
+      v-if="!loading && goodsList.length === 0"
+      :description="emptyReasonText ? `暂无商品（${emptyReasonText}）` : '暂无商品'"
+    />
     <div v-else v-loading="loading" class="goods-grid">
       <div v-for="item in goodsList" :key="`${item.platformCode}:${item.goodsId}`" class="goods-card">
         <button
@@ -742,6 +753,18 @@ const resultSummaryText = computed(() => {
   if (loading.value) return '正在搜索商品'
   if (total.value > 0) return `找到 ${total.value} 个商品`
   return goodsList.value.length > 0 ? `展示 ${goodsList.value.length} 个商品` : '暂无商品结果'
+})
+const emptyReasonText = computed(() => {
+  const reason = lastSearchMeta.value?.fallbackReason?.trim()
+  if (!reason) return ''
+  const reasonMap: Record<string, string> = {
+    VENDOR_UNAVAILABLE: '当前平台暂无可用的供应商配置，请前往联盟配置检查',
+    VENDOR_RANKING_UNSUPPORTED: '当前平台或供应商不支持榜单接口，请切换为关键词搜索',
+    PRIMARY_CAPABILITY_UNSUPPORTED: '当前供应商未开通商品搜索能力',
+    PRIMARY_SEARCH_ERROR: '主供应商商品搜索调用异常',
+    PRIMARY_EMPTY_RECALL: '上游接口返回空结果'
+  }
+  return reasonMap[reason] || reason
 })
 const routeExecutionSummaryText = computed(() => {
   const platform = platformLabel(lastSearchMeta.value?.platformCode || queryParams.platformCode)

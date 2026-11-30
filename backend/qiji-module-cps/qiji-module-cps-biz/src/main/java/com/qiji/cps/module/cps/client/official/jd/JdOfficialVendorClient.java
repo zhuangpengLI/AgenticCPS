@@ -163,8 +163,13 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
             params.put("pageSize", request.getPageSize());
             params.put("pid", firstNonBlank(request.getAdzoneId(), config.getDefaultAdzoneId()));
             JsonNode response = executeRequest(GOODS_JINGFEN_API, params, config);
-            return response != null && isSuccessResponse(response)
-                    ? parseSearchResponse(response, request) : buildEmptyResult(request);
+            if (response == null || !isSuccessResponse(response)) {
+                String failureReason = extractSearchFailureReason(response);
+                log.warn("[{}:{}] 京粉精选查询失败，上游返回非成功状态: {}",
+                        getVendorCode(), getPlatformCode(), failureReason);
+                return buildEmptyResult(request, failureReason);
+            }
+            return parseSearchResponse(response, request);
         }
         if ("recommend".equals(mode)) {
             Map<String, Object> params = new LinkedHashMap<>();
@@ -174,7 +179,10 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
             params.put("sceneId", integer(extra(config, "jdRecommendSceneId"), 1));
             JsonNode response = executeRequest(GOODS_RECOMMEND_API, params, config);
             if (response == null || !isSuccessResponse(response)) {
-                return buildEmptyResult(request);
+                String failureReason = extractSearchFailureReason(response);
+                log.warn("[{}:{}] 猜你喜欢查询失败，上游返回非成功状态: {}",
+                        getVendorCode(), getPlatformCode(), failureReason);
+                return buildEmptyResult(request, failureReason);
             }
             List<Long> skuIds = recommendSkuIds(response);
             if (!skuIds.isEmpty()) {
@@ -1118,7 +1126,27 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
             }
         }
         String code = root.path("code").asText(null);
-        return "0".equals(code) || "200".equals(code) || "2000".equals(code);
+        return "0".equals(code) || "200".equals(code);
+    }
+
+    @Override
+    protected String extractSearchFailureReason(JsonNode response) {
+        if (response == null || response.isMissingNode() || response.isNull()) {
+            return "上游接口无响应或调用失败";
+        }
+        JsonNode queryResult = response.path("queryResult");
+        String code = null;
+        String message = null;
+        if (!queryResult.isMissingNode() && !queryResult.isNull()) {
+            code = firstText(queryResult.path("code"));
+            message = firstText(queryResult.path("message"), queryResult.path("msg"));
+        }
+        code = firstNonBlank(code, firstText(response.path("code"), response.at("/error_response/code")));
+        message = firstNonBlank(message, firstText(
+                response.path("zhDesc"), response.path("zh_desc"),
+                response.path("message"), response.path("msg"),
+                response.at("/error_response/zh_desc"), response.at("/error_response/msg")));
+        return formatUpstreamFailureReason(code, message);
     }
 
     @Override

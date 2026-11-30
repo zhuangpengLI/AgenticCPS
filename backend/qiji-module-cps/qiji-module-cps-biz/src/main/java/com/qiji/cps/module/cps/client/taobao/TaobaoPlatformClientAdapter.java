@@ -81,12 +81,13 @@ public class TaobaoPlatformClientAdapter implements CpsPlatformClient {
         if (strict) {
             CpsGoodsSearchResult finalResult = result != null ? result : buildEmptyResult(request);
             stampSearchResult(finalResult, primaryVendorCode, primaryVendorCode, ROUTE_MODE_STRICT,
-                    false, primaryFailureReason);
+                    false, firstNonBlank(primaryFailureReason, finalResult.getFallbackReason()));
             return finalResult;
         }
 
         // 自动路由模式：当主供应商搜索无结果或异常时，按优先级依次尝试已启用且支持搜索能力的备选供应商召回补量
-        String fallbackReason = primaryFailureReason != null ? primaryFailureReason : "PRIMARY_EMPTY_RECALL";
+        String fallbackReason = firstNonBlank(primaryFailureReason,
+                result != null ? result.getFallbackReason() : null, "PRIMARY_EMPTY_RECALL");
         for (String fallbackVendorCode : resolveFallbackVendorCodes(primaryVendorCode)) {
             CpsApiVendorClient fallbackVendor = factory.getVendorClient(fallbackVendorCode, getPlatformCode());
             CpsVendorConfig fallbackConfig = factory.getVendorConfig(fallbackVendorCode, getPlatformCode());
@@ -110,7 +111,7 @@ public class TaobaoPlatformClientAdapter implements CpsPlatformClient {
 
         CpsGoodsSearchResult finalResult = result != null ? result : buildEmptyResult(request);
         stampSearchResult(finalResult, primaryVendorCode, primaryVendorCode, ROUTE_MODE_AUTO,
-                false, primaryFailureReason);
+                false, firstNonBlank(primaryFailureReason, finalResult.getFallbackReason()));
         return finalResult;
     }
 

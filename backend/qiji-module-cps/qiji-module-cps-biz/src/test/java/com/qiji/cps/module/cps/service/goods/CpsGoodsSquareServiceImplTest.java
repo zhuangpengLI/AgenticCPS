@@ -763,6 +763,27 @@ class CpsGoodsSquareServiceImplTest {
         assertEquals("vip-12345", result.getList().get(0).getGoodsId());
     }
 
+    @Test
+    @DisplayName("getVendorGoods - 京东官方京粉榜单失败时应透传 fallbackReason")
+    void getVendorGoods_jdOfficialShouldPropagateFallbackReason() {
+        CpsApiVendorClient jdOfficialClient = org.mockito.Mockito.mock(CpsApiVendorClient.class);
+        CpsVendorConfig config = CpsVendorConfig.builder().vendorCode("official").platformCode("jd").build();
+        when(platformClientFactory.getVendorClient("official", "jd")).thenReturn(jdOfficialClient);
+        when(platformClientFactory.getVendorConfig("official", "jd")).thenReturn(config);
+        when(jdOfficialClient.searchGoods(any(), eq(config))).thenReturn(CpsGoodsSearchResult.builder()
+                .list(List.of())
+                .total(0L)
+                .pageNo(1)
+                .pageSize(20)
+                .fallbackReason("[2000] 已达接口调用上限，请0点后再试")
+                .build());
+
+        var result = service.getVendorGoods("RANKING", "jd", "official", 20);
+
+        assertTrue(result.getList().isEmpty());
+        assertEquals("[2000] 已达接口调用上限，请0点后再试", result.getFallbackReason());
+    }
+
     private static class TestSelectionVendorClient implements CpsApiVendorClient, CpsTaobaoSelectionVendorClient {
 
         private final CpsGoodsSelectionMeta meta;

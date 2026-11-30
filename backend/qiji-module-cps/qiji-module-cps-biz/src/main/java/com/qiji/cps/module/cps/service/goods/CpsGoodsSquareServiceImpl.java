@@ -282,6 +282,7 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
                     .actualVendorCode(effectiveVendorCode)
                     .routeMode(routeMode)
                     .fallbackUsed(false)
+                    .fallbackReason(result != null ? result.getFallbackReason() : null)
                     .build();
         }
         if (!PLATFORM_TAOBAO.equals(effectivePlatformCode) || !DEFAULT_VENDOR_CODE.equals(effectiveVendorCode)) {

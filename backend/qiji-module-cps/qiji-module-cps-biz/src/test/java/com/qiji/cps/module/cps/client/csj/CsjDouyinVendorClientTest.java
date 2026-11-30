@@ -292,4 +292,23 @@ class CsjDouyinVendorClientTest {
         when(mockHttpResponse.body()).thenReturn(failJson);
         assertFalse(client.testConnection(validConfig));
     }
+
+    @Test
+    @DisplayName("商品搜索 - 穿山甲返回 100011 暂无业务权限时应透传失败原因")
+    void searchGoods_permissionDenied_shouldPopulateFallbackReason() throws IOException, InterruptedException {
+        when(mockHttpResponse.statusCode()).thenReturn(200);
+        when(mockHttpResponse.body()).thenReturn("{\"code\":100011,\"desc\":\"暂无业务权限\"}");
+        doReturn(mockHttpResponse).when(mockHttpClient).send(any(), any());
+
+        CpsGoodsSearchRequest request = new CpsGoodsSearchRequest();
+        request.setKeyword("手机");
+        request.setPageNo(1);
+        request.setPageSize(20);
+
+        CpsGoodsSearchResult result = client.searchGoods(request, validConfig);
+
+        assertNotNull(result);
+        assertTrue(result.getList().isEmpty());
+        assertEquals("[100011] 暂无业务权限", result.getFallbackReason());
+    }
 }
