@@ -90,6 +90,17 @@ public class VipPlatformClientAdapter implements CpsPlatformClient {
     }
 
     @Override
+    public CpsContentParseResult parseContent(CpsContentParseRequest request) {
+        CpsApiVendorClient vendor = factory.getActiveVendorClient(getPlatformCode());
+        CpsVendorConfig config = factory.getActiveVendorConfig(getPlatformCode());
+        if (vendor == null || config == null) {
+            log.warn("[唯品会适配器] 未找到激活的供应商或配置");
+            return CpsContentParseResult.unsupported("PARSE_VENDOR_UNAVAILABLE", "唯品会解析供应商暂不可用");
+        }
+        return vendor.parseContent(request, config);
+    }
+
+    @Override
     public CpsOrderPageResult queryOrderPage(CpsOrderQueryRequest request) {
         CpsApiVendorClient vendor = factory.getActiveVendorClient(getPlatformCode());
         CpsVendorConfig config = factory.getActiveVendorConfig(getPlatformCode());

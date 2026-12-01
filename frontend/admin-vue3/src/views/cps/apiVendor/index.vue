@@ -339,9 +339,10 @@ const formRules = computed(() => ({
   vendorType: [{ required: true, message: '供应商类型不能为空', trigger: 'change' }],
   platformCode: [{ required: true, message: '所属平台不能为空', trigger: 'change' }],
   appKey: [{ required: true, message: 'AppKey 不能为空', trigger: 'blur' }],
-  appSecret: formData.id
-    ? []
-    : [{ required: true, message: 'AppSecret 不能为空', trigger: 'blur' }],
+  appSecret:
+    formData.id || formData.vendorCode === 'haodanku' || formData.vendorCode === 'dingdanxia'
+      ? []
+      : [{ required: true, message: 'AppSecret 不能为空', trigger: 'blur' }],
   apiBaseUrl: [{ required: true, message: 'API基础地址不能为空', trigger: 'blur' }],
   status: [{ required: true, message: '状态不能为空', trigger: 'change' }]
 }))
@@ -368,6 +369,9 @@ const handleVendorCodeChange = (code: string) => {
   if (vendor) {
     formData.vendorName = vendor.label
     formData.vendorType = vendor.type
+  }
+  if (code === 'dingdanxia' && !formData.apiBaseUrl) {
+    formData.apiBaseUrl = 'https://api.tbk.dingdanxia.com'
   }
 }
 

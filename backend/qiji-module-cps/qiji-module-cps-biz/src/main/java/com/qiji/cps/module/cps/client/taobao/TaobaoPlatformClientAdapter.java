@@ -247,12 +247,16 @@ public class TaobaoPlatformClientAdapter implements CpsPlatformClient {
 
     private List<String> resolveFallbackVendorCodes(String activeVendorCode) {
         if (CpsVendorCodeEnum.DATAOKE.getCode().equals(activeVendorCode)) {
-            return List.of(CpsVendorCodeEnum.HAODANKU.getCode());
+            return List.of(CpsVendorCodeEnum.HAODANKU.getCode(), CpsVendorCodeEnum.DINGDANXIA.getCode());
         }
         if (CpsVendorCodeEnum.HAODANKU.getCode().equals(activeVendorCode)) {
-            return List.of(CpsVendorCodeEnum.DATAOKE.getCode());
+            return List.of(CpsVendorCodeEnum.DATAOKE.getCode(), CpsVendorCodeEnum.DINGDANXIA.getCode());
         }
-        return List.of(CpsVendorCodeEnum.DATAOKE.getCode(), CpsVendorCodeEnum.HAODANKU.getCode());
+        if (CpsVendorCodeEnum.DINGDANXIA.getCode().equals(activeVendorCode)) {
+            return List.of(CpsVendorCodeEnum.DATAOKE.getCode(), CpsVendorCodeEnum.HAODANKU.getCode());
+        }
+        return List.of(CpsVendorCodeEnum.DATAOKE.getCode(), CpsVendorCodeEnum.HAODANKU.getCode(),
+                CpsVendorCodeEnum.DINGDANXIA.getCode());
     }
 
     private CpsPromotionLinkRequest buildFallbackPromotionRequest(CpsPromotionLinkRequest request,

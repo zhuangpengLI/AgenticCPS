@@ -34,7 +34,8 @@ public class CpsPlatformOnboardingValidator {
     private static final Set<String> ADZONE_TYPES = Set.of("general", "channel", "member");
     private static final Map<String, String> KNOWN_VENDOR_API_HOSTS = Map.of(
             "dataoke.com", "dataoke",
-            "haodanku.com", "haodanku");
+            "haodanku.com", "haodanku",
+            "dingdanxia.com", "dingdanxia");
 
     private final CpsPlatformClientFactory clientFactory;
     private final ObjectMapper objectMapper;

@@ -192,6 +192,21 @@ public class CpsPlatformOnboardingConnectionTester {
                 };
                 return new ConnectionCheck(false, message);
             }
+            if ("dingdanxia".equals(vendorCode)) {
+                String message = switch (failure.getUpstreamCode() == null ? "" : failure.getUpstreamCode()) {
+                    case "DDX_APIKEY_INVALID" -> "订单侠 APIKEY 未配置或无效，请在订单侠开放平台核对 APIKEY";
+                    case "DDX_SIGNATURE_INVALID" -> "订单侠 signature 签名校验失败，请核对签名 Token（AppSecret）配置";
+                    case "DDX_PLAN_EXPIRED" -> "订单侠服务套餐已到期，请前往订单侠后台续费";
+                    case "DDX_QUOTA_EXCEEDED" -> "订单侠接口调用额度或点卡已用完，请前往订单侠后台充值或升级套餐";
+                    case "DDX_NO_PERMISSION" -> "订单侠当前套餐无权调用该接口，请检查套餐权限";
+                    case "DDX_IP_NOT_WHITELISTED" -> "当前服务器 IP 未加入订单侠白名单，请在订单侠后台添加 IP 白名单";
+                    case "DDX_AUTH_EXPIRED" -> "订单侠对应联盟账号授权已过期，请在订单侠后台重新授权";
+                    case "DDX_PID_INVALID" -> "订单侠推广位 PID 配置异常，请检查淘宝/联盟推广位配置";
+                    case "DDX_ACCOUNT_RESTRICTED" -> "订单侠账号状态异常，请求被拒绝，请联系订单侠平台处理";
+                    default -> connectionMessage(false, vendorCode, platformCode);
+                };
+                return new ConnectionCheck(false, message);
+            }
             return new ConnectionCheck(false, connectionMessage(false, vendorCode, platformCode));
         } catch (Exception ignored) {
             // Raw vendor exception messages may contain submitted credentials.
