@@ -33,6 +33,9 @@ public interface CpsRebateAssetService {
 
     CpsRebateAssetResult reverseOrderRebate(Long orderId, String idempotencyKey);
 
+    /** Reconcile trusted cumulative returned commission against immutable settlement snapshots. */
+    void reconcileOrderRefund(Long orderId, long cumulativeRefundCommissionCent, String idempotencyKey);
+
     CpsRebateAssetResult repayDebt(Long memberId, long incomingAmountCent, String sourceBusinessId);
 
     CpsFreezeRecordDO freezeAvailableForExchange(Long memberId, long amountCent, String businessId,

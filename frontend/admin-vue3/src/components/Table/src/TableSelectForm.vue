@@ -11,7 +11,7 @@
       @selection-change="handleSelectionChange"
     >
       <el-table-column type="selection" width="55" />
-      <slot></slot>
+      <slot />
     </el-table>
     <!-- 分页 -->
     <Pagination
@@ -29,12 +29,13 @@
 
 <script lang="ts" setup>
 import { ElTable } from 'element-plus'
+import type { TableInstance } from 'element-plus'
 
 defineOptions({ name: 'TableSelectForm' })
 withDefaults(
   defineProps<{
-    modelValue: any[]
-    title: string
+    modelValue?: any[]
+    title?: string
   }>(),
   { modelValue: () => [], title: '选择' }
 )
@@ -51,7 +52,7 @@ const queryParams = reactive({
 const emits = defineEmits<{
   (e: 'update:modelValue', v: number[]): void
 }>()
-const multipleTableRef = ref<InstanceType<typeof ElTable>>()
+const multipleTableRef = ref<TableInstance>()
 const multipleSelection = ref<any[]>([])
 const handleSelectionChange = (val: any[]) => {
   multipleSelection.value = val

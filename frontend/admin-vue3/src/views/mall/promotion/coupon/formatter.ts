@@ -1,10 +1,11 @@
 import { CouponTemplateValidityTypeEnum, PromotionDiscountTypeEnum } from '@/utils/constants'
 import { formatDate } from '@/utils/formatTime'
 import { CouponTemplateVO } from '@/api/mall/promotion/coupon/couponTemplate'
+import { CouponVO } from '@/api/mall/promotion/coupon/coupon'
 import { floatToFixed2 } from '@/utils'
 
 // 格式化【优惠金额/折扣】
-export const discountFormat = (row: CouponTemplateVO) => {
+export const discountFormat = (row: CouponTemplateVO | CouponVO) => {
   if (row.discountType === PromotionDiscountTypeEnum.PRICE.type) {
     return `￥${floatToFixed2(row.discountPrice)}`
   }
@@ -42,7 +43,7 @@ export const totalCountFormat = (row: CouponTemplateVO) => {
   if (row.totalCount === -1) {
     return '不限制'
   }
-  return row.totalCount
+  return `${row.totalCount}`
 }
 
 // 格式化【剩余数量】
@@ -50,7 +51,7 @@ export const remainedCountFormat = (row: CouponTemplateVO) => {
   if (row.totalCount === -1) {
     return '不限制'
   }
-  return row.totalCount - row.takeCount
+  return `${row.totalCount - row.takeCount}`
 }
 
 // 格式化【最低消费】

@@ -5,6 +5,7 @@
   "version": "2026.01",
   "description": "AgenticCPS商城，一套代码，同时发行到iOS、Android、H5、微信小程序多个平台，请使用手机扫码快速体验强大功能",
   "scripts": {
+    "test": "node --test tests/*.test.cjs",
     "prettier": "prettier --write  \"{pages,sheep}/**/*.{js,json,tsx,css,less,scss,vue,html,md}\""
   },
   "repository": "https://github.com/sheepjs/shop.git",
@@ -94,6 +95,7 @@
     "luch-request": "^3.0.8",
     "pinia": "^2.0.33",
     "pinia-plugin-persist-uni": "^1.2.0",
+    "vue": "^3.5.11",
     "weixin-js-sdk": "^1.6.0"
   },
   "devDependencies": {

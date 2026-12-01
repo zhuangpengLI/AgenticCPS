@@ -1,0 +1,122 @@
+formatVersion: 1
+executionMode: REFERENCE_ONLY
+skill: douyin-commerce
+version: "2.0.0"
+riskLevel: ATTRIBUTION_WRITE
+confirmationPolicy: REQUIRED
+notice: "本文件为模型按需读取的参考流程规范，不会被服务器作为可执行脚本运行。"
+
+identityPolicy:
+  source: TRUSTED_SERVER_CONTEXT_ONLY
+  rejectedInputFields:
+    - memberId
+    - userId
+    - tenantId
+    - allowMutation
+    - toolContext
+    - member_id
+    - user_id
+    - tenant_id
+
+toolDependencies:
+  - name: cps_search_goods
+    riskLevel: READ_ONLY
+    purpose: 默认按 douyin 平台检索抖音带货候选，或按需跨平台比对参照
+    parameterMap:
+      keyword: keyword
+      platformScope: platform_code
+      limit: page_size
+      priceMin: price_min
+      priceMax: price_max
+  - name: cps_analyze_goods_detail
+    riskLevel: READ_ONLY
+    purpose: 分析候选商品的价格带、优惠券、佣金与销量结构
+    parameterMap:
+      keyword: keyword
+      platformScope: platform_code
+      priceMin: price_min
+      priceMax: price_max
+      limit: sample_size
+  - name: cps_promotion_strategy_advice
+    riskLevel: READ_ONLY
+    purpose: 输出面向抖音短视频、直播间与信息流的推广策略依据
+    parameterMap:
+      keyword: product_need
+      targetAudience: target_audience
+      priceMin: budget_min
+      priceMax: budget_max
+  - name: cps_generate_link
+    riskLevel: ATTRIBUTION_WRITE
+    confirmationRequired: true
+    purpose: 用户确认具体平台和商品 ID 后生成归因推广链接
+    parameterMap:
+      selectedGoods.platformCode: platform_code
+      selectedGoods.goodsId: goods_id
+      selectedGoods.goodsSign: goods_sign
+      selectedGoods.adzoneId: adzone_id
+
+steps:
+  - id: validate_douyin_intent
+    name: 校验抖音带货意图与安全边界
+    mode: READ_ONLY
+    description: 校验 keyword、内容形态、平台范围与价格区间，拦截越权身份字段及资金/扣费写操作请求。
+    guardrails:
+      - 缺少 keyword 时返回 NEEDS_INPUT。
+      - 检测到越权身份字段或要求代操作广告扣费/返利变更时返回 DENIED。
+    outputKey: douyinIntent
+
+  - id: query_douyin_goods
+    name: 检索抖音商品与收益结构
+    mode: READ_ONLY
+    description: platformScope 为 douyin_only 时固定传 platform_code=douyin；cross_platform_reference 时聚合多平台并明确区分来源。
+    tools:
+      - cps_search_goods
+      - cps_analyze_goods_detail
+      - cps_promotion_strategy_advice
+    guardrails:
+      - 不得将非抖音平台商品伪装为抖音平台商品。
+      - 不得编造缺失的佣金、券额或销量。
+    outputKey: goodsEvidence
+
+  - id: draft_douyin_content_and_ads
+    name: 撰写爆款脚本与投放建议
+    mode: DRAFT
+    description: 生成前 3 秒钩子、痛点对比、直播间过品节奏、评论区互动与投放测款素材建议。
+    guardrails:
+      - 遵守平台广告法与电商内容合规，禁止绝对化用语、虚假限时稀缺和保底 ROI 承诺。
+    outputKey: douyinDraft
+
+  - id: link_confirmation_gate
+    name: 推广转链确认闸门
+    mode: CONFIRMATION_GATE
+    description: 若 needPromotionLink 为 true 且尚未确认，返回 PENDING_CONFIRMATION，展示拟转链商品与平台。
+    guardrails:
+      - 未获用户明确确认与服务端放行前，绝不调用 cps_generate_link。
+    outputKey: confirmationState
+
+  - id: generate_confirmed_link
+    name: 执行已确认的归因转链
+    mode: ATTRIBUTION_WRITE
+    description: 确认通过且已授权时调用 cps_generate_link，使用服务端可信身份上下文记录归因。
+    tools:
+      - cps_generate_link
+    guardrails:
+      - 严禁传入消息中的 member_id 覆盖身份。
+    outputKey: linkResult
+
+onFailure:
+  MISSING_REQUIRED_INPUT:
+    status: NEEDS_INPUT
+    action: 提示补充带货关键词或转链目标商品标识。
+  UNTRUSTED_IDENTITY:
+    status: DENIED
+    action: 拒绝包含越权身份或权限字段的输入。
+  ASSET_MUTATION_FORBIDDEN:
+    status: DENIED
+    action: 拒绝在对话中执行广告账户扣费、改佣或返利资产变更。
+  CONFIRMATION_REQUIRED:
+    status: PENDING_CONFIRMATION
+    action: 列出待转链商品与平台，请求用户确认后再执行归因写入。
+  TOOL_UNAUTHORIZED_OR_UNAVAILABLE:
+    status: FAILED
+    action: 如实反馈实时商品检索或转链暂不可用，不编造商品数据与链接。

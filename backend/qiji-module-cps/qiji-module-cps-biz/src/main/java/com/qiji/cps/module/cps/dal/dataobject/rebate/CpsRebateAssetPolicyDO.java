@@ -40,4 +40,6 @@ public class CpsRebateAssetPolicyDO extends TenantBaseDO {
     private Integer normalReminderDays;
     private Integer largeReminderDays;
     private Integer smsIntervalDays;
+    /** 管理端默认归因会员ID（仅管理端转链使用；会员端始终使用登录会员上下文）。 */
+    private Long defaultAttributionMemberId;
 }

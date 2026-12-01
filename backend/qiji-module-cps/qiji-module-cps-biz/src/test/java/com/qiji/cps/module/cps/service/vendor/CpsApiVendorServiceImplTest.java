@@ -273,6 +273,37 @@ class CpsApiVendorServiceImplTest {
         assertTrue(config.getExtraConfig().isEmpty());
     }
 
+    @Test
+    @DisplayName("getVendorConfig - 停用供应商(status=0)绝不返回运行时配置")
+    void testGetVendorConfig_returnsNullWhenDisabled() {
+        CpsApiVendorDO disabled = CpsApiVendorDO.builder()
+                .vendorCode("haodanku")
+                .platformCode("taobao")
+                .status(0)
+                .appKey("key")
+                .build();
+        when(vendorMapper.selectByVendorAndPlatform("haodanku", "taobao")).thenReturn(disabled);
+
+        assertNull(vendorService.getVendorConfig("haodanku", "taobao"));
+    }
+
+    @Test
+    @DisplayName("getVendorConfig - 已启用供应商(status=1)正常返回运行时配置")
+    void testGetVendorConfig_returnsConfigWhenEnabled() {
+        CpsApiVendorDO enabled = CpsApiVendorDO.builder()
+                .vendorCode("haodanku")
+                .platformCode("taobao")
+                .status(1)
+                .appKey("key")
+                .build();
+        when(vendorMapper.selectByVendorAndPlatform("haodanku", "taobao")).thenReturn(enabled);
+
+        CpsVendorConfig config = vendorService.getVendorConfig("haodanku", "taobao");
+        assertNotNull(config);
+        assertEquals("haodanku", config.getVendorCode());
+        assertEquals("key", config.getAppKey());
+    }
+
     private CpsApiVendorSaveReqVO buildOfficialReqVO(String platformCode, Integer status) {
         CpsApiVendorSaveReqVO reqVO = new CpsApiVendorSaveReqVO();
         reqVO.setVendorCode("official");

@@ -176,7 +176,10 @@ public class CsjDouyinVendorClient extends AbstractApiVendorClient
         }
         String customInfo = StringUtils.hasText(request.getExternalId()) ? request.getExternalId() : request.getAdzoneId();
         if (StringUtils.hasText(customInfo)) {
-            dataMap.put("custom_info", customInfo.trim());
+            if (!customInfo.matches("[A-Za-z0-9_]{1,40}")) {
+                throw new IllegalArgumentException("CSJ external_info must contain at most 40 letters, digits or underscores");
+            }
+            dataMap.put("external_info", customInfo.trim());
         }
         if (StringUtils.hasText(request.getAdzoneId())) {
             dataMap.put("pid", request.getAdzoneId().trim());
@@ -226,6 +229,8 @@ public class CsjDouyinVendorClient extends AbstractApiVendorClient
             for (JsonNode item : orderArray) {
                 orders.add(mapOrder(item, nextCursor));
             }
+        } else {
+            throw new CpsVendorException("CSJ order response lacks orders array");
         }
         return orders;
     }
@@ -296,6 +301,9 @@ public class CsjDouyinVendorClient extends AbstractApiVendorClient
         JsonNode data = response.path("data");
         String nextCursor = firstText(data, "/cursor", "/next_cursor", "/next_page");
         Boolean hasMore = firstBoolean(data, "/has_more", "/hasMore");
+        if (Boolean.TRUE.equals(hasMore) && nextCursor == null) {
+            throw new CpsVendorException("CSJ order response promises more orders without a cursor");
+        }
 
         if (nextCursor != null && (hasMore == null || hasMore)) {
             return CpsOrderPageResult.cursor(orders, nextCursor, true);
@@ -312,7 +320,7 @@ public class CsjDouyinVendorClient extends AbstractApiVendorClient
 
     private Map<String, Object> buildOrderSearchData(CpsOrderQueryRequest request, CpsVendorConfig config) {
         Map<String, Object> data = new LinkedHashMap<>();
-        int size = request.getPageSize() != null && request.getPageSize() > 0 ? Math.min(request.getPageSize(), 100) : 50;
+        int size = request.getPageSize() != null && request.getPageSize() > 0 ? Math.min(request.getPageSize(), 50) : 50;
         data.put("size", size);
 
         if (StringUtils.hasText(request.getPositionIndex())) {
@@ -329,8 +337,15 @@ public class CsjDouyinVendorClient extends AbstractApiVendorClient
         data.put("start_time", startTime);
         data.put("end_time", endTime);
 
-        // 订单查询类型：1 按照下单支付时间，2 按照更新时间（默认2用于状态变更对账）
-        int orderType = (request.getQueryType() != null && request.getQueryType() == 1) ? 1 : 2;
+        // Protocol 28733 separates distribution category from query time.
+        int queryType = request.getQueryType() == null ? 4 : request.getQueryType();
+        data.put("time_type", switch (queryType) {
+            case 2 -> "pay";
+            case 4 -> "update";
+            default -> throw new IllegalArgumentException("CSJ only supports unified PAID(2) and UPDATED(4) time");
+        });
+        int orderType = request.getOrderScene() == null ? 1 : request.getOrderScene();
+        if (orderType < 1 || orderType > 5) throw new IllegalArgumentException("CSJ orderScene must be a distribution order type 1..5");
         data.put("order_type", orderType);
 
         return data;
@@ -361,7 +376,7 @@ public class CsjDouyinVendorClient extends AbstractApiVendorClient
 
             HttpResponse<String> httpResponse = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (httpResponse.statusCode() >= 400) {
-                throw new CpsVendorException("CSJ HTTP error: " + httpResponse.statusCode() + ", body: " + httpResponse.body());
+                throw new CpsVendorException("CSJ HTTP error: " + httpResponse.statusCode());
             }
             return OBJECT_MAPPER.readTree(httpResponse.body());
         } catch (CpsVendorException e) {
@@ -378,14 +393,18 @@ public class CsjDouyinVendorClient extends AbstractApiVendorClient
         String itemTitle = firstText(item, "/product_name", "/productName", "/title");
         String itemPic = firstText(item, "/product_img", "/productImg", "/cover");
 
-        BigDecimal finalPrice = toYuan(item, "total_pay_amount", "pay_amount", "pay_goods_amount", "payGoodsAmount");
-        BigDecimal itemPrice = toYuan(item, "item_price", "price", "goods_price");
+        BigDecimal finalPrice = orderYuan(item, "total_pay_amount", "pay_amount", "pay_goods_amount", "payGoodsAmount");
+        BigDecimal itemPrice = orderYuan(item, "item_price", "price", "goods_price");
         if (itemPrice == null && finalPrice != null) {
             itemPrice = finalPrice;
         }
 
-        BigDecimal commissionAmount = toYuan(item, "commission", "estimated_commission", "estimatedCommission", "cos_fee");
-        BigDecimal commissionRate = parseCommissionRate(item, "commission_rate", "commissionRate", "cos_ratio");
+        BigDecimal commissionAmount = "SETTLE".equalsIgnoreCase(firstText(item, "/flow_point", "/flowPoint"))
+                ? orderYuan(item, "ads_real_commission", "commission", "estimated_commission", "estimatedCommission", "cos_fee")
+                : orderYuan(item, "estimated_commission", "estimatedCommission", "commission", "cos_fee", "ads_real_commission");
+        BigDecimal commissionRate = item.hasNonNull("split_rate")
+                ? new BigDecimal(item.path("split_rate").asText()).divide(BigDecimal.valueOf(100), 2, RoundingMode.HALF_UP)
+                : parseCommissionRate(item, "commission_rate", "commissionRate", "cos_ratio");
 
         int quantity = firstInt(item, 1, "/item_num", "/itemNum", "/num");
 
@@ -398,7 +417,7 @@ public class CsjDouyinVendorClient extends AbstractApiVendorClient
         String settleTime = formatDateTime(item, "settle_time", "settled_time");
 
         String pid = firstText(item, "/pid", "/adzone_id");
-        String externalId = firstText(item, "/custom_info", "/external_info", "/external_id");
+        String externalId = firstText(item, "/external_info", "/custom_info", "/external_id");
 
         Map<String, Object> extraFields = new LinkedHashMap<>();
         if (item.has("flow_point")) {
@@ -407,6 +426,13 @@ public class CsjDouyinVendorClient extends AbstractApiVendorClient
         if (item.has("shop_name")) {
             extraFields.put("shopName", item.path("shop_name").asText());
         }
+        if (item.hasNonNull("after_sales_status")) {
+            extraFields.put("afterSalesStatus", item.path("after_sales_status").asInt());
+            if (item.path("after_sales_status").asInt() == 2) {
+                extraFields.put("refundReviewRequired", true);
+            }
+        }
+        if (refundTag == 1) extraFields.put("refundReviewRequired", true);
 
         return CpsOrderDTO.builder()
                 .platformOrderId(platformOrderId)
@@ -425,6 +451,9 @@ public class CsjDouyinVendorClient extends AbstractApiVendorClient
                 .orderTime(orderTime)
                 .payTime(payTime)
                 .settleTime(settleTime)
+                .receiveTime(formatDateTime(item, "confirm_time"))
+                .platformUpdateTime(formatDateTime(item, "update_time"))
+                .refundUpdateTime(formatDateTime(item, "refund_time"))
                 .adzoneId(pid)
                 .externalId(externalId)
                 .refundTag(refundTag)
@@ -432,6 +461,16 @@ public class CsjDouyinVendorClient extends AbstractApiVendorClient
                 .extraFields(extraFields)
                 .rawPayload(item.toString())
                 .build();
+    }
+
+    private BigDecimal orderYuan(JsonNode item, String... fieldNames) {
+        // All order amounts in protocol 28733, including floating commission, are cents.
+        for (String field : fieldNames) {
+            if (item.hasNonNull(field) && !item.path(field).asText().isBlank()) {
+                return new BigDecimal(item.path(field).asText()).movePointLeft(2).setScale(2, RoundingMode.HALF_UP);
+            }
+        }
+        return null;
     }
 
     private int parseOrderStatus(JsonNode item) {

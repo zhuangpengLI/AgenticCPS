@@ -1,0 +1,101 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agenticcps.local/schemas/skills/wechat-video-commerce/input-schema.json",
+  "title": "视频号带货用户输入契约",
+  "description": "定义视频号带货选品、合规话术策划与待确认转链的标准入参。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["keyword"],
+  "properties": {
+    "keyword": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "拟带货的商品关键词或品类"
+    },
+    "contentFormat": {
+      "type": "string",
+      "enum": ["short_video", "live_stream", "both"],
+      "default": "short_video",
+      "description": "视频号带货形式：短视频、直播或组合"
+    },
+    "targetAudience": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "目标受众画像，例如：25-45 岁家庭主妇、轻养生上班族"
+    },
+    "supplyPlatforms": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["taobao", "jd", "pdd", "douyin"]
+      },
+      "uniqueItems": true,
+      "minItems": 1,
+      "maxItems": 4,
+      "description": "期望检索的 CPS 真实货源平台；不传则聚合全部可用平台"
+    },
+    "priceMin": {
+      "type": "number",
+      "minimum": 0,
+      "description": "最低券后价（元）"
+    },
+    "priceMax": {
+      "type": "number",
+      "minimum": 0,
+      "description": "最高券后价（元）"
+    },
+    "minCommissionRate": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "期望最低佣金比例（%）"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "default": 5,
+      "description": "筛选候选商品数量"
+    },
+    "needPromotionLink": {
+      "type": "boolean",
+      "default": false,
+      "description": "是否计划生成归因推广链接（执行前须用户确认）"
+    },
+    "selectedGoods": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platformCode", "goodsId"],
+      "properties": {
+        "platformCode": {
+          "type": "string",
+          "enum": ["taobao", "jd", "pdd", "douyin"]
+        },
+        "goodsId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "goodsSign": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "adzoneId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "description": "待确认转链的商品标识"
+    },
+    "outputFormat": {
+      "type": "string",
+      "enum": ["markdown", "json"],
+      "default": "markdown",
+      "description": "输出格式，默认中文 Markdown"
+    }
+  }
+}

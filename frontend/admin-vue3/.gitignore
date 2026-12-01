@@ -10,3 +10,9 @@ auto-*.d.ts
 playwright-report/
 test-results/
 midscene_run/
+
+# Local upstream-merge verification output
+.*-merge*.log
+.router-*.log
+.dependency-install.log
+.typecheck-baseline.log

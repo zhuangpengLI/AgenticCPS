@@ -1,0 +1,122 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agenticcps.local/schemas/skills/cps-selection/input-schema.json",
+  "title": "CPS 选品分析用户输入契约",
+  "description": "定义用户选品意图的标准化入参，不直接暴露底层工具参数名，严格拒绝越权身份字段。",
+  "type": "object",
+  "additionalProperties": false,
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": ["search", "compare", "resonance", "alternatives", "detail", "theme"],
+      "default": "search",
+      "description": "选品分析模式：search=搜索、compare=比价、resonance=共振爆品、alternatives=高佣替代、detail=深度分析、theme=选品主题"
+    },
+    "keyword": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "商品关键词、品类、品牌或型号"
+    },
+    "promotionEvent": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 40,
+      "description": "大促或活动主题标识，如 618、双11、年货节"
+    },
+    "platforms": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "enum": ["taobao", "jd", "pdd", "douyin"]
+      },
+      "uniqueItems": true,
+      "minItems": 1,
+      "maxItems": 4,
+      "description": "限定检索平台列表；不传则聚合全平台"
+    },
+    "priceMin": {
+      "type": "number",
+      "minimum": 0,
+      "description": "最低券后价（元）"
+    },
+    "priceMax": {
+      "type": "number",
+      "minimum": 0,
+      "description": "最高券后价（元）"
+    },
+    "minCommissionRate": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "最低佣金比例（%）"
+    },
+    "minMonthSales": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "最低近 30 天销量"
+    },
+    "hasCoupon": {
+      "type": "boolean",
+      "description": "是否仅筛选带优惠券的商品"
+    },
+    "referencePrice": {
+      "type": "number",
+      "minimum": 0,
+      "description": "高佣替代模式下原商品券后价（元）"
+    },
+    "referenceCommissionRate": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "高佣替代模式下原商品佣金比例（%）"
+    },
+    "referenceCommissionAmount": {
+      "type": "number",
+      "minimum": 0,
+      "description": "高佣替代模式下原商品预估佣金金额（元）"
+    },
+    "maxPricePremiumPercent": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 200,
+      "description": "高佣替代模式下允许的最高溢价百分比"
+    },
+    "sortBy": {
+      "type": "string",
+      "enum": ["best_value", "low_price", "high_rebate", "high_sales"],
+      "default": "best_value",
+      "description": "排序偏好"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "default": 5,
+      "description": "返回候选数量"
+    },
+    "outputFormat": {
+      "type": "string",
+      "enum": ["markdown", "json"],
+      "default": "markdown",
+      "description": "期望输出格式，默认中文 Markdown"
+    }
+  },
+  "anyOf": [
+    { "required": ["keyword"] },
+    { "required": ["promotionEvent"] }
+  ],
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "mode": { "enum": ["search", "compare", "resonance", "alternatives", "detail"] }
+        },
+        "required": ["mode"]
+      },
+      "then": {
+        "required": ["keyword"]
+      }
+    }
+  ]
+}

@@ -25,7 +25,6 @@ export interface CpsGoodsParseRespVO {
 export interface CpsGoodsBatchTransferReqVO {
   platformCode?: string
   originalContents: string[]
-  memberId: number
   vendorCode?: string
   adzoneId?: string
 }
@@ -141,7 +140,12 @@ export const CpsRebateToolboxApi = {
   batchTransfer: (data: CpsGoodsBatchTransferReqVO) => {
     return request.post<CpsGoodsBatchTransferRespVO>({
       url: '/cps/goods-toolbox/batch-transfer',
-      data
+      data: {
+        platformCode: data.platformCode,
+        originalContents: data.originalContents,
+        vendorCode: data.vendorCode,
+        adzoneId: data.adzoneId
+      }
     })
   },
 

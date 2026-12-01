@@ -322,9 +322,18 @@ public class VipOfficialVendorClient extends AbstractOfficialVendorClient {
 
     @Override
     public List<CpsOrderDTO> queryOrders(CpsOrderQueryRequest request, CpsVendorConfig config) {
+        return queryOrderPage(request, config).getItems();
+    }
+
+    @Override
+    public CpsOrderPageResult queryOrderPage(CpsOrderQueryRequest request, CpsVendorConfig config) {
         if (config == null || !StringUtils.hasText(config.getAppKey()) || !StringUtils.hasText(config.getAppSecret())) {
             throw CpsVendorException.upstreamRejected(getVendorCode(), getPlatformCode(), CpsVendorCapability.ORDER_QUERY,
                     "CONFIG_ERROR", "唯品会联盟官方 appKey 或 appSecret 未配置");
+        }
+        int queryType = request.getQueryType() == null ? 1 : request.getQueryType();
+        if (queryType != 1 && queryType != 4) {
+            throw new IllegalArgumentException("VIP official only supports unified CREATED(1) and UPDATED(4) time");
         }
 
         try {
@@ -339,10 +348,12 @@ public class VipOfficialVendorClient extends AbstractOfficialVendorClient {
                 queryModel.setChanTag(chanTag);
             }
             if (StringUtils.hasText(request.getStartTime())) {
-                queryModel.setOrderTimeStart(toEpochMillis(request.getStartTime()));
+                if (queryType == 4) queryModel.setUpdateTimeStart(toEpochMillis(request.getStartTime()));
+                else queryModel.setOrderTimeStart(toEpochMillis(request.getStartTime()));
             }
             if (StringUtils.hasText(request.getEndTime())) {
-                queryModel.setOrderTimeEnd(toEpochMillis(request.getEndTime()));
+                if (queryType == 4) queryModel.setUpdateTimeEnd(toEpochMillis(request.getEndTime()));
+                else queryModel.setOrderTimeEnd(toEpochMillis(request.getEndTime()));
             }
             if (request.getOrderStatus() != null) {
                 queryModel.setStatus(mapQueryStatus(request.getOrderStatus()));
@@ -354,7 +365,7 @@ public class VipOfficialVendorClient extends AbstractOfficialVendorClient {
                     : orderService.orderList(queryModel);
 
             if (response == null || response.getOrderInfoList() == null) {
-                return Collections.emptyList();
+                throw new CpsVendorException("VIP official returned no order response/list");
             }
 
             List<CpsOrderDTO> orders = new ArrayList<>();
@@ -370,7 +381,12 @@ public class VipOfficialVendorClient extends AbstractOfficialVendorClient {
                     orders.add(toOrderDTO(orderInfo, null));
                 }
             }
-            return orders;
+            int pageNo = queryModel.getPage();
+            int pageSize = queryModel.getPageSize();
+            boolean hasMore = response.getTotal() != null
+                    ? (long) pageNo * pageSize < response.getTotal()
+                    : response.getOrderInfoList().size() >= pageSize;
+            return CpsOrderPageResult.page(orders, hasMore ? pageNo + 1 : null, hasMore);
 
         } catch (OspException e) {
             log.error("[唯品会联盟官方] 订单查询失败: returnCode={}, returnMessage={}", e.getReturnCode(), e.getReturnMessage(), e);
@@ -381,15 +397,6 @@ public class VipOfficialVendorClient extends AbstractOfficialVendorClient {
             throw CpsVendorException.upstreamRejected(getVendorCode(), getPlatformCode(), CpsVendorCapability.ORDER_QUERY,
                     "CALL_EXCEPTION", e.getMessage());
         }
-    }
-
-    @Override
-    public CpsOrderPageResult queryOrderPage(CpsOrderQueryRequest request, CpsVendorConfig config) {
-        List<CpsOrderDTO> orders = queryOrders(request, config);
-        int pageNo = request.getPageNo() != null && request.getPageNo() > 0 ? request.getPageNo() : 1;
-        int pageSize = request.getPageSize() != null && request.getPageSize() > 0 ? request.getPageSize() : 20;
-        boolean hasMore = orders.size() >= pageSize;
-        return CpsOrderPageResult.page(orders, hasMore ? pageNo + 1 : null, hasMore);
     }
 
     @Override
@@ -419,6 +426,59 @@ public class VipOfficialVendorClient extends AbstractOfficialVendorClient {
             log.warn("[唯品会联盟官方] 官方连接测试未通过: {}", e.getMessage());
             return false;
         }
+    }
+
+    @Override public boolean supportsRefundQuery() { return true; }
+
+    @Override public CpsOrderPageResult queryRefundPage(CpsOrderQueryRequest request,CpsVendorConfig config) {
+        int clock=request.getRefundTimeType()==null ? 1 : request.getRefundTimeType();
+        if(clock<0 || clock>2) throw new IllegalArgumentException("VIP refund searchType must be 0,1,2");
+        RefundOrderRequest query=new RefundOrderRequest();
+        query.setSearchType(clock); query.setSearchTimeStart(toEpochMillis(request.getStartTime()));
+        query.setSearchTimeEnd(toEpochMillis(request.getEndTime()));
+        query.setPage(request.getPageNo()==null ? 1 : request.getPageNo());
+        query.setPageSize(Math.min(100,request.getPageSize()==null ? 100 : request.getPageSize()));
+        query.setRequestId(UUID.randomUUID().toString());
+        try {
+            var service=createOrderService(config);
+            RefundOrderResponse response=StringUtils.hasText(config.getAuthToken()) ? service.refundOrderListWithOauth(query) : service.refundOrderList(query);
+            if(response==null || response.getRefundOrderInfoList()==null) throw new CpsVendorException("VIP refund response/list missing");
+            List<CpsOrderDTO> items=new ArrayList<>();
+            for(RefundOrderInfo order:response.getRefundOrderInfoList()) {
+                if (order == null || !StringUtils.hasText(order.getOrderSn()) || !StringUtils.hasText(order.getAfterSaleSn())) {
+                    throw new CpsVendorException("VIP refund lacks orderSn or afterSaleSn");
+                }
+                if(order.getRefundOrderDetails()==null || order.getRefundOrderDetails().isEmpty())
+                    throw new CpsVendorException("VIP refund lacks line identity");
+                for(RefundOrderDetail line:order.getRefundOrderDetails()) {
+                    if (line == null || !StringUtils.hasText(line.getGoodsId())) {
+                        throw new CpsVendorException("VIP refund lacks stable goodsId");
+                    }
+                    String status=order.getAfterSaleStatus()==null ? "UNKNOWN" : switch(order.getAfterSaleStatus()) {
+                        case 1 -> "APPLIED"; case 2 -> "COMPLETED"; case 3 -> "CANCELLED"; default -> "UNKNOWN";
+                    };
+                    Long eventTime="COMPLETED".equals(status) ? order.getCommissionEnterTime()
+                            : "APPLIED".equals(status) ? order.getApplyTime() : null;
+                    String identity=order.getOrderSn()+":"+line.getGoodsId()+(StringUtils.hasText(line.getSizeId()) ? ":"+line.getSizeId() : "");
+                    items.add(CpsOrderDTO.builder().platformCode(getPlatformCode()).vendorCode(getVendorCode())
+                            .platformOrderId(identity).parentOrderId(order.getOrderSn()).itemId(line.getGoodsId())
+                            .afterSales(List.of(CpsAfterSaleDTO.builder().afterSaleId(order.getAfterSaleSn()).status(status)
+                                    .refundCommissionCent(exactCents(line.getCommission())).commissionBaseCent(exactCents(line.getTotalCost()))
+                                    .updateTime(formatEpochMilli(eventTime)).build())).build());
+                }
+            }
+            boolean more=response.getTotal()!=null ? (long)query.getPage()*query.getPageSize()<response.getTotal()
+                    : response.getRefundOrderInfoList().size()>=query.getPageSize();
+            return CpsOrderPageResult.page(items,more ? query.getPage()+1 : null,more);
+        } catch(OspException ex) {
+            throw CpsVendorException.upstreamRejected(getVendorCode(),getPlatformCode(),CpsVendorCapability.ORDER_QUERY,ex.getReturnCode(),ex.getReturnMessage());
+        }
+    }
+
+    private Long exactCents(String value) {
+        if(!StringUtils.hasText(value)) return null;
+        try { return new BigDecimal(value).movePointRight(2).longValueExact(); }
+        catch(ArithmeticException | NumberFormatException invalid) { throw new CpsVendorException("VIP refund amount precision invalid"); }
     }
 
     // ==================== 模板方法实现与适配 ====================
@@ -703,19 +763,19 @@ public class VipOfficialVendorClient extends AbstractOfficialVendorClient {
 
     private CpsOrderDTO toOrderDTO(OrderInfo orderInfo, OrderDetailInfo detail) {
         Integer platformStatus = mapOrderStatus(orderInfo, detail);
-        boolean isRefund = (orderInfo.getStatus() != null && orderInfo.getStatus() == 0)
-                || (detail != null && detail.getAfterSaleInfo() != null && !detail.getAfterSaleInfo().isEmpty());
+        // Official status 0 means ineligible; it does not prove a completed consumer refund.
+        boolean isRefund = false;
 
         BigDecimal itemPrice = detail != null ? parseDecimal(detail.getGoodsFinalPrice()) : parseDecimal(orderInfo.getTotalCost());
         BigDecimal finalPrice = detail != null ? parseDecimal(detail.getGoodsFinalPrice()) : parseDecimal(orderInfo.getTotalCost());
         BigDecimal commissionRate = detail != null ? parseDecimal(detail.getCommissionRate()) : null;
         BigDecimal commissionAmount = detail != null
-                ? parseDecimal(detail.getCommission(), detail.getCommissionTotalCost())
+                ? parseDecimal(detail.getCommission())
                 : parseDecimal(orderInfo.getCommission());
 
         return CpsOrderDTO.builder()
-                .platformOrderId(orderInfo.getOrderSn())
-                .parentOrderId(orderInfo.getParentSn())
+                .platformOrderId(vipOrderLineId(orderInfo, detail))
+                .parentOrderId(detail == null ? orderInfo.getParentSn() : orderInfo.getOrderSn())
                 .platformCode(getPlatformCode())
                 .vendorCode(getVendorCode())
                 .itemId(detail != null ? detail.getGoodsId() : null)
@@ -729,20 +789,46 @@ public class VipOfficialVendorClient extends AbstractOfficialVendorClient {
                 .platformStatus(platformStatus)
                 .orderTime(formatEpochMilli(orderInfo.getOrderTime()))
                 .settleTime(formatEpochMilli(orderInfo.getSettledTime()))
+                .receiveTime(formatEpochMilli(orderInfo.getSignTime()))
+                .platformUpdateTime(formatEpochMilli(orderInfo.getLastUpdateTime()))
                 .adzoneId(firstNonBlank(orderInfo.getChannelTag(), orderInfo.getPid()))
-                .externalId(firstNonBlank(orderInfo.getStatParam(), orderInfo.getOpenId()))
+                .externalId(orderInfo.getStatParam())
                 .refundTag(isRefund ? 1 : 0)
+                .afterSales(vipAfterSales(orderInfo,detail))
                 .extraFields(extractOrderExtra(orderInfo, detail))
                 .rawPayload(toJsonString(orderInfo))
                 .build();
     }
 
+    private String vipOrderLineId(OrderInfo order, OrderDetailInfo detail) {
+        if (!StringUtils.hasText(order.getOrderSn())) throw new CpsVendorException("VIP order lacks orderSn");
+        if (detail == null) return order.getOrderSn();
+        if (!StringUtils.hasText(detail.getGoodsId())) throw new CpsVendorException("VIP detail lacks stable goodsId");
+        return order.getOrderSn() + ":" + detail.getGoodsId()
+                + (StringUtils.hasText(detail.getSizeId()) ? ":" + detail.getSizeId() : "");
+    }
+
+    private List<CpsAfterSaleDTO> vipAfterSales(OrderInfo order,OrderDetailInfo detail) {
+        if(detail==null || detail.getAfterSaleInfo()==null) return List.of();
+        List<CpsAfterSaleDTO> cases=new ArrayList<>();
+        for(AfterSaleDetailInfo item:detail.getAfterSaleInfo()) {
+            String state=item.getAfterSaleStatus()==null ? "UNKNOWN" : switch(item.getAfterSaleStatus()) {
+                case 1 -> "APPLIED"; case 2 -> "COMPLETED"; case 3 -> "CANCELLED"; default -> "UNKNOWN";
+            };
+            // Signed 'changed commission' has different semantics from refundOrderList's case amount.
+            // Enrich completed cases from the independent refund stream rather than guessing its sign.
+            Long clock="COMPLETED".equals(state) && item.getAfterSaleFinishTime()!=null
+                    ? item.getAfterSaleFinishTime() : order.getLastUpdateTime();
+            cases.add(CpsAfterSaleDTO.builder().afterSaleId(item.getAfterSaleSn()).status(state)
+                    .refundCommissionCent("CANCELLED".equals(state) ? 0L : null)
+                    .updateTime(formatEpochMilli(clock)).build());
+        }
+        return cases;
+    }
+
     private Integer mapOrderStatus(OrderInfo orderInfo, OrderDetailInfo detail) {
         if (orderInfo == null) {
             return null;
-        }
-        if (detail != null && detail.getAfterSaleInfo() != null && !detail.getAfterSaleInfo().isEmpty()) {
-            return -1;
         }
         Short status = detail != null && detail.getStatus() != null ? detail.getStatus() : orderInfo.getStatus();
         if (status != null) {
@@ -785,6 +871,8 @@ public class VipOfficialVendorClient extends AbstractOfficialVendorClient {
 
     private Map<String, Object> extractOrderExtra(OrderInfo order, OrderDetailInfo detail) {
         Map<String, Object> extra = new LinkedHashMap<>();
+        extra.put("orderSn", order.getOrderSn());
+        if (order.getParentSn() != null) extra.put("parentSn", order.getParentSn());
         if (StringUtils.hasText(order.getOrderSubStatusName())) {
             extra.put("orderSubStatusName", order.getOrderSubStatusName());
         }
@@ -798,6 +886,11 @@ public class VipOfficialVendorClient extends AbstractOfficialVendorClient {
             extra.put("lastUpdateTime", formatEpochMilli(order.getLastUpdateTime()));
         }
         if (detail != null) {
+            if (detail.getAfterSaleInfo() != null && !detail.getAfterSaleInfo().isEmpty()) {
+                extra.put("afterSaleInfo", detail.getAfterSaleInfo());
+                // SDK exposes per-case changes, not a verified cumulative net amount.
+                // Preserve the evidence for reconciliation rather than reversing the full rebate.
+            }
             if (StringUtils.hasText(detail.getBrandStoreName())) {
                 extra.put("shopName", detail.getBrandStoreName());
             }

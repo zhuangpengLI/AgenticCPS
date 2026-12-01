@@ -84,6 +84,12 @@ public class CpsGoodsRebateQueryRespVO {
         @Schema(description = "实际使用API供应商编码")
         private String usedVendorCode;
 
+        @Schema(description = "实际归因会员ID（来自租户默认归因会员配置）")
+        private Long attributedMemberId;
+
+        @Schema(description = "实际归因会员昵称")
+        private String attributedMemberNickname;
+
     }
 
     @Schema(description = "可复制链接信息")

@@ -83,11 +83,21 @@ public class DtkJdVendorClient extends AbstractDtkVendorClient {
         String materialId = request.getItemLink() != null ? request.getItemLink()
                 : "https://item.jd.com/" + request.getGoodsId() + ".html";
         params.put("materialId", materialId);
-        params.put("unionId", config.getAuthToken()); // 京东联盟 unionId
+        String unionId = firstNonBlankExtraConfig(
+                getExtraConfig(config, "unionId"), getExtraConfig(config, "union_id"), config.getAuthToken());
+        if (unionId != null) {
+            params.put("unionId", unionId); // 京东联盟 unionId
+        }
+        String positionId = extractJdPositionId(firstNonBlankExtraConfig(
+                request.getAdzoneId(), config.getDefaultAdzoneId()));
+        if (positionId != null) {
+            params.put("positionId", positionId);
+        }
         params.put("chainType", 2); // 短链
         params.put("version", "1.0.0");
-        if (request.getChannelId() != null) {
-            params.put("subUnionId", request.getChannelId());
+        String subUnionId = firstNonBlankExtraConfig(request.getExternalId(), request.getChannelId());
+        if (subUnionId != null) {
+            params.put("subUnionId", subUnionId);
         }
         return params;
     }
@@ -114,11 +124,20 @@ public class DtkJdVendorClient extends AbstractDtkVendorClient {
         params.put("startTime", request.getStartTime());
         params.put("endTime", request.getEndTime());
         params.put("pageNo", request.getPageNo());
-        params.put("key", config.getAuthToken()); // 京东推客授权key
-        params.put("version", "1.0.0");
-        if (request.getPositionIndex() != null) {
-            params.put("type", request.getPositionIndex());
+        String orderKey = firstNonBlankExtraConfig(
+                getExtraConfig(config, "authKey"), getExtraConfig(config, "orderKey"), config.getAuthToken());
+        if (orderKey != null) {
+            params.put("key", orderKey); // 京东推客授权key
         }
+        params.put("version", "1.0.0");
+        int queryType = request.getQueryType() == null ? 1 : request.getQueryType();
+        params.put("type", switch (queryType) {
+            case 1 -> 1;
+            case 3 -> 2;
+            case 4 -> 3;
+            default -> throw new IllegalArgumentException(
+                    "Dataoke JD order query only supports CREATED(1), SETTLED(3), UPDATED(4)");
+        });
         return params;
     }
 
@@ -174,19 +193,49 @@ public class DtkJdVendorClient extends AbstractDtkVendorClient {
     }
 
     private CpsOrderDTO parseJdOrder(JsonNode item) {
+        String sourceOrder=item.path("orderId").asText(null),sku=item.path("skuId").asText(null);
+        if(sourceOrder==null || sku==null) throw new com.qiji.cps.module.cps.client.CpsVendorException("JD order line identity missing");
+        Map<String,Object> evidence=new java.util.LinkedHashMap<>();
+        evidence.put("validCode",item.path("validCode").asText()); evidence.put("payMonth",item.path("payMonth").asText());
+        evidence.put("statusReviewRequired",!com.qiji.cps.module.cps.client.common.JdOrderSemantics.known(item.path("validCode").asInt(-1)));
+        if(item.path("skuReturnNum").asInt(0)>0 && item.path("skuReturnNum").asInt(0)<item.path("skuNum").asInt(0)) evidence.put("refundReviewRequired",true);
         return CpsOrderDTO.builder()
                 .platformCode(getPlatformCode())
-                .platformOrderId(item.path("orderId").asText(null))
+                .vendorCode(getVendorCode()).platformOrderId(sourceOrder+":"+sku).parentOrderId(sourceOrder)
                 .itemId(item.path("skuId").asText(null))
                 .itemTitle(item.path("skuName").asText(null))
                 .finalPrice(parseDecimal(item, "actualPrice"))
                 .commissionRate(parseDecimal(item, "commissionShare"))
                 .commissionAmount(parseDecimal(item, "commission"))
-                .platformStatus(item.path("validCode").asInt(-1))
+                .platformStatus(com.qiji.cps.module.cps.client.common.JdOrderSemantics.status(item.path("validCode").asInt(-1),item.path("payMonth").asText(null),java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"))))
                 .orderTime(item.path("orderTime").asText(null))
-                .payTime(item.path("payMonth").asText(null))
+                .payTime(item.path("orderPayTime").asText(null)).receiveTime(item.path("finishTime").asText(null))
+                .settleTime(com.qiji.cps.module.cps.client.common.JdOrderSemantics.settlementTime(item.path("payMonth").asText(null)))
+                .platformUpdateTime(item.path("modifyTime").asText(null)).extraFields(evidence)
                 .adzoneId(item.path("positionId").asText(null))
+                .externalId(firstText(item, "subUnionId", "sub_union_id", "subunionid"))
                 .build();
+    }
+
+    private String extractJdPositionId(String rawAdzoneId) {
+        if (rawAdzoneId == null || rawAdzoneId.isBlank()) {
+            return null;
+        }
+        String trimmed = rawAdzoneId.trim();
+        if (trimmed.matches("\\d+_\\d+_\\d+")) {
+            return trimmed.substring(trimmed.lastIndexOf('_') + 1);
+        }
+        return trimmed.matches("\\d+") ? trimmed : null;
+    }
+
+    private String firstText(JsonNode node, String... fieldNames) {
+        for (String fieldName : fieldNames) {
+            String value = node.path(fieldName).asText(null);
+            if (value != null && !value.isBlank()) {
+                return value;
+            }
+        }
+        return null;
     }
 
 }

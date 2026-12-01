@@ -28,6 +28,20 @@ public final class CpsOrderSyncWindowPlanner {
         return plan(start, end, DEFAULT_OVERLAP, date -> false);
     }
 
+    /** Explicit vendor limit; automatic streams handle boundary overlap at the producer frontier. */
+    public static List<Window> plan(LocalDateTime start, LocalDateTime end, Duration maximum) {
+        if (maximum == null || maximum.isNegative() || maximum.isZero() || start.isAfter(end))
+            throw new IllegalArgumentException("invalid vendor window");
+        List<Window> result = new ArrayList<>();
+        LocalDateTime cursor = start;
+        while (cursor.isBefore(end)) {
+            LocalDateTime upper = cursor.plus(maximum).isBefore(end) ? cursor.plus(maximum) : end;
+            result.add(new Window(cursor, upper, false));
+            cursor = upper;
+        }
+        return List.copyOf(result);
+    }
+
     public static List<Window> plan(LocalDateTime start, LocalDateTime end,
                                     Duration overlap,
                                     Predicate<LocalDate> promotionDay) {

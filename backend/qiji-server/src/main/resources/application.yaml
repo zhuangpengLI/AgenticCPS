@@ -25,6 +25,13 @@ spring:
       # AI 模块会根据知识库配置动态选择 EmbeddingModel 并手动创建 RedisVectorStore，
       # 禁止自动配置在多个 EmbeddingModel 中强行选择默认实现。
       - org.springframework.ai.vectorstore.redis.autoconfigure.RedisVectorStoreAutoConfiguration
+      # Google GenAI 官方 SDK 要求必须提供 api-key 或 project-id/location，若未配置会在启动时抛出 IllegalStateException 导致启动失败。
+      # 项目中模型统一由 AiModelFactoryImpl 结合数据库配置动态创建，无需由 Spring 自动装配单例。
+      - org.springframework.ai.model.google.genai.autoconfigure.chat.GoogleGenAiChatAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiTextEmbeddingAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.embedding.GoogleGenAiEmbeddingConnectionAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.image.GoogleGenAiImageAutoConfiguration
+      - org.springframework.ai.model.google.genai.autoconfigure.image.GoogleGenAiImageConnectionAutoConfiguration
 
   # Servlet 配置
   servlet:
@@ -116,6 +123,8 @@ spring:
     redis:
       repositories:
         enabled: false # 项目未使用到 Spring Data Redis 的 Repository，所以直接禁用，保证启动速度
+      listener:
+        subscription-registration-timeout: 15s # 远程 Redis 或启动并发较高时，默认 2s 容易触发 Subscription registration timeout exceeded
 
 # VO 转换（数据翻译）相关
 easy-trans:
@@ -149,6 +158,12 @@ rocketmq:
     group: ${spring.application.name}_PRODUCER # 生产者分组
 
 spring:
+  # RabbitMQ 配置项，对应 RabbitProperties 配置类（服务地址见 application-{profile}.yaml）
+  rabbitmq:
+    publisher-confirm-type: correlated # 开启 publisher confirm：IoT 消息总线为 rabbitmq 时，补传 pack 拆出的消息需要确认发送
+    publisher-returns: true # 开启 return：同上，判断消息是否无法路由
+    template:
+      mandatory: false # 普通发送保持不开启 mandatory（publisher-returns 开启时默认为 true）；确认发送使用独立的 RabbitTemplate
   # Kafka 配置项，对应 KafkaProperties 配置类
   kafka:
     # Kafka Producer 配置项
@@ -170,6 +185,9 @@ spring:
 
 spring:
   ai:
+    chat:
+      client:
+        enabled: false # 关闭 ChatClient.Builder 自动配置：它要求唯一的 ChatModel Bean，而项目会创建多个，导致 ai + report 模块同时引入时启动报错
     vectorstore: # 向量存储
       redis:
         initialize-schema: true
@@ -199,7 +217,13 @@ spring:
       openai:
         endpoint: https://eastusprejade.openai.azure.com
     anthropic: # Anthropic Claude
+      base-url: ${ANTHROPIC_BASE_URL:https://api.anthropic.com}
       api-key: sk-muubv7cXeLw0Etgs743f365cD5Ea44429946Fa7e672d8942
+    google:
+      genai: # 谷歌 Gemini
+        api-key: ${GEMINI_API_KEY:sk-xxxx}
+        chat:
+          model: gemini-2.5-flash
     ollama:
       base-url: http://127.0.0.1:11434
       chat:
@@ -357,6 +381,7 @@ qiji:
     vo-type: 10 # VO 的类型，参见 CodegenVOTypeEnum 枚举类
     delete-batch-enable: true # 是否生成批量删除接口
     unit-test-enable: false # 是否生成单元测试
+    import-enable: false # 是否生成 Excel 导入接口
   tenant: # 多租户相关配置项
     enable: true
     ignore-urls:
@@ -399,9 +424,22 @@ qiji:
   iot:
     message-bus:
       type: redis # 消息总线的类型
+    storage:
+      type: tdengine # 时序存储的类型：tdengine、iotdb、questdb，需要配置同名的 spring.datasource.dynamic.datasource 数据源
+  pay:
+    order-notify-url: http://127.0.0.1:48080/admin-api/pay/notify/order # 支付渠道的【支付】回调地址
+    refund-notify-url: http://127.0.0.1:48080/admin-api/pay/notify/refund # 支付渠道的【退款】回调地址
+    transfer-notify-url: http://127.0.0.1:48080/admin-api/pay/notify/transfer # 支付渠道的【转账】回调地址
+  tencent-lbs-key: TVDBZ-TDILD-4ON4B-PFDZA-RNLKH-VVF6E # QQ 地图的密钥 https://lbs.qq.com/service/staticV2/staticGuide/staticDoc
 
 ai:
   capability-center:
     v2: ${AI_CAPABILITY_CENTER_V2:true}
+
+cps:
+  order-automation:
+    enabled: ${CPS_ORDER_AUTOMATION_ENABLED:true}
+    initial-delay-ms: ${CPS_ORDER_AUTOMATION_INITIAL_DELAY_MS:30000}
+    tick-ms: ${CPS_ORDER_AUTOMATION_TICK_MS:30000}
 
 debug: false

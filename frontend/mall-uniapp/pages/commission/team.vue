@@ -163,7 +163,7 @@
                   <text class="num font-color">{{ item.brokerageUserCount || 0 }} </text>人
                 </view>
                 <view>
-                  <text class="num">{{ item.orderCount || 0 }}</text
+                  <text class="num">{{ item.brokerageOrderCount || 0 }}</text
                   >单</view
                 >
                 <view>
@@ -257,7 +257,7 @@
   import sheep from '@/sheep';
   import { onLoad, onReachBottom } from '@dcloudio/uni-app';
   import { computed, reactive, ref } from 'vue';
-  import { isNil, concat } from 'lodash-es';
+  import { isNil, concat } from '@/sheep/helper/lodash';
   import { onPageScroll } from '@dcloudio/uni-app';
   import BrokerageApi from '@/sheep/api/trade/brokerage';
   import { fen2yuan } from '../../sheep/hooks/useGoods';
@@ -320,6 +320,7 @@
 
   function setType(e) {
     state.pagination.list = [];
+    state.pagination.pageNo = 1;
     state.level = e + '';
     getTeamList();
   }

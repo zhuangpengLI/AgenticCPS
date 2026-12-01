@@ -1,7 +1,7 @@
 package com.qiji.cps.framework.translate.config;
 
 import com.qiji.cps.framework.translate.core.TranslateUtils;
-import com.fhs.trans.service.impl.TransService;
+import org.dromara.trans.service.impl.TransService;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.context.annotation.Bean;

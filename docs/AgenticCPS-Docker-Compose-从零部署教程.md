@@ -71,7 +71,7 @@ backend/script/docker/
 ├── frontend/mall-h5/index.html
 ├── mysql/init/00-ruoyi-vue-pro.sql
 ├── mysql/init/05-quartz.sql
-├── mysql/init/10-cps-all-in-one.sql
+├── mysql/init/10-cps-all.sql
 ├── mysql/init/15-ai-all.sql
 ├── docker-compose.yml
 ├── docker.env
@@ -161,7 +161,7 @@ bash deploy.sh down
 
 后端 JAR 和前端页面是部署目录的只读挂载：`backend/qiji-server.jar` 映射到容器 `/opt/qiji-server/app.jar`，`frontend/dist/` 映射到 `/usr/share/nginx/html`。重新上传制品后执行 `bash deploy.sh redeploy`，无需手工进入容器或删除数据卷。
 
-已有数据库升级不能通过替换 `10-cps-all-in-one.sql` 完成，应按发布说明执行源码中的 `backend/sql/module/cps-update.sql` 对应增量区块，并在操作前备份数据库。
+已有数据库升级不能通过替换 `10-cps-all.sql` 完成，应按发布说明执行源码中的 `backend/sql/module/cps-update.sql` 对应增量区块，并在操作前备份数据库。
 
 如果明确要销毁本地测试数据并重新初始化，需要手动删除 Compose 数据卷；这是不可恢复操作，不属于日常重启流程。
 

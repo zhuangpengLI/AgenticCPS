@@ -255,42 +255,39 @@ export default class SheepPay {
 
   // 微信支付（App）
   async wechatAppPay() {
-    let that = this;
     // 获取预支付信息
-    let { code, data } = await this.prepay('wx_app');
+    const { code, data } = await this.prepay('wx_app');
     if (code !== 0) {
       sheep.$helper.toast('获取支付信息失败');
       return;
     }
 
-    // 解析支付参数
-    let payConfig = JSON.parse(data.displayContent);
-    if(typeof payConfig.appId === 'undefined'){
-      payConfig.appId = payConfig.appid;
-    }
-    if(typeof payConfig.nonceStr === 'undefined'){
-      payConfig.nonceStr = payConfig.noncestr;
-    }
-    if(typeof payConfig.timeStamp === 'undefined'){
-      payConfig.timeStamp = payConfig.timestamp;
-    }
+    // Android、iOS App 微信支付通过 orderInfo 传参，字段名必须全小写。
+    // 兼容后端微信支付 V2、V3 的不同命名。
+    // https://uniapp.dcloud.net.cn/api/plugins/payment.html#微信app支付
+    const payConfig = JSON.parse(data.displayContent);
+    const orderInfo = {
+      appid: payConfig.appid || payConfig.appId,
+      partnerid: payConfig.partnerid || payConfig.partnerId,
+      prepayid: payConfig.prepayid || payConfig.prepayId,
+      package: payConfig.package || payConfig.packageValue || 'Sign=WXPay',
+      noncestr: payConfig.noncestr || payConfig.nonceStr,
+      timestamp: Number(payConfig.timestamp || payConfig.timeStamp),
+      sign: payConfig.sign,
+    };
     // 调用微信支付
     uni.requestPayment({
       provider: 'wxpay',
-      timeStamp: payConfig.timeStamp,
-      nonceStr: payConfig.nonceStr,
-      package: payConfig.packageValue,
-      signType: payConfig.signType,
-      paySign: payConfig.paySign,
-      success: (res) => {
-        that.payResult('success');
+      orderInfo,
+      success: () => {
+        this.payResult('success');
       },
       fail: (err) => {
         if (err.errMsg === 'requestPayment:fail cancel') {
           sheep.$helper.toast('支付已手动取消');
         } else {
           sheep.$helper.toast('支付失败：' + err.errMsg);
-          that.payResult('fail');
+          this.payResult('fail');
         }
       },
     });

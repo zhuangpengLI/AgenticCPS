@@ -152,7 +152,7 @@
 <script setup>
   import { reactive, watch } from 'vue';
   import { onLoad, onReachBottom } from '@dcloudio/uni-app';
-  import { concat } from 'lodash-es';
+  import { concat } from '@/sheep/helper/lodash';
   import sheep from '@/sheep';
   import { resetPagination } from '@/sheep/helper/utils';
   import { createCpsIdempotencyKey, formatMoney, platformText, toNumber } from '@/sheep/helper/cps';

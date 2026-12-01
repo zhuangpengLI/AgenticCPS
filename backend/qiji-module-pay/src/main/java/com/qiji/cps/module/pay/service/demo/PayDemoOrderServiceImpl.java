@@ -37,7 +37,7 @@ import static com.qiji.cps.module.pay.enums.ErrorCodeConstants.*;
 /**
  * 示例订单 Service 实现类
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @Service
 @Validated
@@ -129,6 +129,11 @@ public class PayDemoOrderServiceImpl implements PayDemoOrderService {
             // 异常：支付单号不同，说明支付单号错误
             log.error("[updateDemoOrderPaid][order({}) 支付单不匹配({})，请进行处理！]",
                     order, payOrderId);
+            throw exception(DEMO_ORDER_UPDATE_PAID_FAIL_PAY_ORDER_ID_ERROR);
+        }
+        // 1.3 校验支付单号，与订单绑定的支付单号一致。避免其它支付应用中，相同商户订单编号、金额的支付单被用于串单
+        if (ObjectUtil.notEqual(order.getPayOrderId(), payOrderId)) {
+            log.error("[updateDemoOrderPaid][order({}) 支付单不匹配({})，请进行处理！]", order, payOrderId);
             throw exception(DEMO_ORDER_UPDATE_PAID_FAIL_PAY_ORDER_ID_ERROR);
         }
 

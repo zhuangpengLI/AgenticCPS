@@ -32,6 +32,7 @@
 ### 前端入口
 
 - 管理后台：`frontend/admin-vue3`
+  - 2026-11-24 前端主线同步：Vue 3.5.41 / Vite 8.2.1 / TypeScript 6.0.3 / Element Plus 2.14.4；Node `^22.22.1 || >=24.11.0`，pnpm `10.28.0`。新增 AI 媒体与短剧前端，执行与验收记录见 [前端同步记录](comparisons/2026-11-24-admin-upstream/merge-execution.md)。
   - 入口/构建：Vite + Vue3，`package.json` 脚本包括 `dev`、`ts:check`、`build:prod`、`e2e`。
   - 本地 API：`.env.local` / `.env.dev` 中 `VITE_API_URL=/admin-api`。
 - 移动管理端：`frontend/admin-uniapp`
@@ -77,7 +78,7 @@
 | `qiji-module-member` | 会员体系。 |
 | `qiji-module-pay` | 支付、钱包、转账相关。 |
 | `qiji-module-mall` | 商城模块，含 product / promotion / trade / statistics。 |
-| `qiji-module-ai` | AI 模块，Spring AI、模型接入、工具上下文等。 |
+| `qiji-module-ai` | AI 模块，Spring AI、模型接入、工具上下文等。文件型 Skills 管理与角色绑定见 [技能包合并说明](ai-skill-package-merge.md)。 |
 | `qiji-module-cps` | CPS 返利核心模块，本项目重点。 |
 | `qiji-module-report` / `qiji-module-mp` | 报表、微信公众号等扩展模块。 |
 
@@ -221,7 +222,7 @@ CPS 聚合 POM：`backend/qiji-module-cps/pom.xml`。
 - 批量转链忽略空行，最多支持 20 条非空内容，保留原始输入序号，单条失败不阻断整批。
 - P1/P2 接口包含 `POST /cps/goods/ownership-check`、`POST /cps/goods/coupon-query`、`POST /cps/goods/cash-gift/plan`；淘礼金当前只生成运营计划和预算检查，不调用真实发放接口。
 - 前端工具箱包含万能转链、口令解析、归属检测、优惠券查询、商品广场、淘礼金计划与推广文案编辑区，商品广场入口可通过 `/cps/toolbox?tool=goods-square` 直达。
-- 菜单与权限全量 SQL 放在 `backend/sql/module/cps-all-in-one.sql`，现有库增量更新放在 `backend/sql/module/cps-update.sql`，每段更新必须记录修改时间；不要在 `backend/sql/mysql` 新建 CPS all-in-one 或临时 CPS SQL，避免脚本不同步；不要把 CPS 菜单、权限或种子数据写回 `ruoyi-vue-pro.sql`。
+- 菜单与权限全量 SQL 放在 `backend/sql/module/cps-all.sql`，现有库增量更新放在 `backend/sql/module/cps-update.sql`，每段更新必须记录修改时间；不要在 `backend/sql/mysql` 新建 CPS all-in-one 或临时 CPS SQL，避免脚本不同步；不要把 CPS 菜单、权限或种子数据写回 `ruoyi-vue-pro.sql`。
 
 ### 3.1.4 选品库主题与商品快照
 
@@ -677,7 +678,7 @@ bash deploy.sh down
 - 代码生成规则：`agent_improvement/memory/codegen-rules.md`
 - CPS always 级 AI 规则：`agent_improvement/memory/cps-ai-coding-rules.md`
 - CPS 需求/PRD：`docs/CPS系统需求文档.md`、`docs/CPS系统PRD文档.md`
-- CPS 模块脚本：`backend/sql/module/cps-all-in-one.sql` 维护新库全量脚本，`backend/sql/module/cps-update.sql` 维护现有库增量更新；不要创建 `backend/sql/mysql/cps-all-in-one.sql`，`ruoyi-vue-pro.sql` 保持系统基础 SQL。
+- CPS 模块脚本：`backend/sql/module/cps-all.sql` 维护新库全量脚本，`backend/sql/module/cps-update.sql` 维护现有库增量更新；不要创建 `backend/sql/mysql/cps-all.sql`，`ruoyi-vue-pro.sql` 保持系统基础 SQL。
 
 ## 本次未做的事
 

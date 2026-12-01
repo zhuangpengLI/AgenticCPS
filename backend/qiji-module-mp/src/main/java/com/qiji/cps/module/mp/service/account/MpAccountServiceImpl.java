@@ -4,6 +4,7 @@ import cn.hutool.core.collection.CollUtil;
 import cn.hutool.core.util.ObjUtil;
 import com.qiji.cps.framework.common.exception.util.ServiceExceptionUtil;
 import com.qiji.cps.framework.common.pojo.PageResult;
+import com.qiji.cps.framework.common.util.jdbc.JdbcExceptionUtils;
 import com.qiji.cps.framework.tenant.core.util.TenantUtils;
 import com.qiji.cps.module.mp.controller.admin.account.vo.MpAccountCreateReqVO;
 import com.qiji.cps.module.mp.controller.admin.account.vo.MpAccountPageReqVO;
@@ -73,10 +74,10 @@ public class MpAccountServiceImpl implements MpAccountService {
             try {
                 accounts = mpAccountMapper.selectList();
             } catch (Throwable ex) {
-                if (!ex.getMessage().contains("doesn't exist")) {
+                if (!JdbcExceptionUtils.isTableNotExists(ex)) {
                     throw ex;
                 }
-                log.error("[微信公众号 qiji-module-mp - 表结构未导入][参考 https://doc.iocoder.cn/mp/build/ 开启]");
+                log.error("[微信公众号 yudao-module-mp - 表结构未导入][参考 https://doc.iocoder.cn/mp/build/ 开启]");
             }
             log.info("[initLocalCacheIfUpdate][缓存公众号账号，数量为:{}]", accounts.size());
 

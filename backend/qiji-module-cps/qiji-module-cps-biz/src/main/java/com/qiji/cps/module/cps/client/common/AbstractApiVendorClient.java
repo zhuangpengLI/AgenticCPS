@@ -117,15 +117,16 @@ public abstract class AbstractApiVendorClient implements CpsApiVendorClient {
             Map<String, Object> params = buildSearchParams(request, config);
             JsonNode response = executeRequest(path, params, config);
             if (response == null || !isSuccessResponse(response)) {
-                log.warn("[{}:{}] 搜索商品失败，上游返回非成功状态",
-                        getVendorCode(), getPlatformCode());
-                return buildEmptyResult(request);
+                String failureReason = extractSearchFailureReason(response);
+                log.warn("[{}:{}] 搜索商品失败，上游返回非成功状态: {}",
+                        getVendorCode(), getPlatformCode(), failureReason);
+                return buildEmptyResult(request, failureReason);
             }
             return parseSearchResponse(response, request);
         } catch (Exception e) {
             log.error("[{}:{}] 搜索商品异常: type={}", getVendorCode(), getPlatformCode(),
                     e.getClass().getSimpleName());
-            return buildEmptyResult(request);
+            return buildEmptyResult(request, "上游商品搜索调用异常");
         }
     }
 
@@ -250,9 +251,14 @@ public abstract class AbstractApiVendorClient implements CpsApiVendorClient {
         if (response == null || !isSuccessResponse(response)) {
             log.warn("[{}:{}] 查询订单失败，上游返回非成功状态",
                     getVendorCode(), getPlatformCode());
-            throw new CpsVendorException(orderFailureMessage("upstream rejected request"));
+            throw createOrderQueryRejection(response, config);
         }
         return response;
+    }
+
+    /** Vendor-specific error envelopes can expose a safe business code without returning raw payloads. */
+    protected CpsVendorException createOrderQueryRejection(JsonNode response, CpsVendorConfig config) {
+        return new CpsVendorException(orderFailureMessage("upstream rejected request"));
     }
 
     private String orderFailureMessage(String reason) {
@@ -318,6 +324,86 @@ public abstract class AbstractApiVendorClient implements CpsApiVendorClient {
                 .pageNo(request.getPageNo())
                 .pageSize(request.getPageSize())
                 .build();
+    }
+
+    /**
+     * 构建带上游失败原因说明的空搜索结果
+     */
+    protected CpsGoodsSearchResult buildEmptyResult(CpsGoodsSearchRequest request, String fallbackReason) {
+        CpsGoodsSearchResult result = buildEmptyResult(request);
+        result.setFallbackReason(fallbackReason);
+        return result;
+    }
+
+    /**
+     * 从上游非成功响应中提取已脱敏的失败原因，供日志与管理端空态展示使用。
+     */
+    protected String extractSearchFailureReason(JsonNode response) {
+        if (response == null || response.isMissingNode() || response.isNull()) {
+            return "上游接口无响应或调用失败";
+        }
+        String code = firstNonBlankText(
+                response.path("code"),
+                response.path("err_no"),
+                response.path("error_code"),
+                response.at("/error_response/code"),
+                response.at("/error_response/sub_code"));
+        String message = firstNonBlankText(
+                response.path("msg"),
+                response.path("message"),
+                response.path("desc"),
+                response.path("zhDesc"),
+                response.path("zh_desc"),
+                response.at("/error_response/zh_desc"),
+                response.at("/error_response/sub_msg"),
+                response.at("/error_response/msg"));
+        String subMessage = firstNonBlankText(
+                response.path("sub_msg"),
+                response.path("subMsg"),
+                response.at("/error_response/sub_msg"));
+        return formatUpstreamFailureReason(code, combineFailureMessages(message, subMessage));
+    }
+
+    private String combineFailureMessages(String message, String subMessage) {
+        if (message == null || message.isBlank()) {
+            return subMessage;
+        }
+        if (subMessage == null || subMessage.isBlank()) {
+            return message;
+        }
+        String trimmedMessage = message.trim();
+        String trimmedSub = subMessage.trim();
+        if (trimmedMessage.contains(trimmedSub)) {
+            return trimmedMessage;
+        }
+        return trimmedMessage + "：" + trimmedSub;
+    }
+
+    protected final String formatUpstreamFailureReason(String code, String message) {
+        String sanitizedMsg = sanitizeUpstreamFailureMessage(message);
+        if (code != null && !code.isBlank() && sanitizedMsg != null && !sanitizedMsg.isBlank()) {
+            return "[" + code + "] " + sanitizedMsg;
+        }
+        if (sanitizedMsg != null && !sanitizedMsg.isBlank()) {
+            return sanitizedMsg;
+        }
+        if (code != null && !code.isBlank()) {
+            return "上游返回错误码: " + code;
+        }
+        return "上游接口返回非成功状态";
+    }
+
+    private String sanitizeUpstreamFailureMessage(String message) {
+        String sanitized = sanitizeUpstreamMessage(message);
+        if (sanitized == null) {
+            return null;
+        }
+        sanitized = sanitized
+                .replaceAll("(?i)(authkey|access[_-]?token|token|app[_-]?secret|secret|password|apikey|api[_-]?key|authorization)"
+                        + "([\"'\\s:=]+)[^,\"'\\s}&]+", "$1$2***")
+                .replaceAll("(?<!\\d)1[3-9]\\d{9}(?!\\d)", "***")
+                .trim();
+        return sanitized.length() <= 200 ? sanitized : sanitized.substring(0, 200);
     }
 
     /**

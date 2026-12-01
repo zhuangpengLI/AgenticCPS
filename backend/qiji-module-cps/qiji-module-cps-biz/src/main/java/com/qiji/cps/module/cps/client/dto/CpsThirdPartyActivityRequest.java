@@ -22,4 +22,8 @@ public class CpsThirdPartyActivityRequest {
 
     private String categoryName;
 
+    private java.util.List<String> activityMaterialIds;
+
+    private Boolean continueOnItemFailure;
+
 }

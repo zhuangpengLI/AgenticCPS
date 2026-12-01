@@ -62,7 +62,7 @@ class CpsPlatformOnboardingMigrationSqlTest {
 
     @Test
     void adzoneActiveKey_shouldUseSafeInjectiveLengthPrefixAcrossSchemas() throws Exception {
-        String baselineSql = compact(readSql("cps-all-in-one.sql"));
+        String baselineSql = compact(readSql("cps-all.sql"));
         String updateSql = compact(readSql("cps-update.sql")).replace("''", "'");
         String h2Sql = compact(readTestSchema());
 
@@ -82,7 +82,7 @@ class CpsPlatformOnboardingMigrationSqlTest {
 
     @Test
     void vendorActiveKey_shouldAllowUnlimitedTombstonesAcrossSchemas() throws Exception {
-        String baselineSql = compact(readSql("cps-all-in-one.sql"));
+        String baselineSql = compact(readSql("cps-all.sql"));
         String updateSql = compact(readSql("cps-update.sql")).replace("''", "'");
         String h2Sql = compact(readTestSchema());
 
@@ -116,7 +116,7 @@ class CpsPlatformOnboardingMigrationSqlTest {
 
     @Test
     void onboardingMenus_shouldUseRealFrontendRouteAndMigrateExistingOwnership() throws Exception {
-        String baselineSql = compact(readSql("cps-all-in-one.sql"));
+        String baselineSql = compact(readSql("cps-all.sql"));
         String updateSql = compact(readSql("cps-update.sql"));
 
         assertOnboardingMenuMigration(baselineSql, "baseline");
@@ -125,10 +125,16 @@ class CpsPlatformOnboardingMigrationSqlTest {
 
     @Test
     void baselineHeader_shouldListEveryCreatedTableAndCurrentDate() throws Exception {
-        String sql = readSql("cps-all-in-one.sql");
+        String sql = readSql("cps-all.sql");
         String header = sql.substring(0, sql.indexOf("SET NAMES utf8mb4;"));
 
-        assertTrue(header.contains("-- Date: 2026-07-24"),
+        Matcher trackedDates = Pattern.compile("SELECT 'cps', 'v[0-9.]+', '(\\d{4}-\\d{2}-\\d{2})").matcher(sql);
+        java.time.LocalDate latest = java.time.LocalDate.MIN;
+        while (trackedDates.find()) {
+            java.time.LocalDate candidate = java.time.LocalDate.parse(trackedDates.group(1));
+            if (candidate.isAfter(latest)) latest = candidate;
+        }
+        assertTrue(header.contains("-- Date: " + latest),
                 "baseline header date must reflect the latest schema and menu change");
         Matcher matcher = CREATE_TABLE_PATTERN.matcher(sql);
         while (matcher.find()) {

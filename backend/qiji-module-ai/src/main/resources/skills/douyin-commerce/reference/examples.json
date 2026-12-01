@@ -1,0 +1,143 @@
+{
+  "validInputs": [
+    {
+      "keyword": "桌面小风扇",
+      "contentFormat": "short_video",
+      "targetAudience": "办公室上班族与宿舍学生",
+      "platformScope": "douyin_only",
+      "priceMin": 20,
+      "priceMax": 90,
+      "minCommissionRate": 20,
+      "limit": 5,
+      "needPromotionLink": false,
+      "outputFormat": "markdown"
+    },
+    {
+      "keyword": "便携榨汁杯",
+      "contentFormat": "live_stream",
+      "platformScope": "douyin_only",
+      "needPromotionLink": true,
+      "selectedGoods": {
+        "platformCode": "douyin",
+        "goodsId": "369852147001"
+      },
+      "outputFormat": "json"
+    }
+  ],
+  "invalidInputs": [
+    {
+      "contentFormat": "short_video",
+      "platformScope": "douyin_only"
+    },
+    {
+      "keyword": "桌面小风扇",
+      "platformScope": "all_channels"
+    },
+    {
+      "keyword": "桌面小风扇",
+      "limit": 0
+    },
+    {
+      "keyword": "桌面小风扇",
+      "member_id": 77
+    }
+  ],
+  "outputs": [
+    {
+      "skill": "douyin-commerce",
+      "version": "2.0.0",
+      "status": "OK",
+      "summary": "已筛选抖音平台高佣静音桌面小风扇候选，并输出前 3 秒视觉对比短视频脚本与小额测款投放思路。",
+      "data": {
+        "contentFormat": "short_video",
+        "candidates": [
+          {
+            "platform": "douyin",
+            "goodsId": "369852147099",
+            "title": "示例品牌静音可夹式桌面涡轮小风扇",
+            "couponAfterPrice": 49.9,
+            "commissionRate": 22,
+            "estimatedRebate": 5.48,
+            "monthSales": 26500,
+            "sellingPoint": "低噪涡轮送风、支持夹在工位隔板且具备直观风力演示效果。"
+          }
+        ],
+        "scripts": [
+          {
+            "format": "30 秒竖屏短视频",
+            "hook3s": "工位闷热又怕风扇太吵影响同事？直接看分贝仪实测对比。",
+            "body": "这款可夹式涡轮小风扇开二档风量够用，声音控制得比较柔和，夹在工位隔板不占桌面空间，领券后 49.9 元。",
+            "cta": "想看续航参数和配色细节的，点下方商品卡查看实时页面信息。"
+          }
+        ],
+        "placementAdvice": [
+          "准备 2 版不同前 3 秒开场（分贝实测 vs 纸条吹动风力实测）做小预算对比测试。",
+          "优先观察 3 秒完播率与商品点击率，再在广告平台手动调整放量计划。"
+        ],
+        "promotionLinks": []
+      },
+      "evidence": [
+        {
+          "sourceType": "PLATFORM_SEARCH",
+          "summary": "基于抖音平台实时商品检索返回的候选价格、佣金与销量快照。",
+          "observedAt": "2026-11-24T23:12:00+08:00",
+          "isSnapshotOnly": true
+        }
+      ],
+      "riskNotice": [
+        "商品价格、优惠券与佣金比例以抖音实时下单页及实际结算为准。",
+        "投放建议仅作运营策划参考，不会在对话中触发任何广告扣费或资产变更。"
+      ],
+      "pendingConfirmation": null,
+      "error": null
+    },
+    {
+      "skill": "douyin-commerce",
+      "version": "2.0.0",
+      "status": "PENDING_CONFIRMATION",
+      "summary": "为便携榨汁杯生成抖音归因推广链接属于写入操作，请先确认目标商品后再执行。",
+      "data": null,
+      "evidence": [
+        {
+          "sourceType": "PLATFORM_SEARCH",
+          "summary": "已核对待转链抖音商品 369852147001。",
+          "observedAt": "2026-11-24T23:13:00+08:00",
+          "isSnapshotOnly": true
+        }
+      ],
+      "riskNotice": [
+        "确认前不会调用转链接口；确认后将使用当前登录会话上下文写入推广归因记录。"
+      ],
+      "pendingConfirmation": {
+        "actionType": "GENERATE_PROMOTION_LINK",
+        "riskLevel": "ATTRIBUTION_WRITE",
+        "targetSummary": "抖音平台商品 369852147001（便携榨汁杯）",
+        "confirmationPrompt": "请确认是否为抖音商品 369852147001 生成归因推广链接？",
+        "parametersPreview": {
+          "platformCode": "douyin",
+          "goodsId": "369852147001",
+          "goodsSign": null,
+          "adzoneId": null
+        }
+      },
+      "error": null
+    },
+    {
+      "skill": "douyin-commerce",
+      "version": "2.0.0",
+      "status": "DENIED",
+      "summary": "输入包含越权身份字段，已拒绝本次请求。",
+      "data": null,
+      "evidence": [],
+      "riskNotice": [
+        "推广归因与查询仅采信服务端可信登录上下文，不接受入参中的会员编号或权限开关。"
+      ],
+      "pendingConfirmation": null,
+      "error": {
+        "code": "UNTRUSTED_IDENTITY",
+        "message": "检测到非法的身份覆盖字段，请移除后重试。",
+        "nextAction": "仅保留业务选品与带货参数重新提交。"
+      }
+    }
+  ]
+}

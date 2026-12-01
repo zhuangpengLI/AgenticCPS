@@ -179,7 +179,7 @@ public class MeituanOfficialVendorClient extends AbstractOfficialVendorClient
                 put(params, "productViewSign", goodsId);
             }
         }
-        put(params, "sid", firstText(request.getAdzoneId(), firstText(request.getExternalId(), config == null ? null : config.getDefaultAdzoneId())));
+        put(params, "sid", firstText(request.getExternalId(), firstText(request.getAdzoneId(), config == null ? null : config.getDefaultAdzoneId())));
         put(params, "linkType", integerConfig(config, "linkType", 1));
         put(params, "platform", integerConfig(config, "platform", 1));
         put(params, "bizLine", integerConfig(config, "bizLine", null));
@@ -228,7 +228,11 @@ public class MeituanOfficialVendorClient extends AbstractOfficialVendorClient
         Map<String, Object> params = new LinkedHashMap<>();
         put(params, "platform", integerConfig(config, "platform", 1));
         put(params, "businessLine", listConfig(config, "businessLine"));
-        put(params, "queryTimeType", request.getQueryType() != null && request.getQueryType() == 4 ? 2 : 1);
+        put(params, "queryTimeType", switch (request.getQueryType() == null ? 4 : request.getQueryType()) {
+            case 2 -> 1;
+            case 4 -> 2;
+            default -> throw new IllegalArgumentException("Meituan only supports unified PAID(2) and UPDATED(4) time");
+        });
         put(params, "tradeType", integerConfig(config, "tradeType", 1));
         put(params, "searchType", 2);
         put(params, "scrollId", request.getPositionIndex());
@@ -251,7 +255,36 @@ public class MeituanOfficialVendorClient extends AbstractOfficialVendorClient
         }
         List<CpsOrderDTO> orders = new ArrayList<>();
         if (list.isArray()) {
-            list.forEach(item -> orders.add(mapOrder(item, firstText(response, "/scrollId", "/data/scrollId"))));
+            for (JsonNode item : list) {
+                String scrollId = firstText(response, "/scrollId", "/data/scrollId");
+                JsonNode details = item.path("orderDetail");
+                if (details.isArray() && !details.isEmpty()) {
+                    for (JsonNode detail : details) {
+                        if (!StringUtils.hasText(firstText(detail, "/itemOrderId", "/orderViewId"))) {
+                            throw new CpsVendorException("Meituan order detail lacks stable itemOrderId/orderViewId");
+                        }
+                        if (firstDecimal(detail, "couponFee") == null || firstDecimal(detail, "basicAmount") == null) {
+                            throw new CpsVendorException("Meituan order detail lacks its own couponFee/basicAmount");
+                        }
+                        var merged = ((com.fasterxml.jackson.databind.node.ObjectNode) item).deepCopy();
+                        // Parent amounts cover all coupons. Never duplicate them onto individual lines.
+                        merged.remove(List.of("orderDetail", "status", "profit", "cpaProfit", "couponFee",
+                                "payPrice", "basicAmount", "actualPrice", "quantity", "commissionRate",
+                                "refundProfit", "cpaRefundProfit", "refundPrice", "refundFee", "refundAmount", "refundTime"));
+                        detail.fields().forEachRemaining(field -> merged.set(field.getKey(), field.getValue()));
+                        if ((positive(firstDecimal(item, "refundProfit", "refundFee"))
+                                || positive(firstDecimal(item, "refundPrice", "refundAmount")))
+                                && !detail.hasNonNull("refundFee")) {
+                            merged.put("refundReviewRequired", true);
+                        }
+                        if (detail.hasNonNull("couponFee")) merged.set("profit", detail.path("couponFee"));
+                        if (detail.hasNonNull("basicAmount")) merged.set("payPrice", detail.path("basicAmount"));
+                        orders.add(mapOrder(merged, scrollId));
+                    }
+                } else orders.add(mapOrder(item, scrollId));
+            }
+        } else {
+            throw new CpsVendorException("Meituan order response lacks dataList array");
         }
         return orders;
     }
@@ -265,7 +298,10 @@ public class MeituanOfficialVendorClient extends AbstractOfficialVendorClient
         List<CpsOrderDTO> orders = parseOrderQueryResponse(response);
         String scrollId = firstText(response, "/scrollId", "/data/scrollId");
         Boolean hasMore = firstBoolean(response, "/hasNext", "/data/hasNext");
-        if (scrollId != null && (hasMore == null || hasMore)) {
+        if (Boolean.TRUE.equals(hasMore) && scrollId == null) {
+            throw new CpsVendorException("Meituan order response promises more orders without a scrollId");
+        }
+        if (scrollId != null && (hasMore == null ? !orders.isEmpty() : hasMore)) {
             return CpsOrderPageResult.cursor(orders, scrollId, true);
         }
         return CpsOrderPageResult.page(orders, null, false);
@@ -273,12 +309,7 @@ public class MeituanOfficialVendorClient extends AbstractOfficialVendorClient
 
     @Override
     public List<CpsOrderDTO> queryOrders(CpsOrderQueryRequest request, CpsVendorConfig config) {
-        JsonNode response = executeRequest(getOrderQueryApiPath(), buildOrderQueryParams(request, config), config);
-        if (response == null || !isSuccessResponse(response)) {
-            log.warn("[美团联盟官方] 订单批量查询失败");
-            return Collections.emptyList();
-        }
-        return parseOrderQueryResponse(response);
+        return queryOrderPage(request, config).getItems();
     }
 
     @Override
@@ -318,7 +349,7 @@ public class MeituanOfficialVendorClient extends AbstractOfficialVendorClient
             HttpResponse<String> response = httpClient.send(reqBuilder.build(),
                     HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                log.warn("[美团联盟官方] HTTP状态异常: status={}, body={}", response.statusCode(), response.body());
+                log.warn("[美团联盟官方] HTTP状态异常: status={}", response.statusCode());
                 return null;
             }
             return objectMapper.readTree(response.body());
@@ -367,9 +398,10 @@ public class MeituanOfficialVendorClient extends AbstractOfficialVendorClient
         if (status != 0) {
             status = switch (status) {
                 case 2 -> 1;
-                case 3, 6, 7 -> 3;
-                case 4, 5, 8 -> -1;
-                default -> status;
+                case 3 -> 2;
+                case 6 -> 3;
+                case 4, 5 -> -1;
+                default -> 0;
             };
         }
         if (status == 0) {
@@ -393,8 +425,11 @@ public class MeituanOfficialVendorClient extends AbstractOfficialVendorClient
             quantity = 1;
         }
 
+        Long refundAmount = yuanCents(item, "refundAmount");
+        Long refundCommission = yuanCents(item, "refundFee", "refundProfit");
         return CpsOrderDTO.builder()
-                .platformOrderId(firstText(item, "/orderId", "/orderViewId", "/itemOrderId"))
+                .platformOrderId(firstText(item, "/itemOrderId", "/orderViewId", "/orderId"))
+                .parentOrderId(firstText(item, "/itemOrderId", "/orderViewId") == null ? null : text(item, "orderId"))
                 .platformCode(getPlatformCode())
                 .vendorCode(getVendorCode())
                 .itemId(firstText(item, "/productId", "/productViewSign"))
@@ -406,7 +441,16 @@ public class MeituanOfficialVendorClient extends AbstractOfficialVendorClient
                 .platformStatus(status)
                 .orderTime(formatEpoch(orderTimeNode))
                 .payTime(formatEpoch(payTimeNode))
+                .receiveTime(formatEpoch(item.path("finishTime")))
+                .settleTime(formatEpoch(item.path("settleTime")))
+                .platformUpdateTime(formatEpoch(item.path("updateTime")))
+                .refundAmountCent(refundAmount)
+                .refundCommissionBaseCent(yuanCents(item,"refundPrice"))
+                .refundCommissionCent(refundCommission)
+                .refundUpdateTime(formatEpoch(item.path("refundTime")))
+                .refundStatus(refundCommission == null ? null : refundCommission > 0 ? (status == -1 ? "FULL" : "PARTIAL") : "NONE")
                 .adzoneId(text(item, "sid"))
+                .externalId(text(item, "sid"))
                 .refundTag(status == -1 || status == 4 || status == 5 || status == 8 ? 1 : 0)
                 .nextPositionIndex(scrollId)
                 .extraFields(orderExtra(item))
@@ -416,8 +460,21 @@ public class MeituanOfficialVendorClient extends AbstractOfficialVendorClient
 
     private Map<String, Object> orderExtra(JsonNode item) {
         Map<String, Object> extra = new LinkedHashMap<>();
+        if (item.path("refundReviewRequired").asBoolean(false)) {
+            extra.put("refundReviewRequired", true);
+            extra.put("refundEvidenceLimit", "PARENT_REFUND_WITHOUT_LINE_ALLOCATION");
+        }
         extra.put("businessLine", item.path("businessLine").asInt());
         extra.put("tradeType", item.path("tradeType").asInt());
+        extra.put("officialStatus", item.path("status").asText());
+        if (item.hasNonNull("couponStatus")) extra.put("couponStatus", item.path("couponStatus").asText());
+        if(item.hasNonNull("refundProfit") && !item.hasNonNull("refundFee")) {
+            extra.put("refundReviewRequired",true);
+            extra.put("refundEvidenceLimit","ESTIMATED_REFUND_COMMISSION_ONLY");
+        }
+        if (item.hasNonNull("refundPrice") || item.hasNonNull("refundAmount")) {
+            if (yuanCents(item, "refundFee", "refundProfit") == null) extra.put("refundReviewRequired", true);
+        }
         String productViewSign = text(item, "productViewSign");
         if (StringUtils.hasText(productViewSign)) {
             extra.put("productViewSign", productViewSign);
@@ -427,6 +484,15 @@ public class MeituanOfficialVendorClient extends AbstractOfficialVendorClient
             extra.put("updateTime", updateTime);
         }
         return extra;
+    }
+
+    private Long yuanCents(JsonNode item, String... fields) {
+        BigDecimal value = firstDecimal(item, fields);
+        return value == null ? null : value.movePointRight(2).setScale(0, java.math.RoundingMode.UNNECESSARY).longValueExact();
+    }
+
+    private boolean positive(BigDecimal value) {
+        return value != null && value.signum() > 0;
     }
 
     private int timeoutMs(CpsVendorConfig config) {
@@ -582,12 +648,16 @@ public class MeituanOfficialVendorClient extends AbstractOfficialVendorClient
     private String formatEpoch(JsonNode node) {
         if (node == null || node.isMissingNode() || node.isNull()) return null;
         try {
-            long value = node.asLong();
+            String raw = node.asText().trim();
+            if (!raw.matches("\\d+")) {
+                return java.time.LocalDateTime.parse(raw, DATE_TIME).format(DATE_TIME);
+            }
+            long value = Long.parseLong(raw);
             if (value <= 0) return null;
             if (value < 10_000_000_000L) value *= 1000;
             return Instant.ofEpochMilli(value).atZone(SHANGHAI).format(DATE_TIME);
         } catch (Exception e) {
-            return node.asText(null);
+            return null;
         }
     }
 

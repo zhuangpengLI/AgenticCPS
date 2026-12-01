@@ -6,11 +6,11 @@ import com.qiji.cps.module.promotion.controller.admin.seckill.vo.config.SeckillC
 import com.qiji.cps.module.promotion.dal.dataobject.seckill.SeckillConfigDO;
 import com.qiji.cps.module.promotion.dal.mysql.seckill.seckillconfig.SeckillConfigMapper;
 import com.qiji.cps.module.promotion.service.seckill.SeckillConfigServiceImpl;
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
+import com.fasterxml.jackson.core.JacksonException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 
 import jakarta.annotation.Resource;
 
@@ -26,7 +26,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 /**
  * {@link SeckillConfigServiceImpl} 的单元测试类
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @Import(SeckillConfigServiceImpl.class)
 @Disabled // TODO 芋艿：未来开启；后续要 review 下
@@ -50,7 +50,7 @@ public class SeckillConfigServiceImplTest extends BaseDbUnitTest {
         try {
             String string = objectMapper.writeValueAsString(reqVO);
             System.out.println(string);
-        } catch (JsonProcessingException e) {
+        } catch (JacksonException e) {
             e.printStackTrace();
         }
 

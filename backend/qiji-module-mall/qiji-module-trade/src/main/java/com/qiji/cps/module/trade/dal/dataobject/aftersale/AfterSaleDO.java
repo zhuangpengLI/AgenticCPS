@@ -9,7 +9,7 @@ import com.qiji.cps.module.trade.enums.aftersale.AfterSaleWayEnum;
 import com.baomidou.mybatisplus.annotation.KeySequence;
 import com.baomidou.mybatisplus.annotation.TableField;
 import com.baomidou.mybatisplus.annotation.TableName;
-import com.baomidou.mybatisplus.extension.handlers.JacksonTypeHandler;
+import com.baomidou.mybatisplus.extension.handlers.Jackson3TypeHandler;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -18,7 +18,7 @@ import java.util.List;
 /**
  * 售后订单，用于处理 {@link TradeOrderDO} 交易订单的退款退货流程
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @TableName(value = "trade_after_sale", autoResultMap = true)
 @KeySequence("trade_after_sale_seq") // 用于 Oracle、PostgreSQL、Kingbase、DB2、H2 数据库的主键自增。如果是 MySQL 等数据库，可不写。
@@ -75,7 +75,7 @@ public class AfterSaleDO extends BaseDO {
      *
      * 数组，以逗号分隔
      */
-    @TableField(typeHandler = JacksonTypeHandler.class)
+    @TableField(typeHandler = Jackson3TypeHandler.class)
     private List<String> applyPicUrls;
 
     // ========== 交易订单相关 ==========
@@ -122,7 +122,7 @@ public class AfterSaleDO extends BaseDO {
      *
      * 冗余 {@link TradeOrderItemDO#getProperties()}
      */
-    @TableField(typeHandler = JacksonTypeHandler.class)
+    @TableField(typeHandler = Jackson3TypeHandler.class)
     private List<TradeOrderItemDO.Property> properties;
     /**
      * 商品图片

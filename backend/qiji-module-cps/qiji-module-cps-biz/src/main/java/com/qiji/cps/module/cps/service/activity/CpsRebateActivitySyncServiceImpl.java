@@ -3,6 +3,9 @@ package com.qiji.cps.module.cps.service.activity;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qiji.cps.module.cps.client.CpsPlatformClientFactory;
+import com.qiji.cps.module.cps.client.CpsVendorException;
+import com.qiji.cps.module.cps.client.official.taobao.TaobaoOfficialVendorClient;
+import com.qiji.cps.framework.mybatis.core.query.LambdaQueryWrapperX;
 import com.qiji.cps.module.cps.client.csj.CsjDouyinVendorClient;
 import com.qiji.cps.module.cps.client.official.jd.JdOfficialVendorClient;
 import com.qiji.cps.module.cps.client.official.meituan.MeituanOfficialVendorClient;
@@ -32,9 +35,13 @@ import org.springframework.util.StringUtils;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 @Slf4j
 @Service
@@ -46,6 +53,11 @@ public class CpsRebateActivitySyncServiceImpl {
     private static final String HDK_EXTERNAL_PREFIX = "hdk:";
     private static final String VENDOR_ALL = "all";
     private static final int DEFAULT_MAX_SYNC_PAGES = 100;
+    private static final int MAX_TAOBAO_OFFICIAL_MATERIAL_IDS = 100;
+    private static final int TAOBAO_MATERIAL_ID_MAX_LENGTH = 112;
+    private static final int TAOBAO_DTK_DISCOVERY_MAX_PAGES = 5;
+    private static final int TAOBAO_HDK_DISCOVERY_MAX_PAGES = 2;
+    private static final int TAOBAO_DISCOVERY_PAGE_SIZE = 20;
     private static final DateTimeFormatter DATE_TIME_FORMATTER = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
@@ -69,6 +81,9 @@ public class CpsRebateActivitySyncServiceImpl {
 
     @Resource
     private JdOfficialVendorClient jdOfficialVendorClient;
+
+    @Resource
+    private TaobaoOfficialVendorClient taobaoOfficialVendorClient;
 
     @Resource
     private CpsPlatformClientFactory platformClientFactory;
@@ -108,7 +123,15 @@ public class CpsRebateActivitySyncServiceImpl {
                 vendorClient.getPlatformCode());
         if (config == null && requiresVendorConfig(vendorClient)) {
             result.setSkippedCount(1);
+            if (vendorClient instanceof TaobaoOfficialVendorClient) {
+                result.getWarnings().add("淘宝官方未配置，请先在平台配置中心完成官方API配置");
+            }
             return result;
+        }
+        boolean isTaobaoOfficial = vendorClient instanceof TaobaoOfficialVendorClient;
+        List<String> activityMaterialIds = request.getActivityMaterialIds();
+        if (isTaobaoOfficial && (activityMaterialIds == null || activityMaterialIds.isEmpty())) {
+            activityMaterialIds = discoverTaobaoOfficialMaterialIds(request);
         }
         int maxPages = resolveMaxPages(request);
         int pageSize = request.getPageSize() == null || request.getPageSize() <= 0 ? 20 : request.getPageSize();
@@ -120,20 +143,37 @@ public class CpsRebateActivitySyncServiceImpl {
                     .pageNo(pageNo)
                     .pageSize(pageSize)
                     .categoryName(request.getKeyword())
+                    .activityMaterialIds(activityMaterialIds)
+                    .continueOnItemFailure(isTaobaoOfficial ? Boolean.TRUE : null)
                     .build();
             CpsThirdPartyPage<CpsThirdPartyActivity> page;
             try {
                 page = vendorClient.fetchActivities(activityRequest, config);
             } catch (Exception e) {
+                if (isTaobaoOfficial) {
+                    // The official client emits sanitized messages only. Do not log payloads or credentials.
+                    result.getWarnings().add(e instanceof CpsVendorException ? e.getMessage()
+                            : "淘宝官方活动同步失败，请检查配置后重试");
+                    result.setSkippedCount(result.getSkippedCount() + 1);
+                    break;
+                }
                 log.warn("[CpsRebateActivitySyncService] 第三方活动拉取失败: vendorCode={}, pageNo={}",
                         vendorClient.getVendorCode(), pageNo, e);
                 result.setSkippedCount(result.getSkippedCount() + 1);
                 continue;
             }
-            if (page == null || page.getList() == null || page.getList().isEmpty()) {
+            if (page == null) {
                 break;
             }
-            for (CpsThirdPartyActivity item : page.getList()) {
+            int pageSkippedCount = mergePageDiagnostics(result, page);
+            List<CpsThirdPartyActivity> pageItems = page.getList();
+            if (pageItems == null || pageItems.isEmpty()) {
+                if (pageSkippedCount <= 0 || isLastThirdPartyPage(page, pageNo, pageSize)) {
+                    break;
+                }
+                continue;
+            }
+            for (CpsThirdPartyActivity item : pageItems) {
                 if (shouldSkipThirdPartyActivity(request, item)) {
                     result.setSkippedCount(result.getSkippedCount() + 1);
                     continue;
@@ -147,6 +187,153 @@ public class CpsRebateActivitySyncServiceImpl {
         return result;
     }
 
+    private List<String> discoverTaobaoOfficialMaterialIds(CpsRebateActivitySyncRequest request) {
+        Set<String> materialIds = new LinkedHashSet<>();
+        List<CpsRebateActivityDO> existingOfficial = activityMapper.selectList(
+                new LambdaQueryWrapperX<CpsRebateActivityDO>()
+                        .eq(CpsRebateActivityDO::getSourceType, CpsVendorCodeEnum.OFFICIAL.getCode())
+                        .eq(CpsRebateActivityDO::getPlatformCode, CpsPlatformCodeEnum.TAOBAO.getCode())
+                        .isNotNull(CpsRebateActivityDO::getPromotionActivityId));
+        if (existingOfficial != null) {
+            for (CpsRebateActivityDO activity : existingOfficial) {
+                if (!addCandidateTaobaoMaterialId(materialIds, activity.getPromotionActivityId())) {
+                    break;
+                }
+            }
+        }
+        if (materialIds.size() < MAX_TAOBAO_OFFICIAL_MATERIAL_IDS) {
+            discoverTaobaoMaterialIdsFromDataoke(request, materialIds);
+        }
+        if (materialIds.size() < MAX_TAOBAO_OFFICIAL_MATERIAL_IDS) {
+            discoverTaobaoMaterialIdsFromHaodanku(request, materialIds);
+        }
+        return new ArrayList<>(materialIds);
+    }
+
+    private void discoverTaobaoMaterialIdsFromDataoke(CpsRebateActivitySyncRequest request, Set<String> materialIds) {
+        if (dtkActivityVendorClient == null) {
+            return;
+        }
+        CpsVendorConfig dtkConfig = platformClientFactory.getVendorConfig(
+                CpsVendorCodeEnum.DATAOKE.getCode(), CpsPlatformCodeEnum.TAOBAO.getCode());
+        if (dtkConfig == null) {
+            return;
+        }
+        int maxPages = Math.min(resolveMaxPages(request), TAOBAO_DTK_DISCOVERY_MAX_PAGES);
+        try {
+            for (int pageNo = 1; pageNo <= maxPages && materialIds.size() < MAX_TAOBAO_OFFICIAL_MATERIAL_IDS; pageNo++) {
+                CpsThirdPartyPage<CpsThirdPartyActivity> page = dtkActivityVendorClient.fetchActivities(
+                        CpsThirdPartyActivityRequest.builder()
+                                .vendorCode(CpsVendorCodeEnum.DATAOKE.getCode())
+                                .platformCode(CpsPlatformCodeEnum.TAOBAO.getCode())
+                                .keyword(request.getKeyword())
+                                .pageNo(pageNo)
+                                .pageSize(TAOBAO_DISCOVERY_PAGE_SIZE)
+                                .build(),
+                        dtkConfig);
+                if (page == null || page.getList() == null || page.getList().isEmpty()) {
+                    break;
+                }
+                for (CpsThirdPartyActivity item : page.getList()) {
+                    if (isExpired(item.getEndTime())) {
+                        continue;
+                    }
+                    if (!addCandidateTaobaoMaterialId(materialIds, item.getPromotionActivityId())) {
+                        return;
+                    }
+                }
+                if (isLastThirdPartyPage(page, pageNo, TAOBAO_DISCOVERY_PAGE_SIZE)) {
+                    break;
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[CpsRebateActivitySyncService] 大淘客自动发现淘宝官方会场ID失败，已跳过该来源", e);
+        }
+    }
+
+    private void discoverTaobaoMaterialIdsFromHaodanku(CpsRebateActivitySyncRequest request, Set<String> materialIds) {
+        if (haodankuActivityVendorClient == null) {
+            return;
+        }
+        int maxPages = Math.min(resolveMaxPages(request), TAOBAO_HDK_DISCOVERY_MAX_PAGES);
+        try {
+            for (int pageNo = 1; pageNo <= maxPages && materialIds.size() < MAX_TAOBAO_OFFICIAL_MATERIAL_IDS; pageNo++) {
+                CpsThirdPartyPage<CpsThirdPartyActivity> page = haodankuActivityVendorClient.fetchActivities(
+                        CpsThirdPartyActivityRequest.builder()
+                                .vendorCode(CpsVendorCodeEnum.HAODANKU.getCode())
+                                .platformCode(CpsPlatformCodeEnum.TAOBAO.getCode())
+                                .keyword(request.getKeyword())
+                                .pageNo(pageNo)
+                                .pageSize(TAOBAO_DISCOVERY_PAGE_SIZE)
+                                .build(),
+                        null);
+                if (page == null || page.getList() == null || page.getList().isEmpty()) {
+                    break;
+                }
+                for (CpsThirdPartyActivity item : page.getList()) {
+                    if (isExpired(item.getEndTime())) {
+                        continue;
+                    }
+                    if (!addCandidateTaobaoMaterialId(materialIds, item.getPromotionActivityId())) {
+                        return;
+                    }
+                }
+                if (isLastThirdPartyPage(page, pageNo, TAOBAO_DISCOVERY_PAGE_SIZE)) {
+                    break;
+                }
+            }
+        } catch (Exception e) {
+            log.warn("[CpsRebateActivitySyncService] 好单库自动发现淘宝官方会场ID失败，已跳过该来源", e);
+        }
+    }
+
+    private boolean addCandidateTaobaoMaterialId(Set<String> materialIds, String rawId) {
+        if (materialIds.size() >= MAX_TAOBAO_OFFICIAL_MATERIAL_IDS) {
+            return false;
+        }
+        if (isValidTaobaoMaterialId(rawId)) {
+            materialIds.add(rawId.trim());
+        }
+        return materialIds.size() < MAX_TAOBAO_OFFICIAL_MATERIAL_IDS;
+    }
+
+    private boolean isValidTaobaoMaterialId(String rawId) {
+        if (!StringUtils.hasText(rawId)) {
+            return false;
+        }
+        String trimmed = rawId.trim();
+        if (trimmed.length() > TAOBAO_MATERIAL_ID_MAX_LENGTH) {
+            return false;
+        }
+        String lower = trimmed.toLowerCase(Locale.ROOT);
+        if (lower.startsWith("http://") || lower.startsWith("https://")) {
+            return false;
+        }
+        return trimmed.chars().noneMatch(Character::isWhitespace);
+    }
+
+    private int mergePageDiagnostics(CpsRebateActivitySyncResult result,
+                                     CpsThirdPartyPage<CpsThirdPartyActivity> page) {
+        if (page == null || page.getExtraFields() == null || page.getExtraFields().isEmpty()) {
+            return 0;
+        }
+        int skipped = 0;
+        Object skippedObj = page.getExtraFields().get("skippedCount");
+        if (skippedObj instanceof Number number && number.intValue() > 0) {
+            skipped = number.intValue();
+            result.setSkippedCount(result.getSkippedCount() + skipped);
+        }
+        Object warningsObj = page.getExtraFields().get("warnings");
+        if (warningsObj instanceof Collection<?> warnings) {
+            for (Object warning : warnings) {
+                if (warning != null && StringUtils.hasText(String.valueOf(warning))) {
+                    result.getWarnings().add(String.valueOf(warning));
+                }
+            }
+        }
+        return skipped;
+    }
+
     private boolean isSyncAllVendors(CpsRebateActivitySyncRequest request) {
         return request != null && VENDOR_ALL.equalsIgnoreCase(request.getVendorCode());
     }
@@ -155,6 +342,10 @@ public class CpsRebateActivitySyncServiceImpl {
         CpsRebateActivitySyncResult aggregate = CpsRebateActivitySyncResult.builder().build();
         String targetPlatform = request != null ? request.getPlatformCode() : null;
         if (targetPlatform == null || CpsPlatformCodeEnum.TAOBAO.getCode().equalsIgnoreCase(targetPlatform)) {
+            mergeResult(aggregate, syncThirdPartyActivities(request.toBuilder()
+                    .vendorCode(CpsVendorCodeEnum.OFFICIAL.getCode())
+                    .platformCode(CpsPlatformCodeEnum.TAOBAO.getCode())
+                    .build()));
             mergeResult(aggregate, syncThirdPartyActivities(request.toBuilder()
                     .vendorCode(CpsVendorCodeEnum.DATAOKE.getCode())
                     .platformCode(CpsPlatformCodeEnum.TAOBAO.getCode())
@@ -198,6 +389,7 @@ public class CpsRebateActivitySyncServiceImpl {
         aggregate.setInsertedCount(aggregate.getInsertedCount() + item.getInsertedCount());
         aggregate.setUpdatedCount(aggregate.getUpdatedCount() + item.getUpdatedCount());
         aggregate.setSkippedCount(aggregate.getSkippedCount() + item.getSkippedCount());
+        aggregate.getWarnings().addAll(item.getWarnings());
     }
 
     private void syncCategoryPage(CpsRebateActivitySyncRequest request, CpsRebateActivitySyncResult result,
@@ -238,6 +430,10 @@ public class CpsRebateActivitySyncServiceImpl {
     private void upsertActivity(CpsRebateActivitySyncRequest request, CpsRebateActivitySyncResult result,
                                 HdkActivityCategory category, HdkSecondaryCategory secondaryCategory,
                                 HdkActivityItem item) {
+        if (isExpired(parseTime(item.getEndTime()))) {
+            result.setSkippedCount(result.getSkippedCount() + 1);
+            return;
+        }
         String platformCode = HaodankuActivityVendorClient.normalizeActivityPlatformCode(item.getPlatform());
         if (!StringUtils.hasText(item.getId())
                 || !HaodankuActivityVendorClient.supportsOfficialActivityPromotionLink(platformCode)
@@ -309,6 +505,9 @@ public class CpsRebateActivitySyncServiceImpl {
     }
 
     private boolean shouldSkipThirdPartyActivity(CpsRebateActivitySyncRequest request, CpsThirdPartyActivity item) {
+        if (isExpired(item.getEndTime())) {
+            return true;
+        }
         if (!CpsVendorCodeEnum.HAODANKU.getCode().equalsIgnoreCase(request.getVendorCode())) {
             return false;
         }
@@ -316,6 +515,10 @@ public class CpsRebateActivitySyncServiceImpl {
         return !HaodankuActivityVendorClient.supportsOfficialActivityPromotionLink(platformCode)
                 || !matchesRequestedPlatform(request.getPlatformCode(), platformCode)
                 || !StringUtils.hasText(firstText(item.getPromotionActivityId(), item.getJumpUrl()));
+    }
+
+    private boolean isExpired(LocalDateTime endTime) {
+        return endTime != null && endTime.isBefore(LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")));
     }
 
     private boolean matchesRequestedPlatform(String requestedPlatformCode, String activityPlatformCode) {
@@ -505,6 +708,9 @@ public class CpsRebateActivitySyncServiceImpl {
             return jutuikeUnionVendorClient;
         }
         if (CpsVendorCodeEnum.OFFICIAL.getCode().equalsIgnoreCase(normalizedVendorCode)) {
+            if (CpsPlatformCodeEnum.TAOBAO.getCode().equalsIgnoreCase(platformCode)) {
+                return taobaoOfficialVendorClient;
+            }
             if (CpsPlatformCodeEnum.JD.getCode().equalsIgnoreCase(platformCode)) {
                 return jdOfficialVendorClient;
             }
@@ -542,6 +748,7 @@ public class CpsRebateActivitySyncServiceImpl {
         return CpsVendorCodeEnum.DATAOKE.getCode().equalsIgnoreCase(vendorClient.getVendorCode())
                 || CpsVendorCodeEnum.JUTUIKE.getCode().equalsIgnoreCase(vendorClient.getVendorCode())
                 || (CpsVendorCodeEnum.OFFICIAL.getCode().equalsIgnoreCase(vendorClient.getVendorCode())
-                    && CpsPlatformCodeEnum.JD.getCode().equalsIgnoreCase(vendorClient.getPlatformCode()));
+                    && (CpsPlatformCodeEnum.JD.getCode().equalsIgnoreCase(vendorClient.getPlatformCode())
+                    || CpsPlatformCodeEnum.TAOBAO.getCode().equalsIgnoreCase(vendorClient.getPlatformCode())));
     }
 }

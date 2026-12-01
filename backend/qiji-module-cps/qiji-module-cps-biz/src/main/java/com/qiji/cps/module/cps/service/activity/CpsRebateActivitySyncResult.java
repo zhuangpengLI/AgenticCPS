@@ -14,4 +14,6 @@ public class CpsRebateActivitySyncResult {
     private int insertedCount;
     private int updatedCount;
     private int skippedCount;
+    @Builder.Default
+    private java.util.List<String> warnings = new java.util.ArrayList<>();
 }

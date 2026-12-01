@@ -257,7 +257,8 @@ class AbstractHdkVendorClientTest {
         assertEquals("1", params.get("scene_id"));
         assertFalse(params.containsKey("weChatType"));
         assertEquals("https://u.jd.com/a", result.getShortUrl());
-        assertNull(result.getLongUrl());
+        assertEquals("https://u.jd.com/a", result.getLongUrl(),
+                "the existing JD adapter uses the short URL when click_url is absent");
     }
 
     @Test
@@ -349,10 +350,19 @@ class AbstractHdkVendorClientTest {
         assertEquals("/unify_pdd_order_list", new HdkPddVendorClient().getOrderQueryApiPath());
         assertEquals("99", jdParams.get("min_id"));
         assertEquals(10, pddParams.get("back"));
-        assertEquals(2, jdParams.get("date_type"));
+        assertEquals(1, jdParams.get("date_type"), "统一 queryType=2(付款时间) 应映射为好单库 date_type=1(付款时间)");
+        assertEquals(1, pddParams.get("date_type"), "统一 queryType=2(付款时间) 应映射为好单库 date_type=1(付款时间)");
         assertEquals(1, pddParams.get("state"));
         assertEquals("1704038400", jdParams.get("start_date"));
         assertEquals("1704042000", pddParams.get("end_date"));
+
+        request.setQueryType(3);
+        assertEquals(2, new HdkJdVendorClient().buildOrderQueryParams(request, CpsVendorConfig.builder().build()).get("date_type"));
+        assertEquals(2, new HdkPddVendorClient().buildOrderQueryParams(request, CpsVendorConfig.builder().build()).get("date_type"));
+
+        request.setQueryType(4);
+        assertEquals(4, new HdkJdVendorClient().buildOrderQueryParams(request, CpsVendorConfig.builder().build()).get("date_type"));
+        assertEquals(4, new HdkPddVendorClient().buildOrderQueryParams(request, CpsVendorConfig.builder().build()).get("date_type"));
     }
 
     @Test
@@ -423,7 +433,7 @@ class AbstractHdkVendorClientTest {
                 """));
 
         CpsOrderDTO order = orders.get(0);
-        assertEquals("JD-ORDER-1", order.getPlatformOrderId());
+        assertEquals("JD-ORDER-1:JD-SKU-1", order.getPlatformOrderId());
         assertEquals("JD-PARENT-1", order.getParentOrderId());
         assertEquals("JD-SKU-1", order.getItemId());
         assertEquals(new BigDecimal("4599.00"), order.getFinalPrice());
@@ -431,6 +441,42 @@ class AbstractHdkVendorClientTest {
         assertEquals(new BigDecimal("188.00"), order.getCommissionAmount());
         assertEquals(1, order.getPlatformStatus());
         assertEquals("1002", order.getExternalId());
+    }
+
+    @Test
+    @DisplayName("好单库淘宝订单查询应优先透传请求 orderScene 并在结果中回填")
+    void taobaoOrderQueryShouldRespectRequestOrderScene() throws Exception {
+        Map<String, Object> captured = new HashMap<>();
+        HdkTaobaoVendorClient taobao = new HdkTaobaoVendorClient() {
+            @Override
+            protected JsonNode executeJsonPostRequest(String fullUrl, Map<String, Object> params,
+                                                      CpsVendorConfig config) {
+                captured.putAll(params);
+                try {
+                    return OBJECT_MAPPER.readTree("""
+                            {"code":200,"has_next":false,"data":[{"trade_id":"TB-SCENE-3","item_id":"ITEM-1","tk_status":3,"special_id":"1002"}]}
+                            """);
+                } catch (Exception e) {
+                    throw new IllegalStateException(e);
+                }
+            }
+        };
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setPageNo(1);
+        request.setPageSize(20);
+        request.setOrderScene(3);
+        request.setStartTime("2026-08-11 10:00:00");
+        request.setEndTime("2026-08-11 12:00:00");
+
+        CpsOrderPageResult page = taobao.queryOrderPage(request, CpsVendorConfig.builder()
+                .apiBaseUrl("https://v2.api.haodanku.com")
+                .extraConfig(Map.of("order_scene", "1"))
+                .build());
+
+        assertEquals("3", captured.get("order_scene"));
+        assertEquals(1, page.getItems().size());
+        assertEquals(3, page.getItems().get(0).getOrderScene());
+        assertEquals("haodanku", page.getItems().get(0).getVendorCode());
     }
 
     @Test
@@ -551,5 +597,126 @@ class AbstractHdkVendorClientTest {
         assertDoesNotThrow(() -> taobao.queryOrderPage(request, CpsVendorConfig.builder()
                 .apiBaseUrl("https://v2.api.haodanku.com")
                 .build()));
+    }
+
+    @Test
+    @DisplayName("京东连接测试应使用稳定的 jd_hot_rank 接口并验证 apikey")
+    void testJdTestConnectionUsesStableHotRankEndpoint() {
+        HdkJdVendorClient jdClient = new HdkJdVendorClient();
+        assertEquals("/jd_hot_rank", jdClient.getTestConnectionApiPath());
+        Map<String, Object> params = jdClient.buildTestConnectionParams();
+        assertEquals(1, params.get("min_id"));
+        assertFalse(params.containsKey("keyword"));
+    }
+
+    @Test
+    @DisplayName("好单库连接测试失败时应识别常见上游错误码且不泄露原始响应")
+    void testConnectionShouldClassifyRecognizedHaodankuErrors() throws Exception {
+        HdkJdVendorClient invalidKeyClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig config) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 0)
+                        .put("msg", "网络超时")
+                        .put("sub_msg", "apikey验证失败，raw-secret-token");
+            }
+        };
+        CpsVendorException invalidKeyEx = assertThrows(CpsVendorException.class,
+                () -> invalidKeyClient.testConnection(CpsVendorConfig.builder().appKey("k").build()));
+        assertEquals("HDK_APIKEY_INVALID", invalidKeyEx.getUpstreamCode());
+        assertFalse(invalidKeyEx.getMessage().contains("raw-secret-token"));
+
+        HdkJdVendorClient interceptedClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig config) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 0)
+                        .put("msg", "数据异常")
+                        .put("sub_msg", "请求异常被拦截（解决方案参考: https://open.jd.com/v2/#/doc/guide?listId=533）");
+            }
+        };
+        CpsVendorException interceptedEx = assertThrows(CpsVendorException.class,
+                () -> interceptedClient.testConnection(CpsVendorConfig.builder().appKey("k").build()));
+        assertEquals("HDK_UPSTREAM_INTERCEPTED", interceptedEx.getUpstreamCode());
+
+        HdkJdVendorClient unauthorizedClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig config) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 500)
+                        .put("msg", "暂无权限, 请前往开通京东官方账号");
+            }
+        };
+        CpsVendorException unauthorizedEx = assertThrows(CpsVendorException.class,
+                () -> unauthorizedClient.testConnection(CpsVendorConfig.builder().appKey("k").build()));
+        assertEquals("HDK_PLATFORM_UNAUTHORIZED", unauthorizedEx.getUpstreamCode());
+
+        HdkJdVendorClient unknownErrorClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig config) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 0)
+                        .put("msg", "其他未知错误");
+            }
+        };
+        assertFalse(unknownErrorClient.testConnection(CpsVendorConfig.builder().appKey("k").build()));
+    }
+
+    @Test
+    @DisplayName("商品搜索失败时应透出根级 sub_msg 并执行脱敏和去重")
+    void searchGoodsFailureShouldIncludeSanitizedSubMsgWithoutDuplication() {
+        CpsGoodsSearchRequest request = new CpsGoodsSearchRequest();
+        request.setKeyword("手机");
+        request.setPageNo(1);
+        request.setPageSize(10);
+        CpsVendorConfig config = CpsVendorConfig.builder().appKey("k").build();
+
+        HdkJdVendorClient interceptedClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig cfg) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 0)
+                        .put("msg", "数据异常")
+                        .put("sub_msg", "请求异常被拦截（解决方案参考: https://open.jd.com/v2/#/doc/guide?listId=533）");
+            }
+        };
+        CpsGoodsSearchResult intercepted = interceptedClient.searchGoods(request, config);
+        assertEquals("[0] 数据异常：请求异常被拦截（解决方案参考: https://open.jd.com/v2/#/doc/guide?listId=533）",
+                intercepted.getFallbackReason());
+
+        HdkJdVendorClient sensitiveSubMsgClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig cfg) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 0)
+                        .put("msg", "数据异常")
+                        .put("sub_msg", "apikey=raw-secret-12345 校验失败");
+            }
+        };
+        CpsGoodsSearchResult sanitized = sensitiveSubMsgClient.searchGoods(request, config);
+        assertNotNull(sanitized.getFallbackReason());
+        assertFalse(sanitized.getFallbackReason().contains("raw-secret-12345"));
+        assertTrue(sanitized.getFallbackReason().contains("校验失败"));
+
+        HdkJdVendorClient duplicatedSubMsgClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig cfg) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 0)
+                        .put("msg", "数据异常")
+                        .put("sub_msg", "数据异常");
+            }
+        };
+        assertEquals("[0] 数据异常", duplicatedSubMsgClient.searchGoods(request, config).getFallbackReason());
+
+        HdkJdVendorClient subMsgOnlyClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig cfg) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 0)
+                        .put("subMsg", "仅返回子错误");
+            }
+        };
+        assertEquals("[0] 仅返回子错误", subMsgOnlyClient.searchGoods(request, config).getFallbackReason());
     }
 }

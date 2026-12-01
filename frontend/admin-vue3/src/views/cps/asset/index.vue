@@ -179,6 +179,32 @@
           <el-form-item label="普通提醒持续（天）"><el-input-number v-model="policy.normalReminderDays" :min="1" /></el-form-item>
           <el-form-item label="大额提醒持续（天）"><el-input-number v-model="policy.largeReminderDays" :min="1" /></el-form-item>
           <el-form-item label="短信最小间隔（天）"><el-input-number v-model="policy.smsIntervalDays" :min="1" /></el-form-item>
+          <el-form-item label="管理端默认归因会员">
+            <div class="w-full">
+              <el-select
+                v-model="policy.defaultAttributionMemberId"
+                filterable
+                remote
+                reserve-keyword
+                clearable
+                class="w-full"
+                placeholder="未设置（留空表示运营推广不绑定会员）"
+                :remote-method="searchMemberOptions"
+                :loading="memberLoading"
+                @visible-change="handleMemberDropdownVisible"
+              >
+                <el-option
+                  v-for="item in memberOptions"
+                  :key="item.id"
+                  :label="formatMemberLabel(item)"
+                  :value="item.id"
+                />
+              </el-select>
+              <div class="mt-4px text-12px text-gray-500">
+                管理端选品库、商品广场、商品详情、返利查询、返利工具箱及活动中心转链时，将自动归因到此会员。会员端始终按当前登录会员归因。
+              </div>
+            </div>
+          </el-form-item>
           <el-form-item>
             <el-button type="primary" v-hasPermi="['cps:rebate-asset-policy:update']" :loading="policyLoading" @click="bootstrapPolicy">一键准备返利资产</el-button>
             <el-button v-if="migrationReport?.ready && !policy.migrationReady" v-hasPermi="['cps:rebate-asset-policy:update']" @click="confirmMigration">确认发布 B 核验</el-button>
@@ -227,7 +253,7 @@
 <script setup lang="ts">
 import * as AssetApi from '@/api/cps/asset'
 import type { CpsOrderAttributionLogVO, CpsOrderSyncCheckpointVO, CpsRebateAssetLedgerVO, CpsRebateAssetMigrationCheckReportVO, CpsRebateAssetPolicyVO, CpsRebateDebtVO } from '@/api/cps/asset'
-import { getUserPage, type UserVO } from '@/api/member/user/index'
+import { getUser, getUserPage, type UserVO } from '@/api/member/user/index'
 
 defineOptions({ name: 'CpsAssetSafety' })
 const message = useMessage()
@@ -237,7 +263,8 @@ const signedMoney = (cent?: number) => `${(cent || 0) >= 0 ? '+' : ''}${money(ce
 const date = (value?: Date | string) => value ? new Date(value).toLocaleString('zh-CN') : '-'
 
 const memberLoading = ref(false)
-const memberOptions = ref<UserVO[]>([])
+type MemberOption = UserVO & { id: number }
+const memberOptions = ref<MemberOption[]>([])
 const searchMemberOptions = async (keyword = '') => {
   memberLoading.value = true
   try {
@@ -248,7 +275,9 @@ const searchMemberOptions = async (keyword = '') => {
       mobile: /^\d+$/.test(queryText) ? queryText : undefined,
       nickname: queryText && !/^\d+$/.test(queryText) ? queryText : undefined
     })
-    memberOptions.value = data?.list || []
+    memberOptions.value = ((data?.list || []) as UserVO[]).filter(
+      (item): item is MemberOption => typeof item.id === 'number'
+    )
   } finally {
     memberLoading.value = false
   }
@@ -290,13 +319,26 @@ const migrationIssueCount = computed(() => {
     report.accountLedgerMismatchCount, report.freezeAccountMismatchCount, report.missingOpeningBalanceCount,
     report.orphanLedgerCount, report.orphanActiveFreezeCount].reduce((sum, value) => sum + (value || 0), 0)
 })
-const policy = reactive<CpsRebateAssetPolicyVO>({ v2Enabled: false, migrationReady: false, readOnly: false, largeDebtThresholdCent: 10000, reminderIntervalDays: 7, normalReminderDays: 30, largeReminderDays: 180, smsIntervalDays: 30 })
+const policy = reactive<CpsRebateAssetPolicyVO>({ v2Enabled: false, migrationReady: false, readOnly: false, largeDebtThresholdCent: 10000, reminderIntervalDays: 7, normalReminderDays: 30, largeReminderDays: 180, smsIntervalDays: 30, defaultAttributionMemberId: null })
+const ensureDefaultMemberOption = async (memberId?: number | null) => {
+  if (!memberId) return
+  if (memberOptions.value.some((item) => item.id === memberId)) return
+  try {
+    const user = await getUser(memberId)
+    if (user?.id) {
+      memberOptions.value = [user, ...memberOptions.value.filter((item) => item.id !== user.id)]
+    }
+  } catch {
+    // 忽略单个会员详情加载失败
+  }
+}
 const loadPolicy = async () => {
   policyLoading.value = true
   try {
     // 幂等初始化：新租户无需手工插入策略或冻结配置；已有策略不会被覆盖。
     try { Object.assign(policy, await AssetApi.initializeAssetPolicy()) } catch { /* 仅有查询权限时继续读取策略 */ }
     Object.assign(policy, await AssetApi.getAssetPolicy())
+    await ensureDefaultMemberOption(policy.defaultAttributionMemberId)
   } catch { message.error('资产策略加载失败，请确认已执行 CPS 增量脚本且账号具备策略查询权限') }
   finally { policyLoading.value = false }
 }
@@ -322,7 +364,7 @@ const confirmMigration = async () => {
     // 取消确认或接口失败均由全局请求拦截器提示
   } finally { policyLoading.value = false }
 }
-const savePolicy = async () => { await AssetApi.saveAssetPolicy(policy); message.success('租户资产策略已保存') }
+const savePolicy = async () => { await AssetApi.saveAssetPolicy({ ...policy, defaultAttributionMemberId: policy.defaultAttributionMemberId ?? null }); message.success('租户资产策略已保存') }
 const backfillOpeningBalances = async () => {
   await message.confirm('仅允许在发布 B 启用前执行。该操作不会修改账户余额，只会追加可审计期初流水。')
   const count = await AssetApi.backfillOpeningBalances()

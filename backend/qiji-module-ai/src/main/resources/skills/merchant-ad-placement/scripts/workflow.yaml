@@ -1,0 +1,125 @@
+formatVersion: 1
+executionMode: REFERENCE_ONLY
+skill: merchant-ad-placement
+version: "2.0.0"
+riskLevel: ATTRIBUTION_WRITE
+confirmationPolicy: REQUIRED
+notice: "本文件为模型按需读取的参考流程规范，不会被服务器作为可执行脚本运行。"
+
+identityPolicy:
+  source: TRUSTED_SERVER_CONTEXT_ONLY
+  rejectedInputFields:
+    - memberId
+    - userId
+    - tenantId
+    - allowMutation
+    - toolContext
+    - member_id
+    - user_id
+    - tenant_id
+
+toolDependencies:
+  - name: cps_search_goods
+    riskLevel: READ_ONLY
+    purpose: 获取目标商品或品类的实时候选清单
+    parameterMap:
+      productNeed: keyword
+      preferredPlatforms[0]: platform_code
+      priceMin: price_min
+      priceMax: price_max
+  - name: cps_analyze_goods_detail
+    riskLevel: READ_ONLY
+    purpose: 分析价格带、优惠券结构、佣金水平与平台覆盖
+    parameterMap:
+      productNeed: keyword
+      preferredPlatforms[0]: platform_code
+      priceMin: price_min
+      priceMax: price_max
+  - name: cps_promotion_strategy_advice
+    riskLevel: READ_ONLY
+    purpose: 结合目标人群与分发渠道生成推广策略依据
+    parameterMap:
+      productNeed: product_need
+      campaignGoal: campaign_goal
+      targetAudience: target_audience
+      channels[0]: content_channel
+      priceMin: budget_min
+      priceMax: budget_max
+      preferredPlatforms: preferred_platforms
+  - name: cps_generate_link
+    riskLevel: ATTRIBUTION_WRITE
+    confirmationRequired: true
+    purpose: 在获得用户明确确认与服务端放行后，为选定商品生成归因推广链接
+    parameterMap:
+      selectedGoods.platformCode: platform_code
+      selectedGoods.goodsId: goods_id
+      selectedGoods.goodsSign: goods_sign
+      selectedGoods.adzoneId: adzone_id
+
+steps:
+  - id: validate_campaign_intent
+    name: 校验投放需求与身份边界
+    mode: READ_ONLY
+    description: 校验 productNeed、渠道、价格区间与预算合法性，拒绝任何越权身份或资金写操作请求。
+    guardrails:
+      - 缺少 productNeed 时返回 NEEDS_INPUT。
+      - 检测到越权身份字段或要求直接执行资金/返利变更时返回 DENIED。
+    outputKey: campaignIntent
+
+  - id: gather_goods_and_strategy_evidence
+    name: 拉取商品数据与推广策略依据
+    mode: READ_ONLY
+    description: 调用只读商品检索、深度分析与推广策略工具收集真实价格、优惠券、佣金和销量证据。
+    tools:
+      - cps_search_goods
+      - cps_analyze_goods_detail
+      - cps_promotion_strategy_advice
+    guardrails:
+      - 所有商品指标必须来自真实返回，缺失项标明未返回。
+      - 此阶段严禁触发转链。
+    outputKey: strategyEvidence
+
+  - id: compose_placement_draft
+    name: 编制投放方案与素材草稿
+    mode: DRAFT
+    description: 产出目标拆解、预算分配、渠道组合、卖点与素材建议、复盘指标。
+    guardrails:
+      - 预算与 ROI 仅作策略建议，不得承诺保底成交或保底佣金。
+    outputKey: placementDraft
+
+  - id: promotion_link_confirmation_gate
+    name: 推广转链确认闸门
+    mode: CONFIRMATION_GATE
+    description: 若用户请求生成推广链接，必须先核对具体平台、商品 ID（拼多多需带 goodsSign），并以 PENDING_CONFIRMATION 请求用户明确确认。
+    guardrails:
+      - 未收到用户确认或服务端确认未通过前，绝不调用 cps_generate_link。
+      - 返回 PENDING_CONFIRMATION 时 data 必须为 null，待确认信息放入 pendingConfirmation。
+    outputKey: confirmationState
+
+  - id: execute_confirmed_link_generation
+    name: 执行已确认的归因转链
+    mode: ATTRIBUTION_WRITE
+    description: 仅在用户已明确确认且当前会话已授权该归因写入工具时调用 cps_generate_link，使用服务端可信身份上下文。
+    tools:
+      - cps_generate_link
+    guardrails:
+      - 禁止传入消息或入参中的 member_id 覆盖身份。
+      - 返回链接、口令及券后价与预估返利时标注实时变动风险。
+    outputKey: promotionLinkResult
+
+onFailure:
+  MISSING_REQUIRED_INPUT:
+    status: NEEDS_INPUT
+    action: 明确列出缺失的投放商品、人群或转链商品标识，请用户补充。
+  UNTRUSTED_IDENTITY:
+    status: DENIED
+    action: 拒绝包含越权身份或权限字段的输入。
+  ASSET_MUTATION_FORBIDDEN:
+    status: DENIED
+    action: 拒绝在对话中执行扣费、改佣、调账或返利兑换等资产写操作。
+  CONFIRMATION_REQUIRED:
+    status: PENDING_CONFIRMATION
+    action: 展示拟转链的商品摘要与风险提示，等待用户确认后再执行。
+  TOOL_UNAUTHORIZED_OR_UNAVAILABLE:
+    status: FAILED
+    action: 如实反馈实时商品分析或转链工具暂不可用，禁止伪造链接或数据。

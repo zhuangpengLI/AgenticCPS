@@ -2,7 +2,7 @@ package com.qiji.cps.module.cps.controller.admin.goods.vo;
 
 import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Null;
 import lombok.Data;
 
 @Schema(description = "管理后台 - CPS商品广场转链 Request VO")
@@ -20,8 +20,8 @@ public class CpsGoodsSquareLinkReqVO {
     @Schema(description = "拼多多 goodsSign")
     private String goodsSign;
 
-    @Schema(description = "会员ID", requiredMode = Schema.RequiredMode.REQUIRED, example = "100")
-    @NotNull(message = "会员ID不能为空")
+    @Schema(description = "兼容字段，禁止请求指定会员身份", hidden = true)
+    @Null(message = "UNTRUSTED_IDENTITY: 请勿提交会员身份")
     private Long memberId;
 
     @Schema(description = "推广位ID")

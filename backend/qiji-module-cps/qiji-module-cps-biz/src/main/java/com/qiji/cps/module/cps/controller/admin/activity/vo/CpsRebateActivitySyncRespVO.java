@@ -15,4 +15,7 @@ public class CpsRebateActivitySyncRespVO {
 
     @Schema(description = "跳过数量")
     private Integer skippedCount;
+
+    @Schema(description = "同步未完成的原因提示")
+    private java.util.List<String> warnings;
 }

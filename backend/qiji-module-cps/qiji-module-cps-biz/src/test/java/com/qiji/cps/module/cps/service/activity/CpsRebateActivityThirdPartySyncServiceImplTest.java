@@ -8,6 +8,9 @@ import com.qiji.cps.module.cps.client.dataoke.DtkActivityVendorClient;
 import com.qiji.cps.module.cps.client.haodanku.activity.HaodankuActivityVendorClient;
 import com.qiji.cps.module.cps.client.jutuike.JutuikeUnionVendorClient;
 import com.qiji.cps.module.cps.client.official.jd.JdOfficialVendorClient;
+import com.qiji.cps.module.cps.client.official.taobao.TaobaoOfficialVendorClient;
+import com.qiji.cps.module.cps.client.dto.CpsThirdPartyActivityRequest;
+import com.qiji.cps.module.cps.client.CpsVendorException;
 import com.qiji.cps.module.cps.client.official.meituan.MeituanOfficialVendorClient;
 import com.qiji.cps.module.cps.client.csj.CsjDouyinVendorClient;
 import com.qiji.cps.module.cps.dal.dataobject.activity.CpsRebateActivityDO;
@@ -53,10 +56,188 @@ class CpsRebateActivityThirdPartySyncServiceImplTest {
     private JdOfficialVendorClient jdOfficialVendorClient;
 
     @Mock
+    private TaobaoOfficialVendorClient taobaoOfficialVendorClient;
+
+    @Mock
     private CpsPlatformClientFactory platformClientFactory;
 
     @Mock
     private CpsRebateActivityMapper activityMapper;
+
+    @Test
+    void skipsExpiredUpstreamActivitySoCleanupIsNotUndoneBySync() {
+        when(taobaoOfficialVendorClient.getVendorCode()).thenReturn("official");
+        when(taobaoOfficialVendorClient.getPlatformCode()).thenReturn("taobao");
+        when(platformClientFactory.getVendorConfig("official", "taobao"))
+                .thenReturn(CpsVendorConfig.builder().build());
+        when(taobaoOfficialVendorClient.fetchActivities(any(), any())).thenReturn(
+                CpsThirdPartyPage.<CpsThirdPartyActivity>builder().total(1L)
+                        .list(List.of(CpsThirdPartyActivity.builder().sourceType("official").platformCode("taobao")
+                                .externalActivityId("taobao:official:expired").activityName("过期会场")
+                                .endTime(LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).minusDays(1))
+                                .build())).build());
+        var result = service.syncThirdPartyActivities(CpsRebateActivitySyncRequest.builder()
+                .vendorCode("official").platformCode("taobao").activityMaterialIds(List.of("expired")).build());
+        assertEquals(1, result.getSkippedCount());
+        assertEquals(0, result.getInsertedCount());
+        org.mockito.Mockito.verifyNoInteractions(activityMapper);
+    }
+
+    @Test
+    void syncsTaobaoOfficialAndRefreshesExistingVenueWhenIdsOmitted() {
+        when(taobaoOfficialVendorClient.getVendorCode()).thenReturn("official");
+        when(taobaoOfficialVendorClient.getPlatformCode()).thenReturn("taobao");
+        when(platformClientFactory.getVendorConfig("official", "taobao"))
+                .thenReturn(CpsVendorConfig.builder().build());
+        var existing = CpsRebateActivityDO.builder().id(9L).platformCode("taobao").sourceType("official")
+                .externalActivityId("taobao:official:venue").promotionActivityId("venue").build();
+        when(activityMapper.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(existing));
+        when(activityMapper.selectBySourceTypeAndExternalActivityId("official", "taobao:official:venue"))
+                .thenReturn(existing);
+        when(taobaoOfficialVendorClient.fetchActivities(any(), any())).thenReturn(
+                CpsThirdPartyPage.<CpsThirdPartyActivity>builder().total(1L)
+                        .list(List.of(CpsThirdPartyActivity.builder().sourceType("official").platformCode("taobao")
+                                .externalActivityId("taobao:official:venue").promotionActivityId("venue")
+                                .activityName("官方会场").build())).build());
+        var result = service.syncThirdPartyActivities(CpsRebateActivitySyncRequest.builder()
+                .vendorCode("official").platformCode("taobao").build());
+        var request = ArgumentCaptor.forClass(CpsThirdPartyActivityRequest.class);
+        verify(taobaoOfficialVendorClient).fetchActivities(request.capture(), any());
+        assertEquals(List.of("venue"), request.getValue().getActivityMaterialIds());
+        assertEquals(1, result.getUpdatedCount());
+        assertEquals(0, result.getInsertedCount());
+        verify(activityMapper).updateById(any(CpsRebateActivityDO.class));
+        org.mockito.Mockito.verify(activityMapper, org.mockito.Mockito.never())
+                .delete(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class));
+    }
+
+    @Test
+    void taobaoOfficialFailureStopsRetriesAndReturnsWarningWithoutWrites() {
+        when(taobaoOfficialVendorClient.getVendorCode()).thenReturn("official");
+        when(taobaoOfficialVendorClient.getPlatformCode()).thenReturn("taobao");
+        when(platformClientFactory.getVendorConfig("official", "taobao"))
+                .thenReturn(CpsVendorConfig.builder().build());
+        when(taobaoOfficialVendorClient.fetchActivities(any(), any()))
+                .thenThrow(new CpsVendorException("官方会场ID无效"));
+        var result = service.syncThirdPartyActivities(CpsRebateActivitySyncRequest.builder()
+                .vendorCode("official").platformCode("taobao").activityMaterialIds(List.of("venue")).build());
+        assertEquals(List.of("官方会场ID无效"), result.getWarnings());
+        assertEquals(1, result.getSkippedCount());
+        verify(taobaoOfficialVendorClient).fetchActivities(any(), any());
+        org.mockito.Mockito.verifyNoInteractions(activityMapper);
+    }
+
+    @Test
+    void autoDiscoversTaobaoOfficialMaterialIdsFromDbDataokeAndHaodankuWhenOmitted() {
+        when(taobaoOfficialVendorClient.getVendorCode()).thenReturn("official");
+        when(taobaoOfficialVendorClient.getPlatformCode()).thenReturn("taobao");
+        when(platformClientFactory.getVendorConfig("official", "taobao"))
+                .thenReturn(CpsVendorConfig.builder().build());
+        when(platformClientFactory.getVendorConfig("dataoke", "taobao"))
+                .thenReturn(CpsVendorConfig.builder().appKey("dtk-key").appSecret("dtk-secret").build());
+        var existing = CpsRebateActivityDO.builder().id(9L).platformCode("taobao").sourceType("official")
+                .externalActivityId("taobao:official:db-venue").promotionActivityId("db-venue").build();
+        when(activityMapper.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of(existing));
+        LocalDateTime future = LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(5);
+        LocalDateTime past = LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).minusDays(1);
+        when(dtkActivityVendorClient.fetchActivities(any(), any())).thenReturn(
+                CpsThirdPartyPage.<CpsThirdPartyActivity>builder().total(3L).pageNo(1).pageSize(20)
+                        .list(List.of(
+                                CpsThirdPartyActivity.builder().platformCode("taobao").promotionActivityId("dtk-venue")
+                                        .endTime(future).build(),
+                                CpsThirdPartyActivity.builder().platformCode("taobao").promotionActivityId("db-venue")
+                                        .endTime(future).build(),
+                                CpsThirdPartyActivity.builder().platformCode("taobao").promotionActivityId("expired-dtk")
+                                        .endTime(past).build()))
+                        .build());
+        when(haodankuActivityVendorClient.fetchActivities(any(), any())).thenReturn(
+                CpsThirdPartyPage.<CpsThirdPartyActivity>builder().total(3L).pageNo(1).pageSize(20)
+                        .list(List.of(
+                                CpsThirdPartyActivity.builder().platformCode("taobao").promotionActivityId("hdk-venue")
+                                        .endTime(future).build(),
+                                CpsThirdPartyActivity.builder().platformCode("taobao")
+                                        .promotionActivityId("https://example.com/not-an-id").endTime(future).build(),
+                                CpsThirdPartyActivity.builder().platformCode("taobao").promotionActivityId("dtk-venue")
+                                        .endTime(future).build()))
+                        .build());
+        when(taobaoOfficialVendorClient.fetchActivities(any(), any())).thenReturn(
+                CpsThirdPartyPage.<CpsThirdPartyActivity>builder().total(3L).pageNo(1).pageSize(20)
+                        .list(List.of(
+                                CpsThirdPartyActivity.builder().sourceType("official").platformCode("taobao")
+                                        .externalActivityId("taobao:official:db-venue").promotionActivityId("db-venue")
+                                        .activityName("DB会场").build(),
+                                CpsThirdPartyActivity.builder().sourceType("official").platformCode("taobao")
+                                        .externalActivityId("taobao:official:dtk-venue").promotionActivityId("dtk-venue")
+                                        .activityName("大淘客发现会场").build(),
+                                CpsThirdPartyActivity.builder().sourceType("official").platformCode("taobao")
+                                        .externalActivityId("taobao:official:hdk-venue").promotionActivityId("hdk-venue")
+                                        .activityName("好单库发现会场").build()))
+                        .build());
+        when(activityMapper.selectBySourceTypeAndExternalActivityId("official", "taobao:official:db-venue"))
+                .thenReturn(existing);
+        when(activityMapper.selectBySourceTypeAndExternalActivityId("official", "taobao:official:dtk-venue"))
+                .thenReturn(null);
+        when(activityMapper.selectBySourceTypeAndExternalActivityId("official", "taobao:official:hdk-venue"))
+                .thenReturn(null);
+
+        var result = service.syncThirdPartyActivities(CpsRebateActivitySyncRequest.builder()
+                .vendorCode("official").platformCode("taobao").build());
+
+        var requestCaptor = ArgumentCaptor.forClass(CpsThirdPartyActivityRequest.class);
+        verify(taobaoOfficialVendorClient).fetchActivities(requestCaptor.capture(), any());
+        assertEquals(List.of("db-venue", "dtk-venue", "hdk-venue"), requestCaptor.getValue().getActivityMaterialIds());
+        assertEquals(Boolean.TRUE, requestCaptor.getValue().getContinueOnItemFailure());
+        assertEquals(2, result.getInsertedCount());
+        assertEquals(1, result.getUpdatedCount());
+        assertEquals(0, result.getSkippedCount());
+    }
+
+    @Test
+    void continuesWhenDiscoverySourceFailsAndMergesPageSkippedWarningsAcrossPages() {
+        when(taobaoOfficialVendorClient.getVendorCode()).thenReturn("official");
+        when(taobaoOfficialVendorClient.getPlatformCode()).thenReturn("taobao");
+        when(platformClientFactory.getVendorConfig("official", "taobao"))
+                .thenReturn(CpsVendorConfig.builder().build());
+        when(platformClientFactory.getVendorConfig("dataoke", "taobao"))
+                .thenReturn(CpsVendorConfig.builder().appKey("dtk-key").appSecret("dtk-secret").build());
+        when(activityMapper.selectList(any(com.baomidou.mybatisplus.core.conditions.Wrapper.class)))
+                .thenReturn(List.of());
+        when(dtkActivityVendorClient.fetchActivities(any(), any()))
+                .thenThrow(new RuntimeException("dtk timeout"));
+        LocalDateTime future = LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(5);
+        when(haodankuActivityVendorClient.fetchActivities(any(), any())).thenReturn(
+                CpsThirdPartyPage.<CpsThirdPartyActivity>builder().total(3L).pageNo(1).pageSize(20)
+                        .list(List.of(
+                                CpsThirdPartyActivity.builder().platformCode("taobao").promotionActivityId("bad-1")
+                                        .endTime(future).build(),
+                                CpsThirdPartyActivity.builder().platformCode("taobao").promotionActivityId("bad-2")
+                                        .endTime(future).build(),
+                                CpsThirdPartyActivity.builder().platformCode("taobao").promotionActivityId("good-3")
+                                        .endTime(future).build()))
+                        .build());
+        when(taobaoOfficialVendorClient.fetchActivities(any(), any()))
+                .thenReturn(CpsThirdPartyPage.<CpsThirdPartyActivity>builder().total(3L).pageNo(1).pageSize(2)
+                        .list(List.of())
+                        .extraFields(java.util.Map.of("skippedCount", 2,
+                                "warnings", List.of("淘宝官方同步已跳过 2 个失效或无效会场ID（bad-1、bad-2）")))
+                        .build())
+                .thenReturn(CpsThirdPartyPage.<CpsThirdPartyActivity>builder().total(3L).pageNo(2).pageSize(2)
+                        .list(List.of(CpsThirdPartyActivity.builder().sourceType("official").platformCode("taobao")
+                                .externalActivityId("taobao:official:good-3").promotionActivityId("good-3")
+                                .activityName("有效会场3").build()))
+                        .build());
+        when(activityMapper.selectBySourceTypeAndExternalActivityId("official", "taobao:official:good-3"))
+                .thenReturn(null);
+
+        var result = service.syncThirdPartyActivities(CpsRebateActivitySyncRequest.builder()
+                .vendorCode("official").platformCode("taobao").pageSize(2).build());
+
+        assertEquals(1, result.getInsertedCount());
+        assertEquals(2, result.getSkippedCount());
+        assertEquals(List.of("淘宝官方同步已跳过 2 个失效或无效会场ID（bad-1、bad-2）"), result.getWarnings());
+    }
 
     @Test
     @DisplayName("syncThirdPartyActivities - 按供应商统一适配拉取并同步聚推客活动")
@@ -131,6 +312,11 @@ class CpsRebateActivityThirdPartySyncServiceImplTest {
         when(csjDouyinVendorClient.getPlatformCode()).thenReturn("douyin");
         when(jdOfficialVendorClient.getVendorCode()).thenReturn("official");
         when(jdOfficialVendorClient.getPlatformCode()).thenReturn("jd");
+        when(taobaoOfficialVendorClient.getVendorCode()).thenReturn("official");
+        when(taobaoOfficialVendorClient.getPlatformCode()).thenReturn("taobao");
+        when(platformClientFactory.getVendorConfig("official", "taobao"))
+                .thenReturn(CpsVendorConfig.builder().build());
+        when(taobaoOfficialVendorClient.fetchActivities(any(), any())).thenReturn(emptyPage());
 
         when(platformClientFactory.getVendorConfig("dataoke", "taobao")).thenReturn(CpsVendorConfig.builder()
                 .vendorCode("dataoke")
@@ -181,6 +367,7 @@ class CpsRebateActivityThirdPartySyncServiceImplTest {
 
         service.syncThirdPartyActivities(CpsRebateActivitySyncRequest.builder()
                 .vendorCode("all")
+                .activityMaterialIds(List.of("venue"))
                 .pageSize(20)
                 .maxPages(1)
                 .build());
@@ -191,6 +378,7 @@ class CpsRebateActivityThirdPartySyncServiceImplTest {
         verify(meituanOfficialVendorClient).fetchActivities(any(), any());
         verify(csjDouyinVendorClient).fetchActivities(any(), any());
         verify(jdOfficialVendorClient).fetchActivities(any(), any());
+        verify(taobaoOfficialVendorClient).fetchActivities(any(), any());
     }
 
     @Test
@@ -325,7 +513,7 @@ class CpsRebateActivityThirdPartySyncServiceImplTest {
                         .jumpType("url")
                         .jumpUrl("https://pro.m.jd.com/mall/active/xxx/index.html")
                         .startTime(LocalDateTime.of(2026, 10, 1, 0, 0))
-                        .endTime(LocalDateTime.of(2026, 11, 1, 0, 0))
+                        .endTime(LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(30))
                         .build()))
                 .pageNo(1)
                 .pageSize(20)

@@ -279,7 +279,7 @@
       </template>
     </el-table-column>
     <!--  方便扩展每个活动配置的属性不一样  -->
-    <slot name="extension"></slot>
+    <slot name="extension" />
   </el-table>
 </template>
 <script lang="ts" setup>
@@ -292,6 +292,7 @@ import { createImageViewer } from '@/components/ImageViewer'
 import { RuleConfig } from '@/views/mall/product/spu/components/index'
 import { PropertyAndValues } from './index'
 import { ElTable } from 'element-plus'
+import type { TableInstance } from 'element-plus'
 import { isEmpty } from '@/utils/is'
 
 defineOptions({ name: 'SkuList' })
@@ -493,22 +494,17 @@ const validateData = (propertyList: any[]) => {
 }
 
 /** 构建所有排列组合 */
-const build = (propertyValuesList: Property[][]) => {
+const build = (propertyValuesList: Property[][]): Property[][] => {
   if (propertyValuesList.length === 0) {
     return []
   } else if (propertyValuesList.length === 1) {
-    return propertyValuesList[0]
+    return propertyValuesList[0].map((item) => [item])
   } else {
     const result: Property[][] = []
     const rest = build(propertyValuesList.slice(1))
     for (let i = 0; i < propertyValuesList[0].length; i++) {
       for (let j = 0; j < rest.length; j++) {
-        // 第一次不是数组结构，后面的都是数组结构
-        if (Array.isArray(rest[j])) {
-          result.push([propertyValuesList[0][i], ...rest[j]])
-        } else {
-          result.push([propertyValuesList[0][i], rest[j]])
-        }
+        result.push([propertyValuesList[0][i], ...rest[j]])
       }
     }
     return result
@@ -569,7 +565,7 @@ watch(
     immediate: true
   }
 )
-const activitySkuListRef = ref<InstanceType<typeof ElTable>>()
+const activitySkuListRef = ref<TableInstance>()
 
 const getSkuTableRef = () => {
   return activitySkuListRef.value
@@ -578,8 +574,10 @@ const getSkuTableRef = () => {
 defineExpose({ generateTableData, validateSku, getSkuTableRef })
 </script>
 <style>
-// 避免滚动条遮挡最后一行数据
-/*noinspection CssUnusedSymbol*/
+/*
+ * 避免滚动条遮挡最后一行数据
+ * noinspection CssUnusedSymbol
+ */
 .el-table.tabNumWidth .el-scrollbar {
   padding-bottom: 10px;
 }

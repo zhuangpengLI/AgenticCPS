@@ -45,24 +45,58 @@ public class DouyinPlatformClientAdapter implements CpsPlatformClient {
 
     @Override
     public CpsGoodsSearchResult searchGoods(CpsGoodsSearchRequest request) {
+        String routeMode = (request != null && Boolean.TRUE.equals(request.getStrictVendor()))
+                || factory.isStrictVendorMode() ? "STRICT" : "AUTO";
         CpsApiVendorClient vendor = factory.getActiveVendorClient(getPlatformCode());
         CpsVendorConfig config = factory.getActiveVendorConfig(getPlatformCode());
         if (vendor == null || config == null) {
             log.warn("[抖音适配器] 商品搜索功能暂未实现，等待接入抖音联盟 API");
-            return buildEmptyResult(request);
+            CpsGoodsSearchResult empty = buildEmptyResult(request);
+            empty.setRouteMode(routeMode);
+            empty.setFallbackUsed(false);
+            empty.setFallbackReason("VENDOR_UNAVAILABLE");
+            return empty;
         }
-        return vendor.searchGoods(request, config);
+        String vendorCode = vendor.getVendorCode() != null && !vendor.getVendorCode().isBlank()
+                ? vendor.getVendorCode() : config.getVendorCode();
+        CpsGoodsSearchResult result = vendor.searchGoods(request, config);
+        if (result != null) {
+            result.setRequestedVendorCode(vendorCode);
+            result.setActualVendorCode(vendorCode);
+            result.setRouteMode(routeMode);
+            result.setFallbackUsed(false);
+            if (result.getList() != null && vendorCode != null && !vendorCode.isBlank()) {
+                for (CpsGoodsItem item : result.getList()) {
+                    if (item != null && (item.getVendorCode() == null || item.getVendorCode().isBlank())) {
+                        item.setVendorCode(vendorCode);
+                    }
+                }
+            }
+        }
+        return result;
     }
 
     @Override
     public CpsPromotionLinkResult generatePromotionLink(CpsPromotionLinkRequest request) {
+        String routeMode = (request != null && Boolean.TRUE.equals(request.getStrictVendor()))
+                || factory.isStrictVendorMode() ? "STRICT" : "AUTO";
         CpsApiVendorClient vendor = factory.getActiveVendorClient(getPlatformCode());
         CpsVendorConfig config = factory.getActiveVendorConfig(getPlatformCode());
         if (vendor == null || config == null) {
             log.warn("[抖音适配器] 转链功能暂未实现，等待接入抖音联盟 API");
             return null;
         }
-        return vendor.generatePromotionLink(request, config);
+        String vendorCode = vendor.getVendorCode() != null && !vendor.getVendorCode().isBlank()
+                ? vendor.getVendorCode() : config.getVendorCode();
+        CpsPromotionLinkResult result = vendor.generatePromotionLink(request, config);
+        if (result != null) {
+            result.setRequestedVendorCode(vendorCode);
+            result.setActualVendorCode(vendorCode);
+            result.setActualAdzoneId(request == null ? null : request.getAdzoneId());
+            result.setRouteMode(routeMode);
+            result.setFallbackUsed(false);
+        }
+        return result;
     }
 
     @Override

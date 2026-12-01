@@ -12,7 +12,7 @@ import jakarta.annotation.Resource;
 /**
  * 支付单 API 实现类
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @Service
 public class PayOrderApiImpl implements PayOrderApi {
@@ -29,6 +29,11 @@ public class PayOrderApiImpl implements PayOrderApi {
     public PayOrderRespDTO getOrder(Long id) {
         PayOrderDO order = payOrderService.getOrder(id);
         return PayOrderConvert.INSTANCE.convert2(order);
+    }
+
+    @Override
+    public void closeOrder(Long id) {
+        payOrderService.closeOrder(id);
     }
 
     @Override

@@ -1,0 +1,96 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agenticcps.local/schemas/skills/douyin-commerce/input-schema.json",
+  "title": "抖音号带货用户输入契约",
+  "description": "定义抖音带货选品、短视频/直播脚本、投放思路及待确认转链的标准入参。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["keyword"],
+  "properties": {
+    "keyword": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "拟带货的商品关键词或品类"
+    },
+    "contentFormat": {
+      "type": "string",
+      "enum": ["short_video", "live_stream", "ad_feed", "both"],
+      "default": "short_video",
+      "description": "抖音带货内容形态：短视频、直播间、信息流素材或组合"
+    },
+    "targetAudience": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 100,
+      "description": "目标受众描述，例如：18-30 岁精致租房族、宝妈群体"
+    },
+    "platformScope": {
+      "type": "string",
+      "enum": ["douyin_only", "cross_platform_reference"],
+      "default": "douyin_only",
+      "description": "选品范围：仅抖音平台或跨平台参照"
+    },
+    "priceMin": {
+      "type": "number",
+      "minimum": 0,
+      "description": "最低券后价（元）"
+    },
+    "priceMax": {
+      "type": "number",
+      "minimum": 0,
+      "description": "最高券后价（元）"
+    },
+    "minCommissionRate": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "期望最低佣金比例（%）"
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "default": 5,
+      "description": "筛选候选商品数量"
+    },
+    "needPromotionLink": {
+      "type": "boolean",
+      "default": false,
+      "description": "是否计划生成归因推广链接（执行前须用户确认）"
+    },
+    "selectedGoods": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["platformCode", "goodsId"],
+      "properties": {
+        "platformCode": {
+          "type": "string",
+          "enum": ["taobao", "jd", "pdd", "douyin"]
+        },
+        "goodsId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "goodsSign": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "adzoneId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "description": "拟确认转链的目标商品标识"
+    },
+    "outputFormat": {
+      "type": "string",
+      "enum": ["markdown", "json"],
+      "default": "markdown",
+      "description": "输出格式，默认中文 Markdown"
+    }
+  }
+}

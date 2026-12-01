@@ -1,3 +1,5 @@
+import 'virtual:element-plus-style'
+
 // 引入unocss css
 import '@/plugins/unocss'
 

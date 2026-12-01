@@ -158,7 +158,7 @@
         </el-table-column>
         <el-table-column align="center" fixed="right" label="操作" width="160">
           <template #default>
-            <slot :row="scope.row"></slot>
+            <slot :row="scope.row" />
           </template>
         </el-table-column>
       </el-table>
@@ -195,6 +195,7 @@ const headerStyle = ({ row, columnIndex }: any) => {
       display: 'none'
     }
   }
+  return {}
 }
 
 interface SpanMethodProps {

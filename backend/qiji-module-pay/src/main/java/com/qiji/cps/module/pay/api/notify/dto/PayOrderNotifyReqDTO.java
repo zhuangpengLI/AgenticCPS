@@ -11,7 +11,7 @@ import jakarta.validation.constraints.NotNull;
 /**
  * 支付单的通知 Request DTO
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @Data
 @Builder

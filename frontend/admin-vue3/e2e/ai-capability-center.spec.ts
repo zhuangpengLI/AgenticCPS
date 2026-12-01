@@ -103,7 +103,7 @@ test('Skill 发布使用版本编号并在草稿更新时携带修订号', async
           : true
     await route.fulfill({ json: { code: 200, data, msg: '' } })
   })
-  await page.goto('/ai/skill')
+  await page.goto('/ai/skill-legacy')
   await page.getByRole('button', { name: '版本与发布', exact: true }).click()
   const versions = page.getByRole('dialog').filter({ hasText: '选品 · 版本与发布' })
   await versions.getByRole('button', { name: '编辑', exact: true }).click()
@@ -413,7 +413,7 @@ test('新建 Skill 基于内置 skill-creator 生成规范草案并一步保存�
     await route.fulfill({ json: { code: 200, data, msg: '' } })
   })
 
-  await page.goto('/ai/skill')
+  await page.goto('/ai/skill-legacy')
   await expect(page.getByText('内置基座')).toBeVisible()
   await page.getByTestId('btn-view-creator-spec').click()
   const specDialog = page.getByRole('dialog').filter({ hasText: '内置元技能 · skill-creator 管理规范' })

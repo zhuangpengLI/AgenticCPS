@@ -187,11 +187,23 @@ public class JutuikeUnionVendorClient extends AbstractAggregatorVendorClient
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("start_time", request.getStartTime());
         params.put("end_time", request.getEndTime());
-        params.put("query_type", request.getQueryType());
+        if (request.getQueryType() != null) {
+            params.put("query_type", mapJutuikeQueryType(request.getQueryType()));
+        }
         params.put("status", request.getOrderStatus());
         params.put("page", request.getPageNo());
         params.put("pageSize", request.getPageSize());
         return params;
+    }
+
+    private int mapJutuikeQueryType(int queryType) {
+        // 聚推客 /union/orders 时间类型：1=支付时间，2=更新时间，3=创建时间
+        return switch (queryType) {
+            case 1 -> 3;
+            case 2 -> 1;
+            case 3, 4 -> 2;
+            default -> throw new IllegalArgumentException("Unsupported Jutuike queryType: " + queryType);
+        };
     }
 
     @Override
@@ -290,21 +302,38 @@ public class JutuikeUnionVendorClient extends AbstractAggregatorVendorClient
         if (shareRate != null) {
             shareRate = shareRate.multiply(BigDecimal.valueOf(100));
         }
+        int status = item.path("status").asInt(-1);
+        String updateTime = firstText(item, "modified_time", "update_time");
+        String receiveTime = firstText(item, "receive_time", "confirm_time", "finish_time");
+        String settleTime = firstText(item, "settle_time", "settlement_time", "settled_time",
+                "earning_time", "jtk_settle_time");
+        if (settleTime == null && status == 3) {
+            settleTime = updateTime;
+        }
+        int brandId = item.path("brand_id").asInt(-1);
+        String mappedPlatform = platformFromBrandId(brandId);
+        String rawOrderId = firstText(item, "order_sn", "order_id");
+        String scopedOrderId = ("local_life".equals(mappedPlatform) && brandId > 0
+                && rawOrderId != null && !rawOrderId.contains(":"))
+                ? brandId + ":" + rawOrderId : rawOrderId;
         return CpsOrderDTO.builder()
                 .vendorCode(getVendorCode())
-                .platformCode(platformFromBrandId(item.path("brand_id").asInt(-1)))
-                .platformOrderId(firstText(item, "order_sn", "order_id"))
+                .platformCode(mappedPlatform)
+                .platformOrderId(scopedOrderId)
                 .itemId(firstText(item, "act_id", "item_id", "goods_id"))
                 .itemTitle(firstText(item, "order_title", "act_name", "item_title"))
                 .itemPrice(parseDecimal(item, "order_price"))
                 .finalPrice(parseDecimal(item, "pay_price"))
                 .commissionRate(shareRate)
                 .commissionAmount(parseDecimal(item, "jtk_share_fee", "share_fee", "profit"))
-                .platformStatus(item.path("status").asInt(-1))
+                .platformStatus(status)
                 .orderTime(firstText(item, "create_time"))
                 .payTime(firstText(item, "pay_time"))
+                .receiveTime(receiveTime)
+                .settleTime(settleTime)
+                .platformUpdateTime(updateTime)
                 .externalId(firstText(item, "sid", "relation_flag_name"))
-                .refundTag(item.path("status").asInt(-1) == 4 ? 1 : 0)
+                .refundTag(status == 4 ? 1 : 0)
                 .extraFields(toMap(item, "act_name", "status_desc", "brand_id", "invalid_reason", "icon", "modified_time"))
                 .rawPayload(toRawPayload(item))
                 .build();
@@ -349,6 +378,7 @@ public class JutuikeUnionVendorClient extends AbstractAggregatorVendorClient
             case 3 -> CpsPlatformCodeEnum.PDD.getCode();
             case 4 -> CpsPlatformCodeEnum.JD.getCode();
             case 14 -> CpsPlatformCodeEnum.VIP.getCode();
+            case 15 -> CpsPlatformCodeEnum.DIDI.getCode();
             case 22 -> CpsPlatformCodeEnum.DOUYIN.getCode();
             case 32 -> CpsPlatformCodeEnum.TAOBAO.getCode();
             default -> "local_life";

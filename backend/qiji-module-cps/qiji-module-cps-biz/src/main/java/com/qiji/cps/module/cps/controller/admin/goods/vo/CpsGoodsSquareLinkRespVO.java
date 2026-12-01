@@ -50,4 +50,25 @@ public class CpsGoodsSquareLinkRespVO {
     @Schema(description = "可复制推广内容")
     private String promotionContent;
 
+    @Schema(description = "请求的供应商编码")
+    private String requestedVendorCode;
+
+    @Schema(description = "实际执行转链的供应商编码")
+    private String actualVendorCode;
+
+    @Schema(description = "路由模式：STRICT / AUTO")
+    private String routeMode;
+
+    @Schema(description = "是否发生备用供应商回退")
+    private Boolean fallbackUsed;
+
+    @Schema(description = "回退原因")
+    private String fallbackReason;
+
+    @Schema(description = "实际归因会员ID（来自租户默认归因会员配置）")
+    private Long attributedMemberId;
+
+    @Schema(description = "实际归因会员昵称")
+    private String attributedMemberNickname;
+
 }

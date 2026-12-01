@@ -31,7 +31,7 @@ import static com.qiji.cps.module.product.enums.ErrorCodeConstants.*;
 /**
  * 商品 SKU Service 实现类
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @Service
 @Validated
@@ -104,11 +104,12 @@ public class ProductSkuServiceImpl implements ProductSkuService {
 
         // 1、校验属性项存在
         Set<Long> propertyIds = skus.stream().filter(p -> p.getProperties() != null)
-                // 遍历多个 Property 属性
                 .flatMap(p -> p.getProperties().stream())
-                // 将每个 Property 转换成对应的 propertyId，最后形成集合
                 .map(ProductSkuSaveReqVO.Property::getPropertyId)
                 .collect(Collectors.toSet());
+        if (CollUtil.isEmpty(propertyIds)) {
+            throw exception(SKU_PROPERTIES_EMPTY);
+        }
         List<ProductPropertyDO> propertyList = productPropertyService.getPropertyList(propertyIds);
         if (propertyList.size() != propertyIds.size()) {
             throw exception(PROPERTY_NOT_EXISTS);

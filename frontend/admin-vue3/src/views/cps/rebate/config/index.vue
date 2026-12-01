@@ -1,4 +1,5 @@
 <template>
+  <DefaultAttributionMemberBanner />
   <ContentWrap>
     <!-- 搜索栏 -->
     <el-form
@@ -248,6 +249,7 @@
 import { dateFormatter } from '@/utils/formatTime'
 import * as RebateApi from '@/api/cps/rebate'
 import type { CpsRebateConfigVO, CpsRebateConfigSaveVO, CpsRebateConfigPageReqVO } from '@/api/cps/rebate'
+import DefaultAttributionMemberBanner from '@/views/cps/components/DefaultAttributionMemberBanner.vue'
 
 defineOptions({ name: 'CpsRebateConfig' })
 

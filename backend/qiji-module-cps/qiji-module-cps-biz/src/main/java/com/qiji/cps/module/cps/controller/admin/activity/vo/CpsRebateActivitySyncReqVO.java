@@ -24,4 +24,8 @@ public class CpsRebateActivitySyncReqVO {
 
     @Schema(description = "最大同步页数；不传则同步到接口最后一页", example = "1")
     private Integer maxPages;
+
+    @Schema(description = "淘宝官方会场ID；留空自动从已同步会场、大淘客与好单库发现，最多100个")
+    @jakarta.validation.constraints.Size(max = 100)
+    private java.util.List<@jakarta.validation.constraints.NotBlank @jakarta.validation.constraints.Size(max = 112) String> activityMaterialIds;
 }

@@ -407,8 +407,8 @@ class CpsGoodsSquareServiceImplTest {
     @DisplayName("generateLink - 转链成功才写入有效转链记录")
     void generateLink_insertsTransferRecordOnSuccess() {
         CpsGoodsSquareLinkReqVO reqVO = buildLinkReqVO();
-        when(goodsService.resolvePromotionAdzoneId("taobao", 100L, "pid-1")).thenReturn("pid-1");
-        when(goodsService.generatePromotionLink("taobao", "goods-1", null, 100L, "pid-1", "haodanku"))
+        when(goodsService.resolvePromotionAdzoneId("taobao", null, "pid-1")).thenReturn("pid-1");
+        when(goodsService.generatePromotionLink("taobao", "goods-1", null, null, "pid-1", "haodanku"))
                 .thenReturn(CpsPromotionLinkResult.builder()
                         .shortUrl("https://s.example/1")
                         .longUrl("https://example.com/long")
@@ -434,11 +434,38 @@ class CpsGoodsSquareServiceImplTest {
     }
 
     @Test
+    @DisplayName("generateLink - 超长推广链接完整写入转链记录不截断")
+    void generateLink_preservesLongPromotionUrlOver500Chars() {
+        CpsGoodsSquareLinkReqVO reqVO = buildLinkReqVO();
+        String longPromotionUrl = "https://uland.taobao.com/coupon/edetail?e=" + "a".repeat(800);
+        when(goodsService.resolvePromotionAdzoneId("taobao", null, "pid-1")).thenReturn("pid-1");
+        when(goodsService.generatePromotionLink("taobao", "goods-1", null, null, "pid-1", "haodanku"))
+                .thenReturn(CpsPromotionLinkResult.builder()
+                        .longUrl(longPromotionUrl)
+                        .tpwd("￥abc￥")
+                        .build());
+        when(transferRecordMapper.insert(any(CpsTransferRecordDO.class))).thenAnswer(invocation -> {
+            CpsTransferRecordDO record = invocation.getArgument(0);
+            record.setId(10L);
+            return 1;
+        });
+
+        var result = service.generateLink(reqVO);
+
+        ArgumentCaptor<CpsTransferRecordDO> captor = ArgumentCaptor.forClass(CpsTransferRecordDO.class);
+        verify(transferRecordMapper).insert(captor.capture());
+        assertEquals("SUCCESS", result.getLinkStatus());
+        assertEquals(10L, result.getTransferRecordId());
+        assertEquals(longPromotionUrl, captor.getValue().getPromotionUrl());
+        assertEquals(longPromotionUrl, result.getLongUrl());
+    }
+
+    @Test
     @DisplayName("generateLink - 平台转链失败不写入无效记录")
     void generateLink_doesNotInsertWhenPlatformReturnsNull() {
         CpsGoodsSquareLinkReqVO reqVO = buildLinkReqVO();
-        when(goodsService.resolvePromotionAdzoneId("taobao", 100L, "pid-1")).thenReturn("pid-1");
-        when(goodsService.generatePromotionLink("taobao", "goods-1", null, 100L, "pid-1", "haodanku"))
+        when(goodsService.resolvePromotionAdzoneId("taobao", null, "pid-1")).thenReturn("pid-1");
+        when(goodsService.generatePromotionLink("taobao", "goods-1", null, null, "pid-1", "haodanku"))
                 .thenReturn(null);
 
         var result = service.generateLink(reqVO);
@@ -448,11 +475,56 @@ class CpsGoodsSquareServiceImplTest {
         assertNull(result.getTransferRecordId());
     }
 
+    @Test
+    @DisplayName("generateLink - 选品库商品未传推广位时按商品供应商解析默认推广位并记录供应商")
+    void generateLink_resolvesVendorScopedDefaultAdzoneAndPersistsVendorCode() {
+        CpsGoodsSquareLinkReqVO reqVO = new CpsGoodsSquareLinkReqVO();
+        reqVO.setPlatformCode("taobao");
+        reqVO.setGoodsId("K2grz5S3toVj65gQMTmVOFJtW-5n4WgaoHWdmBeR0mUZ");
+        reqVO.setGoodsSign("K2grz5S3toVj65gQMTmVOFJtW-5n4WgaoHWdmBeR0mUZ");
+        reqVO.setVendorCode("dataoke");
+        reqVO.setTitle("ISDIN怡思丁儿童防晒啫喱250ml");
+        reqVO.setOriginalContent("https://uland.taobao.com/item/edetail?id=K2grz5S3toVj65gQMTmVOFJtW-5n4WgaoHWdmBeR0mUZ");
+
+        when(goodsService.resolvePromotionAdzoneId("taobao", null, null, "dataoke"))
+                .thenReturn("mm_44480323_46012675_116291900443");
+        when(goodsService.generatePromotionLink("taobao",
+                "K2grz5S3toVj65gQMTmVOFJtW-5n4WgaoHWdmBeR0mUZ",
+                "K2grz5S3toVj65gQMTmVOFJtW-5n4WgaoHWdmBeR0mUZ",
+                null,
+                "mm_44480323_46012675_116291900443",
+                "dataoke"))
+                .thenReturn(CpsPromotionLinkResult.builder()
+                        .shortUrl("https://s.click.taobao.com/tUyLjOh")
+                        .longUrl("https://uland.taobao.com/coupon/edetail?e=coupon-140")
+                        .tpwd("￥cMI06hNaNX3￥")
+                        .couponInfo("满280元减140元")
+                        .actualPrice(new BigDecimal("142.00"))
+                        .commissionRate(new BigDecimal("4.50"))
+                        .commissionAmount(new BigDecimal("6.39"))
+                        .build());
+        when(transferRecordMapper.insert(any(CpsTransferRecordDO.class))).thenAnswer(invocation -> {
+            CpsTransferRecordDO record = invocation.getArgument(0);
+            record.setId(88L);
+            return 1;
+        });
+
+        var result = service.generateLink(reqVO);
+
+        ArgumentCaptor<CpsTransferRecordDO> captor = ArgumentCaptor.forClass(CpsTransferRecordDO.class);
+        verify(transferRecordMapper).insert(captor.capture());
+        assertEquals("SUCCESS", result.getLinkStatus());
+        assertEquals("mm_44480323_46012675_116291900443", result.getAdzoneId());
+        assertNull(captor.getValue().getMemberId());
+        assertEquals("dataoke", captor.getValue().getVendorCode());
+        assertEquals("mm_44480323_46012675_116291900443", captor.getValue().getAdzoneId());
+    }
+
     private CpsGoodsSquareLinkReqVO buildLinkReqVO() {
         CpsGoodsSquareLinkReqVO reqVO = new CpsGoodsSquareLinkReqVO();
         reqVO.setPlatformCode("taobao");
         reqVO.setGoodsId("goods-1");
-        reqVO.setMemberId(100L);
+
         reqVO.setAdzoneId("pid-1");
         reqVO.setVendorCode("haodanku");
         reqVO.setTitle("测试商品");
@@ -482,19 +554,155 @@ class CpsGoodsSquareServiceImplTest {
     }
 
     @Test
-    @DisplayName("getMeta - 唯品会选品元数据应返回分类/活动/热词与唯品会特性")
+    @DisplayName("getMeta - 唯品会选品元数据应返回分类/活动/热词并标注平台预设语义")
     void getMeta_vip_shouldReturnVipMetaAndCategories() {
         var result = service.getMeta("vip", "official");
 
         assertEquals("vip", result.getPlatformCode());
         assertEquals("official", result.getVendorCode());
-        assertEquals("vip", result.getMetaSource());
-        assertEquals(true, result.getUsingVendorMeta());
+        assertEquals("vip-preset", result.getMetaSource());
+        assertEquals(false, result.getUsingVendorMeta());
         assertEquals(false, result.getTaobaoSelectionSupported());
+        assertEquals(true, result.getUsingDefaultHotKeywords());
+        assertEquals(true, result.getUsingDefaultCategories());
         assertTrue(result.getCapabilityDesc().contains("唯品会"));
         assertTrue(result.getCategories().stream().anyMatch(cat -> "女装".equals(cat.getLabel())));
         assertTrue(result.getHotKeywords().stream().anyMatch(h -> "连衣裙".equals(h.getLabel())));
         assertTrue(result.getActivities().stream().anyMatch(a -> "唯品特卖".equals(a.getLabel())));
+    }
+
+    @Test
+    @DisplayName("getHotKeywords - 好单库未实现 SearchAssist 时复用 selectionMeta 真实热词")
+    void getHotKeywords_haodankuUsesSelectionMetaHotKeywords() {
+        TestSelectionVendorClient vendorClient = new TestSelectionVendorClient(CpsGoodsSelectionMeta.builder()
+                .hotKeywords(List.of(CpsGoodsSelectionOption.of("蓝牙耳机", "蓝牙耳机")))
+                .metaSource("haodanku")
+                .build());
+        when(platformClientFactory.getVendorClient("haodanku", "taobao")).thenReturn(vendorClient);
+        when(platformClientFactory.getVendorConfig("haodanku", "taobao")).thenReturn(CpsVendorConfig.builder().build());
+
+        var result = service.getHotKeywords("taobao", "haodanku", 1);
+
+        assertEquals(1, result.size());
+        assertEquals("蓝牙耳机", result.get(0).getLabel());
+    }
+
+    @Test
+    @DisplayName("getSelectionThemeGoods - 支持按供应商过滤主题商品快照")
+    void getSelectionThemeGoods_filtersByVendorCode() {
+        CpsSelectionThemeDO theme = CpsSelectionThemeDO.builder()
+                .id(109L)
+                .themeCode("THEME_MIXED")
+                .themeName("混合主题")
+                .vendorCode("dataoke")
+                .build();
+        CpsSelectionThemeItemDO dtkItem = CpsSelectionThemeItemDO.builder()
+                .themeId(109L)
+                .platformCode("taobao")
+                .vendorCode("dataoke")
+                .goodsId("dtk-1")
+                .title("大淘客商品")
+                .status("ENABLED")
+                .build();
+        CpsSelectionThemeItemDO hdkItem = CpsSelectionThemeItemDO.builder()
+                .themeId(109L)
+                .platformCode("taobao")
+                .vendorCode("haodanku")
+                .goodsId("hdk-1")
+                .title("好单库商品")
+                .status("ENABLED")
+                .build();
+        when(selectionThemeMapper.selectPublishedGoodsSquareByThemeCode("THEME_MIXED")).thenReturn(theme);
+        when(selectionThemeItemMapper.selectEnabledListByThemeId(109L)).thenReturn(List.of(dtkItem, hdkItem));
+
+        CpsGoodsSquareSearchReqVO req = new CpsGoodsSquareSearchReqVO();
+        req.setVendorCode("haodanku");
+        var res = service.getSelectionThemeGoods("THEME_MIXED", req);
+
+        assertEquals(1L, res.getTotal());
+        assertEquals("hdk-1", res.getList().get(0).getGoodsId());
+        assertEquals("LOCAL_THEME", res.getRouteMode());
+    }
+
+    @Test
+    @DisplayName("generateLink - 无有效推广物料时不写成功记录；回退时记录真实供应商与推广位")
+    void generateLink_rejectsEmptyMaterialAndRecordsActualFallbackExecution() {
+        CpsGoodsSquareLinkReqVO emptyReq = buildLinkReqVO();
+        when(goodsService.resolvePromotionAdzoneId("taobao", null, "pid-1")).thenReturn("pid-1");
+        when(goodsService.generatePromotionLink("taobao", "goods-1", null, null, "pid-1", "haodanku"))
+                .thenReturn(CpsPromotionLinkResult.builder().build());
+
+        var failed = service.generateLink(emptyReq);
+        assertEquals("FAILED", failed.getLinkStatus());
+        verify(transferRecordMapper, never()).insert(any(CpsTransferRecordDO.class));
+
+        CpsGoodsSquareLinkReqVO autoReq = new CpsGoodsSquareLinkReqVO();
+        autoReq.setPlatformCode("taobao");
+        autoReq.setGoodsId("goods-2");
+        autoReq.setTitle("回退商品");
+        when(goodsService.resolvePromotionAdzoneId("taobao", null, null)).thenReturn("official-pid");
+        when(goodsService.generatePromotionLink("taobao", "goods-2", null, null, "official-pid", null))
+                .thenReturn(CpsPromotionLinkResult.builder()
+                        .shortUrl("https://s.click.taobao.com/fallback")
+                        .requestedVendorCode("official")
+                        .actualVendorCode("dataoke")
+                        .actualAdzoneId("dtk-pid")
+                        .routeMode("AUTO")
+                        .fallbackUsed(true)
+                        .fallbackReason("PRIMARY_CAPABILITY_UNSUPPORTED")
+                        .build());
+        when(transferRecordMapper.insert(any(CpsTransferRecordDO.class))).thenAnswer(invocation -> {
+            CpsTransferRecordDO record = invocation.getArgument(0);
+            record.setId(55L);
+            return 1;
+        });
+
+        var ok = service.generateLink(autoReq);
+        ArgumentCaptor<CpsTransferRecordDO> captor = ArgumentCaptor.forClass(CpsTransferRecordDO.class);
+        verify(transferRecordMapper).insert(captor.capture());
+        assertEquals("SUCCESS", ok.getLinkStatus());
+        assertEquals("dataoke", ok.getActualVendorCode());
+        assertEquals("dtk-pid", ok.getAdzoneId());
+        assertEquals(Boolean.TRUE, ok.getFallbackUsed());
+        assertEquals("dataoke", captor.getValue().getVendorCode());
+        assertEquals("dtk-pid", captor.getValue().getAdzoneId());
+    }
+
+    @Test
+    @DisplayName("generateLink - 配置默认归因会员时服务端自动绑定该会员且避免重复写归因记录")
+    void generateLink_usesServerConfiguredDefaultAttributionMember() {
+        var defaultMemberService = org.mockito.Mockito.mock(
+                com.qiji.cps.module.cps.service.rebate.CpsDefaultAttributionMemberService.class);
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                service, "defaultAttributionMemberService", defaultMemberService);
+        when(defaultMemberService.getDefaultAttributionMember()).thenReturn(
+                com.qiji.cps.module.cps.controller.admin.rebate.vo.CpsDefaultAttributionMemberRespVO.builder()
+                        .configured(true)
+                        .memberId(8801L)
+                        .nickname("运营主号")
+                        .build());
+
+        CpsGoodsSquareLinkReqVO reqVO = new CpsGoodsSquareLinkReqVO();
+        reqVO.setPlatformCode("jd");
+        reqVO.setGoodsId("sku-8801");
+        reqVO.setTitle("京东自营测试");
+        when(goodsService.resolvePromotionAdzoneId("jd", 8801L, null)).thenReturn("jd-member-pid");
+        when(goodsService.generatePromotionLink("jd", "sku-8801", null, 8801L, "jd-member-pid", null))
+                .thenReturn(CpsPromotionLinkResult.builder()
+                        .shortUrl("https://u.jd.com/8801")
+                        .actualVendorCode("official")
+                        .actualAdzoneId("jd-member-pid")
+                        .attributionRecordId(777L)
+                        .build());
+
+        var resp = service.generateLink(reqVO);
+
+        assertEquals("SUCCESS", resp.getLinkStatus());
+        assertEquals(8801L, resp.getAttributedMemberId());
+        assertEquals("运营主号", resp.getAttributedMemberNickname());
+        assertEquals(777L, resp.getTransferRecordId());
+        verify(transferRecordMapper, never()).insert(any(CpsTransferRecordDO.class));
+        org.springframework.test.util.ReflectionTestUtils.setField(service, "defaultAttributionMemberService", null);
     }
 
     @Test
@@ -553,6 +761,27 @@ class CpsGoodsSquareServiceImplTest {
         assertEquals(1, captor.getValue().getHasCoupon());
         assertEquals(1, result.getList().size());
         assertEquals("vip-12345", result.getList().get(0).getGoodsId());
+    }
+
+    @Test
+    @DisplayName("getVendorGoods - 京东官方京粉榜单失败时应透传 fallbackReason")
+    void getVendorGoods_jdOfficialShouldPropagateFallbackReason() {
+        CpsApiVendorClient jdOfficialClient = org.mockito.Mockito.mock(CpsApiVendorClient.class);
+        CpsVendorConfig config = CpsVendorConfig.builder().vendorCode("official").platformCode("jd").build();
+        when(platformClientFactory.getVendorClient("official", "jd")).thenReturn(jdOfficialClient);
+        when(platformClientFactory.getVendorConfig("official", "jd")).thenReturn(config);
+        when(jdOfficialClient.searchGoods(any(), eq(config))).thenReturn(CpsGoodsSearchResult.builder()
+                .list(List.of())
+                .total(0L)
+                .pageNo(1)
+                .pageSize(20)
+                .fallbackReason("[2000] 已达接口调用上限，请0点后再试")
+                .build());
+
+        var result = service.getVendorGoods("RANKING", "jd", "official", 20);
+
+        assertTrue(result.getList().isEmpty());
+        assertEquals("[2000] 已达接口调用上限，请0点后再试", result.getFallbackReason());
     }
 
     private static class TestSelectionVendorClient implements CpsApiVendorClient, CpsTaobaoSelectionVendorClient {

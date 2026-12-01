@@ -12,6 +12,7 @@
         :color="color"
         :tools="tools"
         :opacityBgUi="opacityBgUi"
+        :backgroundColor="navbarBackgroundColor"
         @search="(e) => emits('search', e)"
         :defaultSearch="defaultSearch"
       />
@@ -62,7 +63,7 @@
    */
   import { computed, onMounted } from 'vue';
   import sheep from '@/sheep';
-  import { isEmpty } from 'lodash-es';
+  import { isEmpty } from '@/sheep/helper/lodash';
   // #ifdef MP-WEIXIN
   import { onShareAppMessage, onShareTimeline } from '@dcloudio/uni-app';
   // #endif
@@ -79,6 +80,10 @@
     opacityBgUi: {
       type: String,
       default: 'bg-white',
+    },
+    navbarBackgroundColor: {
+      type: String,
+      default: '',
     },
     color: {
       type: String,
@@ -100,6 +105,7 @@
         color: '',
         src: '',
         list: [],
+        showType: 'scroll',
         alwaysShow: 0,
       }),
     },

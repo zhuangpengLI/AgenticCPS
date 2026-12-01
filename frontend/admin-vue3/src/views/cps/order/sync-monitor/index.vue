@@ -42,6 +42,28 @@
       >
     </div>
 
+    <el-alert
+      v-if="streamAlerts.length"
+      type="warning"
+      :closable="false"
+      class="mb-16px"
+      :title="`自动同步告警：${streamAlerts.join('；')}`"
+    />
+    <el-table :data="syncMetrics.streams || []" size="small" class="mb-20px" aria-label="平台自动同步状态">
+      <el-table-column label="平台 / 供应商" min-width="145">
+        <template #default="{ row }">{{ platformLabel(row.platformCode) }} / {{ row.vendorCode }}</template>
+      </el-table-column>
+      <el-table-column label="自动运行" width="90">
+        <template #default="{ row }"><el-tag :type="row.enabled ? 'success' : 'info'">{{ row.enabled ? '启用' : '停用' }}</el-tag></template>
+      </el-table-column>
+      <el-table-column label="最近成功" min-width="165"><template #default="{ row }">{{ formatSyncTime(row.lastSuccessTime) }}</template></el-table-column>
+      <el-table-column label="数据水位" min-width="165"><template #default="{ row }">{{ formatSyncTime(row.dataWatermark) }}</template></el-table-column>
+      <el-table-column label="积压 / 重试 / 死信" min-width="145"><template #default="{ row }">{{ row.pendingWindows }} / {{ row.retryWindows }} / {{ row.deadWindows }}</template></el-table-column>
+      <el-table-column label="拉取 / 新增 / 更新 / 跳过" min-width="180"><template #default="{ row }">{{ row.fetchedCount }} / {{ row.newCount }} / {{ row.updateCount }} / {{ row.skipCount }}</template></el-table-column>
+      <el-table-column label="归因率 / 待归因 / 冲突" min-width="165"><template #default="{ row }">{{ row.attributionRate == null ? '-' : formatRate(row.attributionRate) }} / {{ row.pendingAttributionCount }} / {{ row.conflictCount }}</template></el-table-column>
+      <el-table-column label="退款 / 待核验" min-width="115"><template #default="{ row }">{{ row.refundedCount }} / {{ row.refundReviewCount }}</template></el-table-column>
+      <el-table-column label="失败原因" prop="failureReason" min-width="220" show-overflow-tooltip />
+    </el-table>
     <el-table v-loading="syncBatchLoading" :data="syncBatches" size="small">
       <el-table-column label="批次" prop="id" width="80" />
       <el-table-column label="平台" width="90"
@@ -121,7 +143,9 @@
           @change="loadSyncBatchVendors"
           ><el-option label="淘宝" value="taobao" /><el-option label="京东" value="jd" /><el-option
             label="拼多多"
-            value="pdd" /></el-select
+            value="pdd" /><el-option label="唯品会" value="vip" /><el-option
+            label="抖音"
+            value="douyin" /><el-option label="美团" value="meituan" /></el-select
       ></el-form-item>
       <el-form-item label="API 供应商" required
         ><el-select
@@ -264,6 +288,12 @@ const syncMetrics = ref<OrderApi.CpsOrderSyncMetricsVO>({
   successRate: 0
 })
 const syncBatchDialogVisible = ref(false)
+const alertLabels: Record<string, string> = {
+  NO_RECENT_SUCCESS: '长时间无成功同步', DATA_LAG: '数据延迟', RETRY_EXHAUSTED: '重试耗尽',
+  BACKLOG: '窗口积压', ATTRIBUTION_CONFLICT: '归因冲突', REFUND_QUARANTINE: '退款待核验'
+}
+const streamAlerts = computed(() => (syncMetrics.value.streams || []).flatMap((stream) =>
+  stream.alerts.map((alert) => `${platformLabel(stream.platformCode)} ${alertLabels[alert] || alert}`)))
 const syncBatchCreating = ref(false)
 const syncBatchVendorLoading = ref(false)
 const syncBatchVendorOptions = ref<CpsApiVendorVO[]>([])
@@ -297,7 +327,7 @@ const pagedSyncWindowDateRows = computed(() => {
 })
 
 const platformLabel = (code: string) =>
-  ({ taobao: '淘宝', jd: '京东', pdd: '拼多多', douyin: '抖音', eleme: '淘宝闪购' })[code] || code
+  ({ taobao: '淘宝', jd: '京东', pdd: '拼多多', vip: '唯品会', douyin: '抖音', meituan: '美团', eleme: '淘宝闪购' })[code] || code
 const syncStatusLabel = (status?: string) =>
   ({
     PENDING: '待执行',

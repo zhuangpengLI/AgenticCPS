@@ -108,7 +108,7 @@ class AiChatConversationServiceImplTest extends BaseMockitoUnitTest {
         AiModelDO model = model();
         when(chatRoleService.validateMemberEnabledChatRole(7L)).thenReturn(
                 new com.qiji.cps.module.ai.dal.dataobject.model.AiChatRoleDO().setId(7L).setName("member role")
-                        .setModelId(model.getId()));
+                        .setModelId(model.getId()).setPackageSkillIds(List.of(1L, 2L)));
         when(modelService.validateModel(model.getId())).thenReturn(model);
         doAnswer(invocation -> {
             invocation.<AiChatConversationDO>getArgument(0).setId(101L);
@@ -122,6 +122,7 @@ class AiChatConversationServiceImplTest extends BaseMockitoUnitTest {
         verify(conversationMapper).insert(captor.capture());
         AiChatConversationDO saved = captor.getValue();
         assertEquals(101L, id);
+        assertEquals("[1,2]", saved.getPackageSkillSnapshot());
         assertEquals("MEMBER", saved.getOwnerUserType());
         assertEquals(42L, saved.getUserId());
         assertEquals(42L, saved.getMemberId());
@@ -157,7 +158,7 @@ class AiChatConversationServiceImplTest extends BaseMockitoUnitTest {
     void createMcpTestConversation_bindsMemberAndEnablesAdminTestingOperations() {
         AiModelDO model = model();
         when(chatRoleService.validateChatRole(7L)).thenReturn(
-                new com.qiji.cps.module.ai.dal.dataobject.model.AiChatRoleDO().setId(7L).setName("CPS").setModelId(model.getId()));
+                new com.qiji.cps.module.ai.dal.dataobject.model.AiChatRoleDO().setId(7L).setName("CPS").setModelId(model.getId()).setPackageSkillIds(List.of(5L, 8L)));
         when(modelService.validateModel(model.getId())).thenReturn(model);
         doAnswer(invocation -> {
             invocation.<AiChatConversationDO>getArgument(0).setId(102L);

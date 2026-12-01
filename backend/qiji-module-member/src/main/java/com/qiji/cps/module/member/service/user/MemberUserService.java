@@ -57,6 +57,19 @@ public interface MemberUserService {
      * @param terminal   终端 {@link TerminalEnum}
      * @return 用户对象
      */
+    /**
+     * 创建用户（手机号注册）
+     *
+     * @param mobile 手机号
+     * @param nickname 昵称
+     * @param password 密码
+     * @param registerIp 注册 IP
+     * @param terminal 注册终端
+     * @return 用户
+     */
+    MemberUserDO createUserForRegister(String mobile, String nickname, String password,
+                                      String registerIp, Integer terminal);
+
     MemberUserDO createUser(String nickname, String avtar, String registerIp, Integer terminal);
 
     /**

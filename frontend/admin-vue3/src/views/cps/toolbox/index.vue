@@ -11,13 +11,7 @@
       </div>
     </div>
 
-    <el-alert
-      class="toolbox-alert"
-      type="warning"
-      show-icon
-      :closable="false"
-      title="请确认平台授权、供应商配置和推广位可用；后台选择会员仅用于运营工具归因，不开放给用户端。"
-    />
+    <DefaultAttributionMemberBanner />
 
     <div class="toolbox-layout">
       <aside class="tool-nav">
@@ -109,6 +103,7 @@ import ParsePanel from './components/ParsePanel.vue'
 import PromotionResultEditor from './components/PromotionResultEditor.vue'
 import PromoImagePanel from './components/PromoImagePanel.vue'
 import UniversalTransferPanel from './components/UniversalTransferPanel.vue'
+import DefaultAttributionMemberBanner from '@/views/cps/components/DefaultAttributionMemberBanner.vue'
 import { allTools, promotionEditorTools, resolveToolKey, toolGroups, type ToolKey } from './toolboxTools'
 
 const route = useRoute()

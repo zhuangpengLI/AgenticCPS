@@ -17,7 +17,7 @@ docker/
 ├── mysql/init/
 │   ├── 00-ruoyi-vue-pro.sql    # build-package 脚本生成
 │   ├── 05-quartz.sql            # build-package 脚本生成
-│   ├── 10-cps-all-in-one.sql   # build-package 脚本生成
+│   ├── 10-cps-all.sql   # build-package 脚本生成
 │   └── 15-ai-all.sql           # build-package 脚本生成
 ├── build-package.sh
 ├── build-package.ps1

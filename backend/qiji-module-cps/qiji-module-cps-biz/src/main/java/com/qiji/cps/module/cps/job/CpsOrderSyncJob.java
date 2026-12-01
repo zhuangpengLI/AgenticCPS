@@ -10,9 +10,11 @@ import com.qiji.cps.module.cps.client.dto.CpsOrderPageResult;
 import com.qiji.cps.module.cps.client.dto.CpsOrderPaginationMode;
 import com.qiji.cps.module.cps.client.dto.CpsOrderQueryRequest;
 import com.qiji.cps.module.cps.dal.dataobject.order.CpsOrderSyncCheckpointDO;
+import com.qiji.cps.module.cps.dal.dataobject.order.CpsOrderSyncFailureDO;
 import com.qiji.cps.module.cps.dal.dataobject.order.CpsOrderSyncLogDO;
 import com.qiji.cps.module.cps.dal.dataobject.platform.CpsPlatformDO;
 import com.qiji.cps.module.cps.dal.mysql.order.CpsOrderSyncCheckpointMapper;
+import com.qiji.cps.module.cps.dal.mysql.order.CpsOrderSyncFailureMapper;
 import com.qiji.cps.module.cps.dal.mysql.order.CpsOrderSyncLogMapper;
 import com.qiji.cps.module.cps.service.order.CpsOrderSyncFailureRecordCommand;
 import com.qiji.cps.module.cps.service.order.CpsOrderSyncFailureRecoveryService;
@@ -71,6 +73,12 @@ public class CpsOrderSyncJob implements JobHandler {
     @Resource
     private CpsOrderSyncFailureRecoveryService failureRecoveryService;
 
+    @Resource
+    private CpsOrderSyncFailureMapper failureMapper;
+
+    @Resource
+    private com.qiji.cps.module.cps.service.order.CpsOrderSyncLockService syncLockService;
+
     @Override
     @TenantJob
     public String execute(String param) throws Exception {
@@ -105,12 +113,11 @@ public class CpsOrderSyncJob implements JobHandler {
         }
 
         // 确定同步平台范围
-        List<CpsPlatformDO> platforms;
+        List<CpsPlatformDO> platforms = platformService.getEnabledPlatformList();
         if (StrUtil.isNotBlank(targetPlatformCode)) {
-            CpsPlatformDO platform = platformService.getPlatformByCode(targetPlatformCode);
-            platforms = (platform != null) ? List.of(platform) : List.of();
-        } else {
-            platforms = platformService.getEnabledPlatformList();
+            String requestedPlatform = targetPlatformCode;
+            platforms = platforms.stream()
+                    .filter(platform -> requestedPlatform.equals(platform.getPlatformCode())).toList();
         }
 
         if (platforms.isEmpty()) {
@@ -130,7 +137,7 @@ public class CpsOrderSyncJob implements JobHandler {
                 startTime.format(DTF), endTime.format(DTF), windows.size(), queryType, platforms.size());
 
         // 统计汇总
-        int totalNew = 0, totalUpdate = 0, totalSkip = 0, totalFailed = 0;
+        int totalNew = 0, totalUpdate = 0, totalSkip = 0, totalFailed = 0, totalSuccess = 0, totalSkipped = 0;
         List<String> resultLines = new ArrayList<>();
 
         for (CpsOrderSyncWindowPlanner.Window window : windows) {
@@ -152,10 +159,25 @@ public class CpsOrderSyncJob implements JobHandler {
                     .build();
 
                 long t0 = System.currentTimeMillis();
-                try {
+                try (var guard = syncLockService.tryAcquire(platformCode)) {
+                if (guard == null) {
+                    totalSkipped++;
+                    resultLines.add("[" + platformCode + "] SKIPPED_BUSY");
+                    continue;
+                }
+                String vendorCode = platformClientFactory.resolveOrderSyncVendorCode(platformCode);
+                if (vendorCode == null) {
+                    totalSkipped++;
+                    resultLines.add("[" + platformCode + "] SKIPPED_UNCONFIGURED：当前租户没有已启用的供应商");
+                    continue;
+                }
+                log.info("[CpsOrderSyncJob] 平台 {} 使用订单供应商 {}，默认供应商 {}",
+                        platformCode, vendorCode, platform.getActiveVendorCode());
                 CpsPlatformClient client = platformClientFactory.getRequiredClient(platformCode);
-                PlatformSyncResult platformResult = syncPlatform(platform, client, queryType,
-                        startTimeStr, endTimeStr, window.end());
+                final int selectedQueryType = queryType;
+                PlatformSyncResult platformResult = platformClientFactory.withVendorCode(vendorCode,
+                        () -> syncPlatform(platform, client, vendorCode, selectedQueryType,
+                                startTimeStr, endTimeStr, window.end()));
 
                 int total = platformResult.totalCount();
                 int newCount = platformResult.newCount();
@@ -176,6 +198,8 @@ public class CpsOrderSyncJob implements JobHandler {
                 totalSkip += skipCount;
                 if (platformResult.status() != 1) {
                     totalFailed++;
+                } else {
+                    totalSuccess++;
                 }
                 String line = String.format("[%s] %s，共%d条，新增%d，更新%d，跳过%d%s",
                         platformCode, statusText(platformResult.status()), total, newCount, updateCount, skipCount,
@@ -193,20 +217,21 @@ public class CpsOrderSyncJob implements JobHandler {
                 long cost = System.currentTimeMillis() - t0;
                 syncLog.setSyncEndTime(LocalDateTime.now());
                 syncLog.setCostMs(cost);
-                syncLogMapper.insert(syncLog);
+                if (syncLog.getSyncStatus() != null) syncLogMapper.insert(syncLog);
                 }
             }
         }
 
-        int totalTasks = windows.size() * platforms.size();
-        String summary = String.format("同步完成: 成功%d平台，失败%d平台，新增%d，更新%d，跳过%d%n%s",
-                totalTasks - totalFailed, totalFailed, totalNew, totalUpdate, totalSkip,
+        String summary = String.format("同步完成: 成功%d平台，失败%d平台，新增%d，更新%d，跳过%d，跳过任务%d%n%s",
+                totalSuccess, totalFailed, totalNew, totalUpdate, totalSkip, totalSkipped,
                 String.join("\n", resultLines));
         log.info("[CpsOrderSyncJob] {}", summary);
+        if (totalFailed > 0) throw new IllegalStateException(summary);
         return summary;
     }
 
-    private PlatformSyncResult syncPlatform(CpsPlatformDO platform, CpsPlatformClient client, int queryType,
+    private PlatformSyncResult syncPlatform(CpsPlatformDO platform, CpsPlatformClient client,
+                                              String vendorCode, int queryType,
                                               String defaultStartTime, String endTime,
                                               LocalDateTime watermarkTime) {
         int total = 0;
@@ -217,7 +242,7 @@ public class CpsOrderSyncJob implements JobHandler {
         List<String> failures = new ArrayList<>();
         for (Integer nullableScene : resolveOrderScenes(platform.getPlatformCode())) {
             int orderScene = nullableScene == null ? 0 : nullableScene;
-            SceneSyncResult result = syncScene(platform, client, queryType, orderScene,
+            SceneSyncResult result = syncScene(platform, client, vendorCode, queryType, orderScene,
                     defaultStartTime, endTime, watermarkTime);
             total += result.totalCount();
             newCount += result.newCount();
@@ -232,10 +257,10 @@ public class CpsOrderSyncJob implements JobHandler {
                 String.join("; ", failures));
     }
 
-    private SceneSyncResult syncScene(CpsPlatformDO platform, CpsPlatformClient client, int queryType,
+    private SceneSyncResult syncScene(CpsPlatformDO platform, CpsPlatformClient client,
+                                      String vendorCode, int queryType,
                                       int orderScene, String defaultStartTime, String endTime,
                                       LocalDateTime watermarkTime) {
-        String vendorCode = StrUtil.blankToDefault(platform.getActiveVendorCode(), "OFFICIAL");
         String checkpointQueryType = String.valueOf(queryType);
         CpsOrderSyncCheckpointDO checkpoint = checkpointMapper.selectByKey(
                 platform.getPlatformCode(), vendorCode, orderScene, checkpointQueryType);
@@ -246,6 +271,7 @@ public class CpsOrderSyncJob implements JobHandler {
                     .orderScene(orderScene)
                     .queryType(checkpointQueryType)
                     .nextPageNo(1)
+                    .queryStartTime(LocalDateTime.parse(defaultStartTime, DTF))
                     .queryEndTime(watermarkTime)
                     .lastSyncStatus("NEW")
                     .lastSuccessCount(0)
@@ -259,13 +285,13 @@ public class CpsOrderSyncJob implements JobHandler {
         }
 
         LocalDateTime fixedQueryEndTime = checkpoint.getQueryEndTime();
-        boolean inFlightWindow = fixedQueryEndTime != null;
         if (fixedQueryEndTime == null) {
             // queryEndTime is persisted only while a window is in flight. Once
             // the previous window completed it is cleared, and the next run
             // must use the current planner boundary instead of reusing the
             // previous watermark (which would create a zero-width window).
             fixedQueryEndTime = watermarkTime;
+            checkpoint.setQueryStartTime(LocalDateTime.parse(defaultStartTime, DTF));
             checkpoint.setQueryEndTime(fixedQueryEndTime);
             if (checkpoint.getNextCursor() != null
                     || (checkpoint.getNextPageNo() != null && checkpoint.getNextPageNo() > 1)) {
@@ -276,21 +302,23 @@ public class CpsOrderSyncJob implements JobHandler {
             }
             saveCheckpoint(checkpoint, "initialize fixed query window");
         }
-
-        // A completed window starts from the planner's requested boundary
-        // (including any configured overlap). Only an in-flight window resumes
-        // from its checkpoint watermark. Reusing the completed watermark here
-        // can collapse the next request into a zero-width time range.
-        String queryStartTime;
-        if (inFlightWindow && checkpoint.getWatermarkTime() != null) {
-            LocalDateTime requestedStart = LocalDateTime.parse(defaultStartTime, DTF);
-            LocalDateTime watermark = checkpoint.getWatermarkTime();
-            // For an in-flight window, the watermark is the exact resume point;
-            // for a completed window, do not move backwards into older windows.
-            queryStartTime = (watermark.isAfter(requestedStart) ? watermark : requestedStart).format(DTF);
-        } else {
-            queryStartTime = defaultStartTime;
+        if (checkpoint.getQueryStartTime() == null) {
+            // Upgrade an older in-flight checkpoint from the exact failed request when available.
+            // A cursor/page cannot be reused if its original time filter is unknown.
+            LocalDateTime recovered = recoverFixedStart(checkpoint, fixedQueryEndTime);
+            if (recovered == null) {
+                LocalDateTime oldest = fixedQueryEndTime.minus(CpsOrderSyncWindowPlanner.ORDINARY_MAX);
+                LocalDateTime committed = checkpoint.getWatermarkTime();
+                recovered = committed != null && committed.isBefore(fixedQueryEndTime) && committed.isAfter(oldest)
+                        ? committed : oldest;
+                checkpoint.setNextCursor(null);
+                checkpoint.setNextPageNo(1);
+                checkpoint.setPaginationMode(null);
+            }
+            checkpoint.setQueryStartTime(recovered);
+            saveCheckpoint(checkpoint, "recover fixed query lower bound");
         }
+        String queryStartTime = checkpoint.getQueryStartTime().format(DTF);
         String fixedQueryEndTimeText = fixedQueryEndTime.format(DTF);
         String positionIndex = checkpoint.getNextCursor();
         int pageNo = checkpoint.getNextPageNo() == null ? 1 : checkpoint.getNextPageNo();
@@ -364,6 +392,7 @@ public class CpsOrderSyncJob implements JobHandler {
                 checkpoint.setNextCursor(null);
                 checkpoint.setNextPageNo(null);
                 checkpoint.setWatermarkTime(fixedQueryEndTime);
+                checkpoint.setQueryStartTime(null);
                 checkpoint.setQueryEndTime(null);
                 checkpoint.setLastSyncStatus("SUCCESS");
                 saveCheckpoint(checkpoint, "complete query window");
@@ -401,14 +430,50 @@ public class CpsOrderSyncJob implements JobHandler {
 
         String message = "达到最大分页数 20 仍有更多订单";
         if (hasMore) {
+            CpsOrderQueryRequest remaining = new CpsOrderQueryRequest();
+            remaining.setQueryType(queryType);
+            remaining.setOrderScene(orderScene == 0 ? null : orderScene);
+            remaining.setStartTime(queryStartTime);
+            remaining.setEndTime(fixedQueryEndTimeText);
+            remaining.setPageNo(pageNo);
+            remaining.setPositionIndex(positionIndex);
+            remaining.setPageSize(50);
             recordSyncFailure(platform, vendorCode, orderScene, checkpointQueryType,
-                    checkpoint.getPaginationMode(), pageNo, positionIndex, "PAGE_LIMIT", null, List.of(), message);
+                    checkpoint.getPaginationMode(), pageNo, positionIndex, "PAGE_LIMIT", remaining, List.of(), message);
             markCheckpointFailure(checkpoint, 3, total, 0, message);
             log.warn("[CpsOrderSyncJob] platform={}, vendor={}, scene={} {}",
                     platform.getPlatformCode(), vendorCode, orderScene, message);
             return new SceneSyncResult(total, newCount, updateCount, skipCount, 3, message);
         }
         return new SceneSyncResult(total, newCount, updateCount, skipCount, 1, null);
+    }
+
+    private LocalDateTime recoverFixedStart(CpsOrderSyncCheckpointDO checkpoint, LocalDateTime fixedEnd) {
+        List<CpsOrderSyncFailureDO> failures = failureMapper.selectList(
+                new com.qiji.cps.framework.mybatis.core.query.LambdaQueryWrapperX<CpsOrderSyncFailureDO>()
+                        .eq(CpsOrderSyncFailureDO::getPlatformCode, checkpoint.getPlatformCode())
+                        .eq(CpsOrderSyncFailureDO::getVendorCode, checkpoint.getVendorCode())
+                        .eq(CpsOrderSyncFailureDO::getOrderScene, checkpoint.getOrderScene())
+                        .eq(CpsOrderSyncFailureDO::getQueryType, checkpoint.getQueryType())
+                        .like(CpsOrderSyncFailureDO::getRequestSnapshot, "endTime=" + fixedEnd.format(DTF))
+                        .orderByDesc(CpsOrderSyncFailureDO::getId).last("LIMIT 20"));
+        if (failures == null) return null;
+        for (CpsOrderSyncFailureDO failure : failures) {
+            if (failure.getRequestSnapshot() == null) continue;
+            java.util.Map<String, String> fields = new java.util.HashMap<>();
+            for (String part : failure.getRequestSnapshot().split(",")) {
+                int equal = part.indexOf('=');
+                if (equal > 0) fields.put(part.substring(0, equal).trim(), part.substring(equal + 1).trim());
+            }
+            try {
+                LocalDateTime start = LocalDateTime.parse(fields.get("startTime"), DTF);
+                LocalDateTime end = LocalDateTime.parse(fields.get("endTime"), DTF);
+                if (end.equals(fixedEnd) && !start.isAfter(end)) return start;
+            } catch (java.time.format.DateTimeParseException | NullPointerException malformed) {
+                // A malformed or unrelated snapshot is not a trustworthy pagination boundary.
+            }
+        }
+        return null;
     }
 
     private void attachSyncBatchNo(List<CpsOrderDTO> pageOrders, CpsPlatformDO platform, String vendorCode,

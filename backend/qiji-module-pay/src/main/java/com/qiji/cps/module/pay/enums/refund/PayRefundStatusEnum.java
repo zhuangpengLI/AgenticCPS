@@ -8,7 +8,7 @@ import java.util.Objects;
 /**
  * 渠道的退款状态枚举
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @Getter
 @AllArgsConstructor

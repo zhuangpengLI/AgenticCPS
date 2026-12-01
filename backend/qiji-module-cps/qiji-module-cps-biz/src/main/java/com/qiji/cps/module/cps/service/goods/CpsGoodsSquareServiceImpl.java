@@ -3,6 +3,8 @@ package com.qiji.cps.module.cps.service.goods;
 import com.qiji.cps.framework.common.util.object.BeanUtils;
 import com.qiji.cps.module.cps.client.CpsApiVendorClient;
 import com.qiji.cps.module.cps.client.CpsPlatformClientFactory;
+import com.qiji.cps.module.cps.client.CpsVendorCapability;
+import com.qiji.cps.module.cps.client.CpsVendorRouteContext;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsItem;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSelectionMeta;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSelectionOption;
@@ -20,6 +22,7 @@ import com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsSquareMetaItemR
 import com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsSquareMetaRespVO;
 import com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsSquareSearchReqVO;
 import com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsSquareSearchRespVO;
+import com.qiji.cps.module.cps.controller.admin.rebate.vo.CpsDefaultAttributionMemberRespVO;
 import com.qiji.cps.module.cps.dal.dataobject.selection.CpsSelectionThemeDO;
 import com.qiji.cps.module.cps.dal.dataobject.selection.CpsSelectionThemeItemDO;
 import com.qiji.cps.module.cps.dal.dataobject.transfer.CpsTransferRecordDO;
@@ -27,8 +30,10 @@ import com.qiji.cps.module.cps.dal.mysql.selection.CpsSelectionThemeItemMapper;
 import com.qiji.cps.module.cps.dal.mysql.selection.CpsSelectionThemeMapper;
 import com.qiji.cps.module.cps.dal.mysql.transfer.CpsTransferRecordMapper;
 import com.qiji.cps.module.cps.enums.CpsPlatformCodeEnum;
+import com.qiji.cps.module.cps.service.rebate.CpsDefaultAttributionMemberService;
 import com.qiji.cps.module.cps.service.selection.CpsSelectionRule;
 import jakarta.annotation.Resource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
@@ -69,39 +74,79 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
     @Resource
     private CpsSelectionThemeItemMapper selectionThemeItemMapper;
 
+    @Autowired(required = false)
+    private CpsDefaultAttributionMemberService defaultAttributionMemberService;
+
     @Override
     public CpsGoodsSquareMetaRespVO getMeta(String platformCode, String vendorCode) {
         String effectivePlatformCode = StringUtils.hasText(platformCode) ? platformCode : PLATFORM_TAOBAO;
         String effectiveVendorCode = resolveVendorCode(effectivePlatformCode, vendorCode);
+        CpsApiVendorClient vendorClient = platformClientFactory.getVendorClient(effectiveVendorCode, effectivePlatformCode);
         CpsGoodsSelectionMeta meta = null;
         boolean usingVendorMeta = false;
+        boolean isVipPlatform = CpsPlatformCodeEnum.VIP.getCode().equals(effectivePlatformCode);
         if (PLATFORM_TAOBAO.equals(effectivePlatformCode)) {
             try {
-                CpsApiVendorClient vendorClient = platformClientFactory.getVendorClient(effectiveVendorCode, effectivePlatformCode);
                 if (vendorClient instanceof CpsTaobaoSelectionVendorClient selectionVendorClient) {
                     CpsVendorConfig config = platformClientFactory.getVendorConfig(effectiveVendorCode, effectivePlatformCode);
-                    meta = selectionVendorClient.getSelectionMeta(config);
-                    usingVendorMeta = hasVendorMeta(meta);
+                    if (config != null) {
+                        meta = selectionVendorClient.getSelectionMeta(config);
+                        usingVendorMeta = hasVendorMeta(meta);
+                    }
                 }
             } catch (Exception ignored) {
                 meta = null;
             }
-        } else if (CpsPlatformCodeEnum.VIP.getCode().equals(effectivePlatformCode)) {
+        } else if (isVipPlatform) {
             meta = buildVipMeta();
-            usingVendorMeta = true;
+            usingVendorMeta = false;
         }
+        boolean hasVendorHotKeywords = usingVendorMeta && meta != null && !isEmpty(meta.getHotKeywords());
+        boolean hasVendorCategories = usingVendorMeta && meta != null && !isEmpty(meta.getCategories());
+        boolean supportsPromotionLink = vendorClient == null
+                || vendorClient.getCapabilities() == null
+                || vendorClient.getCapabilities().isEmpty()
+                || vendorClient.getCapabilities().contains(CpsVendorCapability.PROMOTION_LINK);
+        boolean supportsImageSearch = PLATFORM_TAOBAO.equals(effectivePlatformCode)
+                && DEFAULT_VENDOR_CODE.equals(effectiveVendorCode);
+        boolean supportsVendorRanking = (PLATFORM_TAOBAO.equals(effectivePlatformCode)
+                && DEFAULT_VENDOR_CODE.equals(effectiveVendorCode))
+                || ("jd".equals(effectivePlatformCode) && "official".equals(effectiveVendorCode));
+        boolean supportsSuggestions = (vendorClient instanceof CpsSearchAssistVendorClient) || isVipPlatform;
+        boolean taobaoSelectionSupported = PLATFORM_TAOBAO.equals(effectivePlatformCode)
+                && (vendorClient instanceof CpsTaobaoSelectionVendorClient);
+
         CpsGoodsSelectionMeta mergedMeta = mergeWithDefaultMeta(meta);
+        String metaSource = usingVendorMeta
+                ? firstText(mergedMeta.getMetaSource(), effectiveVendorCode)
+                : (isVipPlatform ? "vip-preset" : "default");
+        String hotKeywordsSource = hasVendorHotKeywords
+                ? firstText(mergedMeta.getMetaSource(), effectiveVendorCode)
+                : (isVipPlatform ? "vip-preset" : "default");
+        String categoriesSource = hasVendorCategories
+                ? firstText(mergedMeta.getMetaSource(), effectiveVendorCode)
+                : (isVipPlatform ? "vip-preset" : "default");
         return CpsGoodsSquareMetaRespVO.builder()
                 .platformCode(effectivePlatformCode)
                 .vendorCode(effectiveVendorCode)
-                .metaSource(usingVendorMeta ? firstText(mergedMeta.getMetaSource(), effectiveVendorCode) : "default")
+                .metaSource(metaSource)
                 .usingVendorMeta(usingVendorMeta)
-                .taobaoSelectionSupported(PLATFORM_TAOBAO.equals(effectivePlatformCode))
-                .capabilityDesc(PLATFORM_TAOBAO.equals(effectivePlatformCode)
-                        ? "淘宝选品库支持热词、类目、活动入口和淘系高级筛选"
-                        : CpsPlatformCodeEnum.VIP.getCode().equals(effectivePlatformCode)
-                        ? "唯品会选品支持特卖精选、热销榜单、品牌特卖与高佣筛选"
-                        : "当前平台使用通用商品搜索与转链能力")
+                .taobaoSelectionSupported(taobaoSelectionSupported)
+                .supportsPromotionLink(supportsPromotionLink)
+                .supportsImageSearch(supportsImageSearch)
+                .supportsVendorRanking(supportsVendorRanking)
+                .supportsSuggestions(supportsSuggestions)
+                .hotKeywordsSource(hotKeywordsSource)
+                .categoriesSource(categoriesSource)
+                .usingDefaultHotKeywords(!hasVendorHotKeywords)
+                .usingDefaultCategories(!hasVendorCategories)
+                .capabilityDesc(taobaoSelectionSupported
+                        ? "当前淘宝供应商支持选品元数据、热词与淘系高级筛选"
+                        : PLATFORM_TAOBAO.equals(effectivePlatformCode)
+                        ? (supportsPromotionLink ? "当前淘宝供应商支持商品搜索与转链，使用平台通用分类与热词" : "当前淘宝供应商仅支持商品搜索，不支持直接转链")
+                        : isVipPlatform
+                        ? "唯品会选品支持特卖精选与高佣筛选（当前分类与热词为平台预设）"
+                        : "当前平台使用通用商品搜索与转链能力（分类与热词为平台预设）")
                 .activities(toMetaItemRespList(mergedMeta.getActivities()))
                 .hotKeywords(toMetaItemRespList(mergedMeta.getHotKeywords()))
                 .categories(toMetaItemRespList(mergedMeta.getCategories()))
@@ -117,12 +162,27 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
             CpsGoodsSearchResult result = goodsService.searchGoods(reqVO.getPlatformCode(), request, reqVO.getVendorCode());
             List<CpsGoodsItem> list = result == null || result.getList() == null
                     ? Collections.emptyList() : result.getList();
+            String actualVendorCode = firstText(
+                    result != null ? result.getActualVendorCode() : null,
+                    reqVO.getVendorCode(),
+                    platformClientFactory.resolveActiveVendorCode(reqVO.getPlatformCode()));
+            String requestedVendorCode = firstText(
+                    result != null ? result.getRequestedVendorCode() : null,
+                    reqVO.getVendorCode());
+            String routeMode = firstText(
+                    result != null ? result.getRouteMode() : null,
+                    StringUtils.hasText(reqVO.getVendorCode()) ? "STRICT" : "AUTO");
             return CpsGoodsSquareSearchRespVO.builder()
-                    .list(toGoodsRespList(list, reqVO.getVendorCode()))
+                    .list(toGoodsRespList(list, actualVendorCode))
                     .total(result != null && result.getTotal() != null ? result.getTotal() : (long) list.size())
                     .nextPageId(result != null ? result.getNextPageId() : null)
                     .pageNo(result != null && result.getPageNo() != null ? result.getPageNo() : request.getPageNo())
                     .pageSize(result != null && result.getPageSize() != null ? result.getPageSize() : request.getPageSize())
+                    .requestedVendorCode(requestedVendorCode)
+                    .actualVendorCode(actualVendorCode)
+                    .routeMode(routeMode)
+                    .fallbackUsed(result != null && Boolean.TRUE.equals(result.getFallbackUsed()))
+                    .fallbackReason(result != null ? result.getFallbackReason() : null)
                     .build();
         }
 
@@ -135,18 +195,39 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
                 .total((long) list.size())
                 .pageNo(request.getPageNo())
                 .pageSize(request.getPageSize())
+                .requestedVendorCode(reqVO.getVendorCode())
+                .routeMode("AUTO")
+                .fallbackUsed(false)
                 .build();
     }
 
     @Override
     public List<CpsGoodsSquareMetaItemRespVO> getHotKeywords(String platformCode, String vendorCode, Integer type) {
-        if (CpsPlatformCodeEnum.VIP.getCode().equals(platformCode)) {
+        String effectivePlatformCode = StringUtils.hasText(platformCode) ? platformCode : PLATFORM_TAOBAO;
+        if (CpsPlatformCodeEnum.VIP.getCode().equals(effectivePlatformCode)) {
             return toMetaItemRespList(buildVipMeta().getHotKeywords());
         }
-        List<CpsGoodsSelectionOption> options = callSearchAssist(platformCode, vendorCode,
+        List<CpsGoodsSelectionOption> options = callSearchAssist(effectivePlatformCode, vendorCode,
                 (client, config) -> client.getHotKeywords(type == null ? 1 : type, config));
         if (!isEmpty(options)) {
             return toMetaItemRespList(options);
+        }
+        if (PLATFORM_TAOBAO.equals(effectivePlatformCode)) {
+            String effectiveVendorCode = resolveVendorCode(effectivePlatformCode, vendorCode);
+            try {
+                CpsApiVendorClient vendorClient = platformClientFactory.getVendorClient(effectiveVendorCode, effectivePlatformCode);
+                if (vendorClient instanceof CpsTaobaoSelectionVendorClient selectionVendorClient) {
+                    CpsVendorConfig config = platformClientFactory.getVendorConfig(effectiveVendorCode, effectivePlatformCode);
+                    if (config != null) {
+                        CpsGoodsSelectionMeta selectionMeta = selectionVendorClient.getSelectionMeta(config);
+                        if (selectionMeta != null && !isEmpty(selectionMeta.getHotKeywords())) {
+                            return toMetaItemRespList(selectionMeta.getHotKeywords());
+                        }
+                    }
+                }
+            } catch (Exception ignored) {
+                // Fall back to default keywords below.
+            }
         }
         return toMetaItemRespList(buildDefaultMeta().getHotKeywords());
     }
@@ -173,7 +254,8 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
     @Override
     public CpsGoodsSquareSearchRespVO getVendorGoods(String sourceCode, String platformCode, String vendorCode, Integer pageSize) {
         String effectivePlatformCode = StringUtils.hasText(platformCode) ? platformCode : PLATFORM_TAOBAO;
-        String effectiveVendorCode = StringUtils.hasText(vendorCode) ? vendorCode : DEFAULT_VENDOR_CODE;
+        String effectiveVendorCode = resolveVendorCode(effectivePlatformCode, vendorCode);
+        String routeMode = StringUtils.hasText(vendorCode) ? "STRICT" : "AUTO";
         int pullCount = pageSize == null ? 20 : Math.max(1, Math.min(pageSize, 100));
         if ("jd".equals(effectivePlatformCode) && "official".equals(effectiveVendorCode)) {
             CpsApiVendorClient vendorClient = platformClientFactory.getVendorClient(
@@ -196,6 +278,11 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
                     .total(result != null && result.getTotal() != null ? result.getTotal() : (long) goods.size())
                     .pageNo(1)
                     .pageSize(pullCount)
+                    .requestedVendorCode(vendorCode)
+                    .actualVendorCode(effectiveVendorCode)
+                    .routeMode(routeMode)
+                    .fallbackUsed(false)
+                    .fallbackReason(result != null ? result.getFallbackReason() : null)
                     .build();
         }
         if (!PLATFORM_TAOBAO.equals(effectivePlatformCode) || !DEFAULT_VENDOR_CODE.equals(effectiveVendorCode)) {
@@ -204,9 +291,27 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
                     .total(0L)
                     .pageNo(1)
                     .pageSize(pullCount)
+                    .requestedVendorCode(vendorCode)
+                    .actualVendorCode(effectiveVendorCode)
+                    .routeMode(routeMode)
+                    .fallbackUsed(false)
+                    .fallbackReason("VENDOR_RANKING_UNSUPPORTED")
                     .build();
         }
         CpsVendorConfig config = platformClientFactory.getVendorConfig(effectiveVendorCode, effectivePlatformCode);
+        if (config == null) {
+            return CpsGoodsSquareSearchRespVO.builder()
+                    .list(Collections.emptyList())
+                    .total(0L)
+                    .pageNo(1)
+                    .pageSize(pullCount)
+                    .requestedVendorCode(vendorCode)
+                    .actualVendorCode(effectiveVendorCode)
+                    .routeMode(routeMode)
+                    .fallbackUsed(false)
+                    .fallbackReason("VENDOR_UNAVAILABLE")
+                    .build();
+        }
         CpsSelectionRule rule = buildVendorGoodsRule(sourceCode, effectiveVendorCode, effectivePlatformCode);
         List<CpsGoodsSquareGoodsRespVO> list = dtkSelectionLibraryClient.fetchThemeGoods(rule, pullCount, config);
         if (list == null) {
@@ -217,6 +322,10 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
                 .total((long) list.size())
                 .pageNo(1)
                 .pageSize(pullCount)
+                .requestedVendorCode(vendorCode)
+                .actualVendorCode(effectiveVendorCode)
+                .routeMode(routeMode)
+                .fallbackUsed(false)
                 .build();
     }
 
@@ -262,6 +371,15 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
             if (StringUtils.hasText(reqVO.getPlatformCode())) {
                 String pCode = reqVO.getPlatformCode().trim();
                 stream = stream.filter(item -> pCode.equalsIgnoreCase(item.getPlatformCode()));
+            }
+            if (StringUtils.hasText(reqVO.getVendorCode())) {
+                String targetVendor = reqVO.getVendorCode().trim();
+                stream = stream.filter(item -> {
+                    String itemVendor = StringUtils.hasText(item.getVendorCode())
+                            ? item.getVendorCode().trim()
+                            : (theme.getVendorCode() == null ? "" : theme.getVendorCode().trim());
+                    return targetVendor.equalsIgnoreCase(itemVendor);
+                });
             }
             if (reqVO.getPriceLowerLimit() != null) {
                 stream = stream.filter(item -> item.getActualPrice() != null
@@ -319,13 +437,17 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
                 .total((long) filteredItems.size())
                 .pageNo(effectivePageNo)
                 .pageSize(effectivePageSize)
+                .requestedVendorCode(reqVO != null ? reqVO.getVendorCode() : null)
+                .actualVendorCode(firstText(reqVO != null ? reqVO.getVendorCode() : null, theme.getVendorCode()))
+                .routeMode("LOCAL_THEME")
+                .fallbackUsed(false)
                 .build();
     }
 
     @Override
     public CpsGoodsSquareSearchRespVO searchByImage(CpsGoodsSquareSearchReqVO reqVO) {
         reqVO.setPlatformCode(PLATFORM_TAOBAO);
-        reqVO.setVendorCode(StringUtils.hasText(reqVO.getVendorCode()) ? reqVO.getVendorCode() : DEFAULT_VENDOR_CODE);
+        reqVO.setVendorCode(resolveVendorCode(PLATFORM_TAOBAO, reqVO.getVendorCode()));
         reqVO.setSearchMode(SEARCH_MODE_IMAGE);
         reqVO.setImageBase64(normalizeImageBase64(reqVO.getImageBase64()));
         return searchGoods(reqVO);
@@ -352,38 +474,67 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
 
     @Override
     public CpsGoodsSquareLinkRespVO generateLink(CpsGoodsSquareLinkReqVO reqVO) {
-        String adzoneId = goodsService.resolvePromotionAdzoneId(
-                reqVO.getPlatformCode(), reqVO.getMemberId(), reqVO.getAdzoneId());
-        CpsPromotionLinkResult linkResult = goodsService.generatePromotionLink(
-                reqVO.getPlatformCode(), reqVO.getGoodsId(), reqVO.getGoodsSign(), reqVO.getMemberId(),
-                adzoneId, reqVO.getVendorCode());
-        if (linkResult == null) {
+        if(reqVO.getMemberId()!=null) throw new IllegalArgumentException("UNTRUSTED_IDENTITY: memberId cannot be supplied by the request");
+        CpsDefaultAttributionMemberRespVO defaultMember = defaultAttributionMemberService == null
+                ? null : defaultAttributionMemberService.getDefaultAttributionMember();
+        Long attributionMemberId = defaultMember != null && Boolean.TRUE.equals(defaultMember.getConfigured())
+                ? defaultMember.getMemberId() : null;
+        String attributionMemberNickname = attributionMemberId != null ? defaultMember.getNickname() : null;
+
+        boolean strict = StringUtils.hasText(reqVO.getVendorCode());
+        String adzoneId = !StringUtils.hasText(reqVO.getAdzoneId()) && StringUtils.hasText(reqVO.getVendorCode())
+                ? goodsService.resolvePromotionAdzoneId(
+                        reqVO.getPlatformCode(), attributionMemberId, reqVO.getAdzoneId(), reqVO.getVendorCode())
+                : goodsService.resolvePromotionAdzoneId(
+                        reqVO.getPlatformCode(), attributionMemberId, reqVO.getAdzoneId());
+        CpsPromotionLinkResult linkResult = CpsVendorRouteContext.runStrict(strict, () ->
+                goodsService.generatePromotionLink(
+                        reqVO.getPlatformCode(), reqVO.getGoodsId(), reqVO.getGoodsSign(), attributionMemberId,
+                        adzoneId, reqVO.getVendorCode()));
+        if (linkResult == null || !linkResult.hasPromotionMaterial()) {
             return CpsGoodsSquareLinkRespVO.builder()
                     .linkStatus(LINK_STATUS_FAILED)
-                    .linkMessage("平台未返回有效推广链接")
+                    .linkMessage(strict
+                            ? "指定供应商未返回有效推广链接（不支持转链或暂不可用）"
+                            : "平台未返回有效推广链接")
                     .adzoneId(adzoneId)
+                    .requestedVendorCode(reqVO.getVendorCode())
+                    .routeMode(strict ? "STRICT" : "AUTO")
+                    .fallbackUsed(false)
+                    .attributedMemberId(attributionMemberId)
+                    .attributedMemberNickname(attributionMemberNickname)
                     .build();
         }
 
         String promotionUrl = firstText(linkResult.getShortUrl(), linkResult.getLongUrl(), linkResult.getMobileUrl());
-        CpsTransferRecordDO record = CpsTransferRecordDO.builder()
-                .memberId(reqVO.getMemberId())
-                .platformCode(reqVO.getPlatformCode())
-                .originalContent(reqVO.getOriginalContent())
-                .itemId(reqVO.getGoodsId())
-                .itemTitle(reqVO.getTitle())
-                .promotionUrl(promotionUrl)
-                .taoCommand(linkResult.getTpwd())
-                .adzoneId(adzoneId)
-                .status(1)
-                .build();
-        transferRecordMapper.insert(record);
+        String effectiveVendorCode = firstText(
+                linkResult.getActualVendorCode(),
+                reqVO.getVendorCode(),
+                platformClientFactory.resolveActiveVendorCode(reqVO.getPlatformCode()));
+        String effectiveAdzoneId = firstText(linkResult.getActualAdzoneId(), adzoneId);
+        Long transferRecordId = linkResult.getAttributionRecordId();
+        if (transferRecordId == null) {
+            CpsTransferRecordDO record = CpsTransferRecordDO.builder()
+                    .memberId(attributionMemberId)
+                    .platformCode(reqVO.getPlatformCode())
+                    .vendorCode(effectiveVendorCode)
+                    .originalContent(reqVO.getOriginalContent())
+                    .itemId(reqVO.getGoodsId())
+                    .itemTitle(reqVO.getTitle())
+                    .promotionUrl(promotionUrl)
+                    .taoCommand(linkResult.getTpwd())
+                    .adzoneId(effectiveAdzoneId)
+                    .status(1)
+                    .build();
+            transferRecordMapper.insert(record);
+            transferRecordId = record.getId();
+        }
 
         return CpsGoodsSquareLinkRespVO.builder()
                 .linkStatus(LINK_STATUS_SUCCESS)
                 .linkMessage("转链成功")
-                .transferRecordId(record.getId())
-                .adzoneId(adzoneId)
+                .transferRecordId(transferRecordId)
+                .adzoneId(effectiveAdzoneId)
                 .shortUrl(linkResult.getShortUrl())
                 .longUrl(linkResult.getLongUrl())
                 .tpwd(linkResult.getTpwd())
@@ -393,6 +544,13 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
                 .commissionAmount(linkResult.getCommissionAmount())
                 .couponInfo(linkResult.getCouponInfo())
                 .promotionContent(buildPromotionContent(reqVO, linkResult))
+                .requestedVendorCode(firstText(linkResult.getRequestedVendorCode(), reqVO.getVendorCode()))
+                .actualVendorCode(effectiveVendorCode)
+                .routeMode(firstText(linkResult.getRouteMode(), strict ? "STRICT" : "AUTO"))
+                .fallbackUsed(Boolean.TRUE.equals(linkResult.getFallbackUsed()))
+                .fallbackReason(linkResult.getFallbackReason())
+                .attributedMemberId(attributionMemberId)
+                .attributedMemberNickname(attributionMemberNickname)
                 .build();
     }
 
@@ -402,6 +560,7 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
         request.setSearchMode(reqVO.getSearchMode());
         request.setSearchField(reqVO.getSearchField());
         request.setImageBase64(normalizeImageBase64(reqVO.getImageBase64()));
+        request.setStrictVendor(StringUtils.hasText(reqVO.getVendorCode()));
         request.setPageNo(reqVO.getPageNo() == null ? 1 : reqVO.getPageNo());
         request.setPageSize(reqVO.getPageSize() == null ? 20 : reqVO.getPageSize());
         request.setPriceLowerLimit(reqVO.getPriceLowerLimit());
@@ -527,6 +686,9 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
             CpsApiVendorClient vendorClient = platformClientFactory.getVendorClient(effectiveVendorCode, effectivePlatformCode);
             if (vendorClient instanceof CpsSearchAssistVendorClient searchAssistVendorClient) {
                 CpsVendorConfig config = platformClientFactory.getVendorConfig(effectiveVendorCode, effectivePlatformCode);
+                if (config == null) {
+                    return Collections.emptyList();
+                }
                 List<CpsGoodsSelectionOption> result = callback.apply(searchAssistVendorClient, config);
                 return result == null ? Collections.emptyList() : result;
             }

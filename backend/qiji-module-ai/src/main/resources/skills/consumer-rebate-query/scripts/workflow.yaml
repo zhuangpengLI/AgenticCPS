@@ -1,0 +1,104 @@
+formatVersion: 1
+executionMode: REFERENCE_ONLY
+skill: consumer-rebate-query
+version: "2.0.0"
+riskLevel: READ_ONLY
+confirmationPolicy: NONE
+notice: "本文件为模型按需读取的参考流程规范，不会被服务器作为可执行脚本运行。"
+
+identityPolicy:
+  source: TRUSTED_SERVER_CONTEXT_ONLY
+  rejectedInputFields:
+    - memberId
+    - userId
+    - tenantId
+    - allowMutation
+    - toolContext
+    - member_id
+    - user_id
+    - tenant_id
+
+forbiddenTools:
+  - cps_create_token_exchange
+
+toolDependencies:
+  - name: cps_query_orders
+    riskLevel: READ_ONLY
+    purpose: 查询当前可信会员上下文下的 CPS 订单列表与返利状态
+    parameterMap:
+      platformCode: platform_code
+      orderStatus: order_status
+      pageNo: page_no
+      pageSize: page_size
+  - name: cps_get_rebate_summary
+    riskLevel: READ_ONLY
+    purpose: 查询返利账户汇总、可用返利、待结算返利与近期流水
+    parameterMap:
+      recentCount: recent_count
+  - name: cps_get_rebate_balance
+    riskLevel: READ_ONLY
+    purpose: 查询当前可兑换（AVAILABLE）返利余额与冻结金额
+    parameterMap: {}
+  - name: cps_query_exchange_status
+    riskLevel: READ_ONLY
+    purpose: 按兑换订单号查询返利兑换 Token 的最新进度与失败原因
+    parameterMap:
+      exchangeOrderNo: exchange_order_no
+  - name: cps_explain_rebate
+    riskLevel: READ_ONLY
+    purpose: 结合当前账户汇总解释返利计算优先级、冻结与结算规则
+    parameterMap:
+      question: question
+      recentCount: recent_count
+
+steps:
+  - id: verify_readonly_and_identity
+    name: 校验只读边界与身份安全
+    mode: READ_ONLY
+    description: 校验输入符合 reference/input-schema.json；拦截越权身份参数、代查他人请求或任何资金/提现/兑换执行请求。
+    guardrails:
+      - 检测到 memberId/userId/tenantId/allowMutation/toolContext/member_id 时直接返回 DENIED（UNTRUSTED_IDENTITY）。
+      - 检测到要求立即提现、扣减、冻结、解冻或发起 Token 兑换时直接返回 DENIED（ASSET_MUTATION_FORBIDDEN），并给出专用页面指引。
+      - queryType 为 exchange_status 但缺少 exchangeOrderNo 时返回 NEEDS_INPUT。
+    outputKey: validatedQuery
+
+  - id: execute_readonly_queries
+    name: 执行当前会员只读查询
+    mode: READ_ONLY
+    description: 按 queryType 调用当前会话已授权的只读查询工具，不传递任何前端或消息来源的会员编号。
+    tools:
+      - cps_query_orders
+      - cps_get_rebate_summary
+      - cps_get_rebate_balance
+      - cps_query_exchange_status
+      - cps_explain_rebate
+    guardrails:
+      - 严禁调用 cps_create_token_exchange 或任何资产写操作工具。
+      - overview 模式优先查询返利汇总与近期订单；未授权某项工具时如实告知缺失项，不补造数字。
+    outputKey: queryEvidence
+
+  - id: render_account_response
+    name: 整理状态明细与更新时间
+    mode: READ_ONLY
+    description: 按 reference/output-template.md 或 reference/output-schema.json 整理订单、可用/待结算余额、兑换进度与规则说明。
+    guardrails:
+      - 所有金额、状态与更新时间必须来自工具真实返回。
+      - 对外回复不得泄露内部工具编码或底层服务名。
+    outputKey: finalOutput
+
+onFailure:
+  MISSING_REQUIRED_INPUT:
+    status: NEEDS_INPUT
+    action: 明确说明缺失的查询类型或兑换订单号，引导补充。
+  UNTRUSTED_IDENTITY:
+    status: DENIED
+    action: 拒绝处理包含外部身份覆盖字段或代查他人账号的请求，说明仅支持查询当前登录会员本人数据。
+  ASSET_MUTATION_FORBIDDEN:
+    status: DENIED
+    action: 拒绝在对话中执行提现、调账或发起返利兑换 Token，指引用户前往“返利中心/Token 兑换”专用页面完成认证后操作。
+  TOOL_UNAUTHORIZED_OR_UNAVAILABLE:
+    status: FAILED
+    action: 如实说明当前无法查询实时订单或返利账户，禁止估算或编造余额。
+  RECORD_NOT_FOUND:
+    status: FAILED
+    action: 如实反馈未找到匹配订单或兑换单号，提示核对单号、平台或归因状态。

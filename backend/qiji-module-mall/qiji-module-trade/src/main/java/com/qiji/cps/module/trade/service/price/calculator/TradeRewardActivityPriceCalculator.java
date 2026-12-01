@@ -26,7 +26,7 @@ import static com.qiji.cps.module.trade.service.price.calculator.TradePriceCalcu
 /**
  * 满减送活动的 {@link TradePriceCalculator} 实现类
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @Component
 @Order(TradePriceCalculator.ORDER_REWARD_ACTIVITY)
@@ -101,6 +101,8 @@ public class TradeRewardActivityPriceCalculator implements TradePriceCalculator 
                 TradePriceCalculateRespBO.OrderItem orderItem = orderItems.get(i);
                 orderItem.setGivePoint(orderItem.getGivePoint() + dividePoints.get(i));
             }
+            // 更新订单赠送积分
+            TradePriceCalculatorHelper.recountAllGivePoint(result);
         }
         // 4.2 记录订单是否包邮
         if (Boolean.TRUE.equals(rule.getFreeDelivery())) {

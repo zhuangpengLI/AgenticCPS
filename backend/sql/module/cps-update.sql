@@ -2475,3 +2475,470 @@ SELECT 'cps', 'v2.1.12', '2026-10-28 21:55:00', 'cps-update.sql', '初始化唯�
 WHERE NOT EXISTS (
   SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.12' AND `schema_update_time` = '2026-10-28 21:55:00'
 );
+
+-- ============================================================
+-- 修改时间：2026-11-24 01:04:00
+-- 目的：补齐退款报表兼容字段，保留历史字段、已有数据和现有写入契约
+-- ============================================================
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'platform_code'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `platform_code` varchar(32) DEFAULT NULL COMMENT ''平台编码（兼容历史导入记录）'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'vendor_code'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `vendor_code` varchar(64) DEFAULT NULL COMMENT ''供应商编码'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'source_file_name'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `source_file_name` varchar(255) DEFAULT NULL COMMENT ''来源文件名'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'file_size'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `file_size` bigint DEFAULT NULL COMMENT ''文件大小（字节）'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'report_period'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `report_period` varchar(32) DEFAULT NULL COMMENT ''报表周期'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'difference_rows'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `difference_rows` int NOT NULL DEFAULT 0 COMMENT ''差异/待审核行数'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'invalid_rows'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `invalid_rows` int NOT NULL DEFAULT 0 COMMENT ''无效行数'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'imported_time'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `imported_time` datetime DEFAULT NULL COMMENT ''完成时间'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_import' AND column_name = 'version'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_import` ADD COLUMN `version` int NOT NULL DEFAULT 0 COMMENT ''乐观锁版本号'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_detail' AND column_name = 'vendor_code'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_detail` ADD COLUMN `vendor_code` varchar(64) DEFAULT NULL, ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_detail' AND column_name = 'commission_amount'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_detail` ADD COLUMN `commission_amount` decimal(18,2) DEFAULT NULL COMMENT ''退款佣金'', ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_detail' AND column_name = 'platform_status'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_detail` ADD COLUMN `platform_status` varchar(64) DEFAULT NULL, ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_detail' AND column_name = 'difference_summary'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_detail` ADD COLUMN `difference_summary` varchar(512) DEFAULT NULL, ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_detail' AND column_name = 'raw_summary'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_detail` ADD COLUMN `raw_summary` varchar(2000) DEFAULT NULL, ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = DATABASE() AND table_name = 'cps_refund_report_detail' AND column_name = 'version'), 'SELECT 1', 'ALTER TABLE `cps_refund_report_detail` ADD COLUMN `version` int NOT NULL DEFAULT 0, ALGORITHM=INSTANT');
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+-- ============================================================
+-- 修改时间：2026-11-24 01:04:00
+-- 目的：补齐退款报表兼容字段并保留历史导入和现有业务写入契约
+-- ============================================================
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.13', '2026-11-24 01:04:00', 'cps-update.sql', '补齐退款报表兼容字段并保留历史导入和现有业务写入契约', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (
+  SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.13' AND `schema_update_time` = '2026-11-24 01:04:00'
+);
+
+-- ============================================================
+-- 修改时间：2026-11-24 23:49:30
+-- 目的：扩容 cps_transfer_record 表 promotion_url、original_content、tao_command 字段为 TEXT，修复长推广链接转链落库超长截断报错
+-- ============================================================
+SET @schema_alignment_sql := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'cps_transfer_record'
+      AND column_name = 'promotion_url'
+      AND LOWER(data_type) = 'text'
+  ),
+  'SELECT 1',
+  'ALTER TABLE `cps_transfer_record` MODIFY COLUMN `promotion_url` text COMMENT ''推广链接'''
+);
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'cps_transfer_record'
+      AND column_name = 'original_content'
+      AND LOWER(data_type) = 'text'
+  ),
+  'SELECT 1',
+  'ALTER TABLE `cps_transfer_record` MODIFY COLUMN `original_content` text COMMENT ''原始口令/链接'''
+);
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+SET @schema_alignment_sql := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'cps_transfer_record'
+      AND column_name = 'tao_command'
+      AND LOWER(data_type) = 'text'
+  ),
+  'SELECT 1',
+  'ALTER TABLE `cps_transfer_record` MODIFY COLUMN `tao_command` text COMMENT ''生成的淘口令'''
+);
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+-- ============================================================
+-- 修改时间：2026-11-24 23:49:30
+-- 目的：扩容cps_transfer_record转链链接及口令字段为TEXT，修复长推广链接入库超长截断报错
+-- ============================================================
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.14', '2026-11-24 23:49:30', 'cps-update.sql', '扩容cps_transfer_record转链链接及口令字段为TEXT，修复长推广链接入库超长截断报错', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (
+  SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.14' AND `schema_update_time` = '2026-11-24 23:49:30'
+);
+
+-- ============================================================
+-- 修改时间：2026-11-30 12:05:34
+-- 目的：cps_rebate_asset_policy新增default_attribution_member_id以支持管理端默认归因会员配置
+-- ============================================================
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.17', '2026-11-30 12:05:34', 'cps-update.sql', 'cps_rebate_asset_policy新增default_attribution_member_id以支持管理端默认归因会员配置', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (
+  SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.17' AND `schema_update_time` = '2026-11-30 12:05:34'
+);
+
+SET FOREIGN_KEY_CHECKS = 1;
+-- Autonomous multi-platform order pipeline v2.1.15
+-- Modification time: 2026-11-26 09:34:55 Asia/Shanghai
+-- Additive, repeatable existing-database upgrade. Never run baseline initialization on a populated database.
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order' AND COLUMN_NAME='vendor_code')=0, 'ALTER TABLE `cps_order` ADD COLUMN `vendor_code` varchar(64) DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order' AND COLUMN_NAME='platform_update_time')=0, 'ALTER TABLE `cps_order` ADD COLUMN `platform_update_time` datetime DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order' AND COLUMN_NAME='attribution_status')=0, 'ALTER TABLE `cps_order` ADD COLUMN `attribution_status` varchar(20) DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order' AND COLUMN_NAME='attribution_failure_reason')=0, 'ALTER TABLE `cps_order` ADD COLUMN `attribution_failure_reason` varchar(500) DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order' AND COLUMN_NAME='attribution_next_retry_time')=0, 'ALTER TABLE `cps_order` ADD COLUMN `attribution_next_retry_time` datetime DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order' AND COLUMN_NAME='attribution_retry_count')=0, 'ALTER TABLE `cps_order` ADD COLUMN `attribution_retry_count` int NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order' AND COLUMN_NAME='refund_amount_cent')=0, 'ALTER TABLE `cps_order` ADD COLUMN `refund_amount_cent` bigint DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order' AND COLUMN_NAME='refund_commission_cent')=0, 'ALTER TABLE `cps_order` ADD COLUMN `refund_commission_cent` bigint DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order' AND COLUMN_NAME='refund_status')=0, 'ALTER TABLE `cps_order` ADD COLUMN `refund_status` varchar(32) DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order' AND COLUMN_NAME='refund_update_time')=0, 'ALTER TABLE `cps_order` ADD COLUMN `refund_update_time` datetime DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order' AND COLUMN_NAME='refund_failure_reason')=0, 'ALTER TABLE `cps_order` ADD COLUMN `refund_failure_reason` varchar(500) DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='query_type')=0, 'ALTER TABLE `cps_order_sync_policy` ADD COLUMN `query_type` int NOT NULL DEFAULT 4', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='interval_seconds')=0, 'ALTER TABLE `cps_order_sync_policy` ADD COLUMN `interval_seconds` int NOT NULL DEFAULT 300', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='safety_delay_seconds')=0, 'ALTER TABLE `cps_order_sync_policy` ADD COLUMN `safety_delay_seconds` int NOT NULL DEFAULT 300', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='window_minutes')=0, 'ALTER TABLE `cps_order_sync_policy` ADD COLUMN `window_minutes` int NOT NULL DEFAULT 60', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='page_size')=0, 'ALTER TABLE `cps_order_sync_policy` ADD COLUMN `page_size` int NOT NULL DEFAULT 100', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='max_pages')=0, 'ALTER TABLE `cps_order_sync_policy` ADD COLUMN `max_pages` int NOT NULL DEFAULT 20', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='max_retry_count')=0, 'ALTER TABLE `cps_order_sync_policy` ADD COLUMN `max_retry_count` int NOT NULL DEFAULT 8', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='request_timeout_seconds')=0, 'ALTER TABLE `cps_order_sync_policy` ADD COLUMN `request_timeout_seconds` int NOT NULL DEFAULT 30', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='reconcile_days')=0, 'ALTER TABLE `cps_order_sync_policy` ADD COLUMN `reconcile_days` int NOT NULL DEFAULT 7', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='reconcile_interval_hours')=0, 'ALTER TABLE `cps_order_sync_policy` ADD COLUMN `reconcile_interval_hours` int NOT NULL DEFAULT 24', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='planned_through')=0, 'ALTER TABLE `cps_order_sync_policy` ADD COLUMN `planned_through` datetime DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='next_run_time')=0, 'ALTER TABLE `cps_order_sync_policy` ADD COLUMN `next_run_time` datetime DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='next_reconcile_time')=0, 'ALTER TABLE `cps_order_sync_policy` ADD COLUMN `next_reconcile_time` datetime DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='next_request_time')=0, 'ALTER TABLE `cps_order_sync_policy` ADD COLUMN `next_request_time` datetime DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_window' AND COLUMN_NAME='fetched_count')=0, 'ALTER TABLE `cps_order_sync_window` ADD COLUMN `fetched_count` int NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_window' AND COLUMN_NAME='new_count')=0, 'ALTER TABLE `cps_order_sync_window` ADD COLUMN `new_count` int NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_window' AND COLUMN_NAME='update_count')=0, 'ALTER TABLE `cps_order_sync_window` ADD COLUMN `update_count` int NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_window' AND COLUMN_NAME='skip_count')=0, 'ALTER TABLE `cps_order_sync_window` ADD COLUMN `skip_count` int NOT NULL DEFAULT 0', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_window' AND COLUMN_NAME='completed_time')=0, 'ALTER TABLE `cps_order_sync_window` ADD COLUMN `completed_time` datetime DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_window' AND COLUMN_NAME='priority')=0, 'ALTER TABLE `cps_order_sync_window` ADD COLUMN `priority` int NOT NULL DEFAULT 50', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_failure' AND COLUMN_NAME='recovery_batch_id')=0, 'ALTER TABLE `cps_order_sync_failure` ADD COLUMN `recovery_batch_id` bigint DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+-- Autonomous multi-platform cursor cycle recovery
+-- Modification time: 2026-11-26 09:39:32 Asia/Shanghai (same undeployed v2.1.15 change set)
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_window' AND COLUMN_NAME='cursor_history')=0, 'ALTER TABLE `cps_order_sync_window` ADD COLUMN `cursor_history` text DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+-- Autonomous order after-sale evidence and trusted attribution clocks
+-- Modification time: 2026-11-26 10:22:00 Asia/Shanghai (undeployed v2.1.15 change set)
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order' AND COLUMN_NAME='platform_order_time')=0, 'ALTER TABLE `cps_order` ADD COLUMN `platform_order_time` datetime DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_window' AND COLUMN_NAME='stream_type')=0, 'ALTER TABLE `cps_order_sync_window` ADD COLUMN `stream_type` varchar(16) NOT NULL DEFAULT ''ORDER''', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_attribution_log' AND COLUMN_NAME='rule_version')=0, 'ALTER TABLE `cps_order_attribution_log` ADD COLUMN `rule_version` varchar(32) DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+CREATE TABLE IF NOT EXISTS `cps_order_refund_event` (
+  `id` bigint NOT NULL AUTO_INCREMENT,
+  `event_key` varchar(64) NOT NULL,
+  `event_mode` varchar(16) NOT NULL DEFAULT 'CUMULATIVE',
+  `order_id` bigint DEFAULT NULL,
+  `platform_code` varchar(32) NOT NULL,
+  `vendor_code` varchar(64) DEFAULT NULL,
+  `platform_order_id` varchar(256) NOT NULL,
+  `after_sale_id` varchar(128) DEFAULT NULL,
+  `refund_amount_cent` bigint DEFAULT NULL,
+  `refund_commission_cent` bigint DEFAULT NULL,
+  `refund_status` varchar(32) DEFAULT NULL,
+  `platform_update_time` datetime DEFAULT NULL,
+  `processing_status` varchar(32) NOT NULL,
+  `failure_reason` varchar(500) DEFAULT NULL,
+  `creator` varchar(64) DEFAULT NULL,
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  `updater` varchar(64) DEFAULT NULL,
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  `deleted` bit(1) NOT NULL DEFAULT b'0',
+  `tenant_id` bigint NOT NULL DEFAULT 0,
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_order_refund_event` (`tenant_id`,`event_key`),
+  KEY `idx_order_refund_cases` (`tenant_id`,`platform_code`,`platform_order_id`(128),`event_mode`,`id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='Platform after-sale evidence and deterministic refund audit';
+
+-- Autonomous order status quarantine and refund accounting evidence
+-- Modification time: 2026-11-26 10:59:01 Asia/Shanghai (undeployed v2.1.15 change set)
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order' AND COLUMN_NAME='sync_review_reason')=0, 'ALTER TABLE `cps_order` ADD COLUMN `sync_review_reason` varchar(128) DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_refund_event' AND COLUMN_NAME='commission_base_cent')=0, 'ALTER TABLE `cps_order_refund_event` ADD COLUMN `commission_base_cent` bigint DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+-- Allow immutable repeated refund adjustments for each original split
+-- Modification time: 2026-11-26 11:04:21 Asia/Shanghai (undeployed v2.1.15 change set)
+ALTER TABLE `cps_rebate_record` MODIFY COLUMN `split_role` varchar(32) NULL DEFAULT 'SELF' COMMENT 'Original allocation role; refund adjustment rows use NULL';
+UPDATE `cps_rebate_record` SET `split_role`=NULL WHERE `rebate_type`='refund' AND `split_role` IS NOT NULL;
+UPDATE `cps_rebate_record` r LEFT JOIN (SELECT tenant_id,order_id,COUNT(*) AS cnt FROM (SELECT tenant_id,order_id FROM cps_rebate_record WHERE rebate_type='rebate' AND (split_role IS NULL OR split_role='SELF')) x GROUP BY tenant_id,order_id) candidates ON candidates.tenant_id=r.tenant_id AND candidates.order_id=r.order_id SET r.split_role='SELF' WHERE r.rebate_type='rebate' AND r.split_role IS NULL AND candidates.cnt=1;
+
+-- Fixed legacy request lower boundary and indexed automatic attribution retries
+-- Modification time: 2026-11-26 15:59:19 Asia/Shanghai (undeployed v2.1.15 change set)
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_checkpoint' AND COLUMN_NAME='query_start_time')=0, 'ALTER TABLE `cps_order_sync_checkpoint` ADD COLUMN `query_start_time` datetime DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+SET @cps_automation_ddl = IF((SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order' AND INDEX_NAME='idx_order_attribution_retry')=0, 'ALTER TABLE `cps_order` ADD INDEX `idx_order_attribution_retry` (`tenant_id`,`deleted`,`attribution_status`,`attribution_next_retry_time`,`id`)', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+-- Preserve the persisted supplier rate reservation at millisecond precision
+-- Modification time: 2026-11-26 16:31:54 Asia/Shanghai (undeployed v2.1.15 change set)
+SET @cps_automation_ddl = IF((SELECT COALESCE(MAX(DATETIME_PRECISION),0) FROM information_schema.COLUMNS WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME='cps_order_sync_policy' AND COLUMN_NAME='next_request_time')<3, 'ALTER TABLE `cps_order_sync_policy` MODIFY COLUMN `next_request_time` datetime(3) DEFAULT NULL', 'SELECT 1');
+PREPARE cps_automation_stmt FROM @cps_automation_ddl;
+EXECUTE cps_automation_stmt;
+DEALLOCATE PREPARE cps_automation_stmt;
+
+-- ============================================================
+-- 修改时间：2026-11-26 16:31:54
+-- 目的：多平台订单自动调度、分页租约与可信归因退款补偿闭环
+-- ============================================================
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.15', '2026-11-26 16:31:54', 'cps-update.sql', '多平台订单自动调度、分页租约与可信归因退款补偿闭环', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (
+  SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.15' AND `schema_update_time` = '2026-11-26 16:31:54'
+);
+
+-- ============================================================
+-- 修改时间：2026-11-27 16:36:00
+-- 目的：允许 cps_transfer_record.member_id 为 NULL，修复选品库与商品广场运营转链落库报错
+-- ============================================================
+SET @schema_alignment_sql := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'cps_transfer_record'
+      AND column_name = 'member_id'
+      AND UPPER(is_nullable) = 'YES'
+  ),
+  'SELECT 1',
+  'ALTER TABLE `cps_transfer_record` MODIFY COLUMN `member_id` bigint DEFAULT NULL COMMENT ''会员ID（管理端运营转链为NULL）'''
+);
+PREPARE schema_alignment_stmt FROM @schema_alignment_sql;
+EXECUTE schema_alignment_stmt;
+DEALLOCATE PREPARE schema_alignment_stmt;
+
+-- ============================================================
+-- 修改时间：2026-11-27 16:36:00
+-- 目的：允许cps_transfer_record.member_id为空以支持管理端无会员运营转链落库
+-- ============================================================
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.16', '2026-11-27 16:36:00', 'cps-update.sql', '允许cps_transfer_record.member_id为空以支持管理端无会员运营转链落库', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (
+  SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.16' AND `schema_update_time` = '2026-11-27 16:36:00'
+);
+
+
+-- ============================================================
+-- 修改时间：2026-11-30 12:05:00
+-- 目的：cps_rebate_asset_policy 新增 default_attribution_member_id 列，支持管理端配置默认归因会员
+-- ============================================================
+SET @cps_default_member_ddl := IF(
+  EXISTS (
+    SELECT 1 FROM information_schema.columns
+    WHERE table_schema = DATABASE()
+      AND table_name = 'cps_rebate_asset_policy'
+      AND column_name = 'default_attribution_member_id'
+  ),
+  'SELECT 1',
+  'ALTER TABLE `cps_rebate_asset_policy` ADD COLUMN `default_attribution_member_id` bigint DEFAULT NULL COMMENT ''管理端默认归因会员ID'' AFTER `sms_interval_days`'
+);
+PREPARE cps_default_member_stmt FROM @cps_default_member_ddl;
+EXECUTE cps_default_member_stmt;
+DEALLOCATE PREPARE cps_default_member_stmt;

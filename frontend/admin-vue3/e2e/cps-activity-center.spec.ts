@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page, Route } from '@playwright/test'
 
-const ok = (data: unknown) => ({ code: 200, data, msg: '' })
+const ok = (data: unknown) => ({ code: 0, data, msg: '' })
 
 const activityCards = [
   {
@@ -14,7 +14,8 @@ const activityCards = [
     rebateDesc: '最高返 20%',
     billingType: 'CPS',
     promotionCount: 30,
-    sourceType: 'vendor',
+    sourceType: 'dataoke',
+    supportsPromotionLink: true,
     externalActivityId: 'dtk:101',
     tagText: '大淘客',
     jumpType: 'search',
@@ -30,7 +31,8 @@ const activityCards = [
     rebateDesc: '官方活动佣金',
     billingType: 'CPS',
     promotionCount: 20,
-    sourceType: 'vendor',
+    sourceType: 'haodanku',
+    supportsPromotionLink: true,
     externalActivityId: 'hdk:taobao:102',
     tagText: '好单库',
     jumpType: 'search',
@@ -62,7 +64,8 @@ const activityCards = [
     rebateDesc: '不可转链',
     billingType: 'CPS',
     promotionCount: 0,
-    sourceType: 'vendor',
+    sourceType: 'dataoke',
+    supportsPromotionLink: true,
     externalActivityId: 'dtk:104',
     tagText: '异常',
     jumpType: 'search',
@@ -180,6 +183,12 @@ async function mockActivityApi(
   centerRequests: URLSearchParams[] = [],
   promotionBodies: Array<Record<string, unknown>> = []
 ) {
+  await page.route('**/admin-api/member/user/page**', (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify(ok({ list: [{ id: 88, nickname: '活动测试会员' }], total: 1 }))
+    })
+  )
   await page.route('**/admin-api/cps/rebate-activity/center**', (route) => {
     const url = new URL(route.request().url())
     centerRequests.push(url.searchParams)
@@ -284,9 +293,11 @@ async function openActivityCenter(page: Page) {
 
 async function openPromotion(page: Page, activityName: string) {
   const card = page.getByRole('article').filter({ hasText: activityName })
-  await card.getByRole('button', { name: '推广' }).click()
+  await card.getByRole('button', { name: /^(推广|落地页|查看状态)$/ }).click()
   const dialog = page.getByRole('dialog', { name: '生成活动推广内容' })
   await expect(dialog).toBeVisible()
+  await dialog.getByRole('combobox', { name: '* 会员', exact: true }).click()
+  await page.getByRole('option', { name: 'ID:88 / 活动测试会员', exact: true }).click()
   await dialog.getByRole('button', { name: '生成链接' }).click()
   return dialog
 }
@@ -325,6 +336,106 @@ test.describe('CPS activity center promotion links', () => {
     expect(matched?.get('sourceType')).toBe('dataoke')
     expect(matched?.get('billingType')).toBe('all')
     expect(matched?.get('sortMode')).toBe('hot')
+  })
+
+  test('syncs Taobao official activities even when another platform tab is selected', async ({
+    page
+  }, testInfo) => {
+    const syncBodies: Array<Record<string, unknown>> = []
+    await mockActivityApi(page)
+    await page.route('**/admin-api/cps/rebate-activity/sync', (route) => {
+      syncBodies.push(route.request().postDataJSON())
+      return route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify(ok({ insertedCount: 2, updatedCount: 1, skippedCount: 0 }))
+      })
+    })
+    await openActivityCenter(page)
+    await page.locator('.platform-tab').filter({ hasText: '京东' }).click()
+    await page.locator('.sync-vendor .el-select__wrapper').click()
+    await page.getByRole('option', { name: '淘宝官方', exact: true }).click()
+    await page
+      .getByPlaceholder('官方会场ID，多个用逗号或换行分隔')
+      .fill('001234567890, opaque-id\n001234567890，another-id')
+    const syncHint = await page
+      .getByText('同步不会自动删除过期活动，可使用「清理过期活动」手动清理。')
+      .boundingBox()
+    const platformTabs = await page.locator('.tab-wrap').boundingBox()
+    expect(syncHint).not.toBeNull()
+    expect(platformTabs).not.toBeNull()
+    expect(syncHint!.y + syncHint!.height).toBeLessThanOrEqual(platformTabs!.y)
+    await page.screenshot({ path: testInfo.outputPath('taobao-official-sync.png') })
+    await page.getByRole('button', { name: '同步活动', exact: true }).click()
+
+    await expect.poll(() => syncBodies.length).toBe(1)
+    expect(syncBodies[0]).toMatchObject({
+      vendorCode: 'official',
+      platformCode: 'taobao',
+      activityMaterialIds: ['001234567890', 'opaque-id', 'another-id']
+    })
+    await expect(page.getByText('同步完成：新增 2，更新 1，跳过 0')).toBeVisible()
+
+    await page.locator('.platform-tab').filter({ hasText: '淘宝' }).click()
+    await page.locator('.sync-vendor .el-select__wrapper').click()
+    await page.getByRole('option', { name: '美团官方', exact: true }).click()
+    await page.getByRole('button', { name: '同步活动', exact: true }).click()
+    await expect.poll(() => syncBodies.length).toBe(2)
+    expect(syncBodies[1]).toMatchObject({ vendorCode: 'official', platformCode: 'meituan' })
+    expect(syncBodies[1]).not.toHaveProperty('activityMaterialIds')
+  })
+
+  test('only cleans expired activities after confirming the full tenant scope', async ({
+    page
+  }) => {
+    const centerRequests: URLSearchParams[] = []
+    let cleanupRequests = 0
+    await mockActivityApi(page, centerRequests)
+    await page.route('**/admin-api/cps/rebate-activity/delete-expired', (route) => {
+      expect(route.request().method()).toBe('DELETE')
+      cleanupRequests++
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(ok(3)) })
+    })
+    await openActivityCenter(page)
+    const cleanupButton = page.getByRole('button', { name: '清理过期活动', exact: true })
+    await cleanupButton.click()
+    const confirm = page.getByRole('dialog', { name: '清理过期活动' })
+    await expect(confirm).toContainText('当前租户全部平台、全部来源')
+    await expect(confirm).toContainText('结束时间早于当前时间')
+    await expect(confirm).toContainText('无结束时间的长期活动保留')
+    expect(cleanupRequests).toBe(0)
+    await confirm.getByRole('button', { name: '取消', exact: true }).click()
+    expect(cleanupRequests).toBe(0)
+
+    const previousCenterRequests = centerRequests.length
+    await cleanupButton.click()
+    await confirm.getByRole('button', { name: '确定', exact: true }).click()
+    await expect.poll(() => cleanupRequests).toBe(1)
+    await expect(page.getByText('已清理 3 个过期活动')).toBeVisible()
+    await expect.poll(() => centerRequests.length).toBeGreaterThan(previousCenterRequests)
+  })
+
+  test('shows official sync warnings instead of a success message', async ({ page }) => {
+    await mockActivityApi(page)
+    await page.route('**/admin-api/cps/rebate-activity/sync', (route) =>
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify(
+          ok({
+            insertedCount: 0,
+            updatedCount: 0,
+            skippedCount: 1,
+            warnings: ['淘宝官方活动需要填写会场ID']
+          })
+        )
+      })
+    )
+    await openActivityCenter(page)
+    await page.locator('.sync-vendor .el-select__wrapper').click()
+    await page.getByRole('option', { name: '淘宝官方', exact: true }).click()
+    await page.getByRole('button', { name: '同步活动', exact: true }).click()
+
+    await expect(page.locator('.el-message--warning')).toContainText('淘宝官方活动需要填写会场ID')
+    await expect(page.locator('.el-message--success')).toHaveCount(0)
   })
 
   test('shows real Dataoke and Haodanku links as external successes', async ({ page }) => {

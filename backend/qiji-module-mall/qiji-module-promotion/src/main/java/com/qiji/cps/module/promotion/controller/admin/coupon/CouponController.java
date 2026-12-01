@@ -4,10 +4,12 @@ import cn.hutool.core.collection.CollUtil;
 import com.qiji.cps.framework.common.pojo.CommonResult;
 import com.qiji.cps.framework.common.pojo.PageResult;
 import com.qiji.cps.framework.common.util.collection.MapUtils;
+import com.qiji.cps.framework.common.util.object.BeanUtils;
 import com.qiji.cps.module.member.api.user.MemberUserApi;
 import com.qiji.cps.module.member.api.user.dto.MemberUserRespDTO;
 import com.qiji.cps.module.promotion.controller.admin.coupon.vo.coupon.CouponPageItemRespVO;
 import com.qiji.cps.module.promotion.controller.admin.coupon.vo.coupon.CouponPageReqVO;
+import com.qiji.cps.module.promotion.controller.admin.coupon.vo.coupon.CouponRespVO;
 import com.qiji.cps.module.promotion.controller.admin.coupon.vo.coupon.CouponSendReqVO;
 import com.qiji.cps.module.promotion.convert.coupon.CouponConvert;
 import com.qiji.cps.module.promotion.dal.dataobject.coupon.CouponDO;
@@ -61,6 +63,15 @@ public class CouponController {
         pageResulVO.getList().forEach(itemRespVO -> MapUtils.findAndThen(userMap, itemRespVO.getUserId(),
                 userRespDTO -> itemRespVO.setNickname(userRespDTO.getNickname())));
         return success(pageResulVO);
+    }
+
+    @GetMapping("/get")
+    @Operation(summary = "获得优惠劵")
+    @Parameter(name = "id", description = "编号", required = true)
+    @PreAuthorize("@ss.hasPermission('promotion:coupon:query')")
+    public CommonResult<CouponRespVO> getCoupon(@RequestParam("id") Long id) {
+        CouponDO coupon = couponService.getCoupon(id);
+        return success(BeanUtils.toBean(coupon, CouponRespVO.class));
     }
 
     @PostMapping("/send")

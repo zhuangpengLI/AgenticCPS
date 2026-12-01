@@ -1,9 +1,9 @@
 package com.qiji.cps.module.ai.controller.admin.model.vo.chatRole;
 
 import com.qiji.cps.module.ai.dal.dataobject.model.AiModelDO;
-import com.fhs.core.trans.anno.Trans;
-import com.fhs.core.trans.constant.TransType;
-import com.fhs.core.trans.vo.VO;
+import org.dromara.core.trans.anno.Trans;
+import org.dromara.core.trans.constant.TransType;
+import org.dromara.core.trans.vo.VO;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
 
@@ -60,6 +60,8 @@ public class AiChatRoleRespVO implements VO {
     @Schema(description = "引用的 MCP Client 名字列表", example = "filesystem")
     private List<String> mcpClientNames;
     private List<Long> skillIds;
+    @Schema(description = "绑定的文件型技能包编号")
+    private List<Long> packageSkillIds;
     private Long mcpPolicyId;
     private String riskLevel;
     private Integer version;

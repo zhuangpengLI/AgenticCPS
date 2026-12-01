@@ -48,4 +48,28 @@ public class CpsGoodsSquareMetaRespVO {
     @Schema(description = "筛选项")
     private List<CpsGoodsSquareMetaItemRespVO> filterOptions;
 
+    @Schema(description = "该供应商是否支持转链能力")
+    private Boolean supportsPromotionLink;
+
+    @Schema(description = "该供应商是否支持图片搜商品")
+    private Boolean supportsImageSearch;
+
+    @Schema(description = "该供应商是否支持真实上游榜单")
+    private Boolean supportsVendorRanking;
+
+    @Schema(description = "该供应商是否支持搜索联想词")
+    private Boolean supportsSuggestions;
+
+    @Schema(description = "热词数据来源")
+    private String hotKeywordsSource;
+
+    @Schema(description = "分类数据来源")
+    private String categoriesSource;
+
+    @Schema(description = "热词是否回退到平台预设默认值")
+    private Boolean usingDefaultHotKeywords;
+
+    @Schema(description = "分类是否回退到平台预设默认值")
+    private Boolean usingDefaultCategories;
+
 }

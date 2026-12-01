@@ -10,7 +10,7 @@ import jakarta.annotation.Resource;
 /**
  * 交易订单的自动过期 Job
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @Component
 public class TradeOrderAutoCancelJob implements JobHandler {

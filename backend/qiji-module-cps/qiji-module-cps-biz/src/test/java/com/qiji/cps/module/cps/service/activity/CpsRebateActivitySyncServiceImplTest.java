@@ -1,6 +1,7 @@
 package com.qiji.cps.module.cps.service.activity;
 
 import com.qiji.cps.module.cps.client.CpsPlatformClientFactory;
+import com.qiji.cps.module.cps.client.official.taobao.TaobaoOfficialVendorClient;
 import com.qiji.cps.module.cps.client.dataoke.DtkActivityVendorClient;
 import com.qiji.cps.module.cps.client.dto.CpsThirdPartyActivity;
 import com.qiji.cps.module.cps.client.dto.CpsThirdPartyActivityRequest;
@@ -56,10 +57,26 @@ class CpsRebateActivitySyncServiceImplTest {
     private DtkActivityVendorClient dtkActivityVendorClient;
 
     @Mock
+    private TaobaoOfficialVendorClient taobaoOfficialVendorClient;
+
+    @Mock
     private CpsPlatformClientFactory platformClientFactory;
 
     @Mock
     private CpsRebateActivityMapper activityMapper;
+
+    @Test
+    void haodankuSkipsExpiredUpstreamRowsWithoutDatabaseWrites() {
+        when(hdkActivityClient.fetchCategories()).thenReturn(List.of(
+                HdkActivityCategory.builder().catId(7).name("淘宝闪购").build()));
+        when(hdkActivityClient.fetchActivities(any())).thenReturn(HdkActivityPage.builder().countPage(1)
+                .items(List.of(HdkActivityItem.builder().id("expired").platform("7").activityId("7")
+                        .endTime("2000-01-01 00:00:00").build())).build());
+        var result = service.syncHaodankuActivities(CpsRebateActivitySyncRequest.builder().build());
+        assertEquals(1, result.getSkippedCount());
+        assertEquals(0, result.getInsertedCount());
+        org.mockito.Mockito.verifyNoInteractions(activityMapper);
+    }
 
     @Test
     @DisplayName("syncHaodankuActivities - 按平台分类分页同步并插入好单库活动")
@@ -256,20 +273,9 @@ class CpsRebateActivitySyncServiceImplTest {
                         .build());
         when(activityMapper.selectBySourceTypeAndExternalActivityId("dataoke", "dtk:10001")).thenReturn(null);
 
-        when(haodankuActivityVendorClient.getVendorCode()).thenReturn("haodanku");
-        when(haodankuActivityVendorClient.fetchActivities(any(CpsThirdPartyActivityRequest.class), eq(null)))
-                .thenReturn(CpsThirdPartyPage.<CpsThirdPartyActivity>builder()
-                        .list(List.of(CpsThirdPartyActivity.builder()
-                                .sourceType("haodanku")
-                                .externalActivityId("hdk:7")
-                                .activityName("好单库外卖活动")
-                                .activityType("外卖")
-                                .platformCode("meituan")
-                                .billingType("CPS")
-                                .jumpType("url")
-                                .jumpUrl("https://example.com/hdk")
-                                .build()))
-                        .build());
+        when(taobaoOfficialVendorClient.getVendorCode()).thenReturn("official");
+        when(taobaoOfficialVendorClient.getPlatformCode()).thenReturn("taobao");
+        when(platformClientFactory.getVendorConfig("official", "taobao")).thenReturn(null);
         CpsRebateActivitySyncResult result = service.syncThirdPartyActivities(CpsRebateActivitySyncRequest.builder()
                 .vendorCode("all")
                 .platformCode("taobao")
@@ -282,7 +288,7 @@ class CpsRebateActivitySyncServiceImplTest {
         assertEquals(0, result.getUpdatedCount());
         assertEquals(1, result.getSkippedCount());
         verify(dtkActivityVendorClient).fetchActivities(any(CpsThirdPartyActivityRequest.class), eq(dataokeConfig));
-        verify(haodankuActivityVendorClient).fetchActivities(any(CpsThirdPartyActivityRequest.class), eq(null));
+        verify(haodankuActivityVendorClient, never()).fetchActivities(any(), any());
         verify(activityMapper, never()).selectBySourceTypeAndExternalActivityId("haodanku", "hdk:7");
     }
 
@@ -316,7 +322,7 @@ class CpsRebateActivitySyncServiceImplTest {
                                 .jumpType("search")
                                 .searchKeyword("618")
                                 .startTime(LocalDateTime.of(2026, 6, 1, 0, 0))
-                                .endTime(LocalDateTime.of(2026, 6, 30, 23, 59))
+                                .endTime(LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).plusDays(30))
                                 .build()))
                         .build());
         when(activityMapper.selectBySourceTypeAndExternalActivityId("dataoke", "dtk:10001")).thenReturn(null);

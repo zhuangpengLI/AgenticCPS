@@ -385,6 +385,12 @@ public class DtkSelectionLibraryClient {
                 "price"));
         goods.setCouponPrice(firstDecimal(item, "ticketPrice", "ticket_price", "couponAmount", "couponPriceValue"));
         goods.setCommissionRate(firstDecimal(item, "commission", "commissionRate"));
+        java.math.BigDecimal commissionAmount = firstDecimal(item, "commissionAmount");
+        if (commissionAmount == null && goods.getActualPrice() != null && goods.getCommissionRate() != null) {
+            commissionAmount = goods.getActualPrice().multiply(goods.getCommissionRate())
+                    .divide(java.math.BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP);
+        }
+        goods.setCommissionAmount(commissionAmount);
         goods.setMonthSales(firstLong(item, "monthSales", "sales", "month_sales", 0L));
         goods.setShopName(firstText(item, "storeName", "shopName", "sellerName"));
         goods.setItemLink(firstText(item, "goodsLink", "itemLink", "url", "urls", "link"));

@@ -2,6 +2,7 @@ package com.qiji.cps.module.cps.service.goods;
 
 import com.qiji.cps.module.cps.client.CpsPlatformClient;
 import com.qiji.cps.module.cps.client.CpsPlatformClientFactory;
+import com.qiji.cps.module.cps.client.CpsVendorRouteContext;
 import com.qiji.cps.module.cps.client.dto.*;
 import com.qiji.cps.module.cps.dal.dataobject.adzone.CpsAdzoneDO;
 import com.qiji.cps.module.cps.dal.dataobject.platform.CpsPlatformDO;
@@ -32,6 +33,7 @@ import static com.qiji.cps.module.cps.enums.CpsErrorCodeConstants.ADZONE_CONFIG_
 @Slf4j
 @Service
 public class CpsGoodsServiceImpl implements CpsGoodsService {
+    @jakarta.annotation.Resource private CpsPromotionAttributionService promotionAttributionService;
 
     private final CpsPlatformClientFactory platformClientFactory;
 
@@ -162,16 +164,36 @@ public class CpsGoodsServiceImpl implements CpsGoodsService {
         linkRequest.setGoodsId(goodsId);
         linkRequest.setGoodsSign(goodsSign);
         linkRequest.setAdzoneId(adzoneContext.adzoneId());
+        linkRequest.setDefaultAdzone(adzoneContext.defaultAdzone());
         linkRequest.setOriginalContent(originalContent);
         linkRequest.setPropagateVendorError(propagateVendorError);
-        // 将 memberId 作为外部用户标识，用于订单归因
+        if (CpsVendorRouteContext.isStrict()) {
+            linkRequest.setStrictVendor(Boolean.TRUE);
+        }
+        String vendor = platformClientFactory.resolveActiveVendorCode(platformCode);
+        String trackingToken = memberId!=null && CpsPromotionAttributionService.supports(platformCode,vendor)
+                ? promotionAttributionService.newToken() : null;
+        // Platform fields receive opaque, registered identifiers rather than raw member IDs.
         if (memberId != null) {
-            String attributionId = String.valueOf(memberId);
+            String attributionId = trackingToken!=null ? trackingToken : String.valueOf(memberId);
             linkRequest.setExternalId(attributionId);
             applyAttributionParams(platformCode, adzoneContext.adzone(), linkRequest, attributionId);
+            if (trackingToken!=null && "meituan".equals(platformCode)) linkRequest.setAdzoneId(trackingToken);
         }
 
-        return client.generatePromotionLink(linkRequest);
+        CpsPromotionLinkResult result = client.generatePromotionLink(linkRequest);
+        if (trackingToken != null && result != null) {
+            String actualVendor = StringUtils.hasText(result.getActualVendorCode()) ? result.getActualVendorCode() : vendor;
+            String actualAdzoneId = StringUtils.hasText(result.getActualAdzoneId()) ? result.getActualAdzoneId() : linkRequest.getAdzoneId();
+            if (CpsPromotionAttributionService.supports(platformCode, actualVendor)) {
+                Long recordId = promotionAttributionService.record(memberId, platformCode, actualVendor, goodsId,
+                        actualAdzoneId, trackingToken, result);
+                if (recordId != null) {
+                    result.setAttributionRecordId(recordId);
+                }
+            }
+        }
+        return result;
     }
 
     @Override
@@ -180,19 +202,36 @@ public class CpsGoodsServiceImpl implements CpsGoodsService {
         return resolvePromotionAdzone(platformCode, memberId, adzoneId, platform).adzoneId();
     }
 
+    @Override
+    public String resolvePromotionAdzoneId(String platformCode, Long memberId, String adzoneId, String vendorCode) {
+        return platformClientFactory.withVendorCode(vendorCode,
+                () -> resolvePromotionAdzoneId(platformCode, memberId, adzoneId));
+    }
+
     private PromotionAdzoneContext resolvePromotionAdzone(String platformCode, Long memberId, String adzoneId,
                                                           CpsPlatformDO platform) {
         if (StringUtils.hasText(adzoneId)) {
-            return new PromotionAdzoneContext(adzoneId, null);
+            if (memberId != null && "taobao".equalsIgnoreCase(platformCode)) {
+                CpsAdzoneDO memberAdzone = adzoneService.getMemberAdzone(platformCode, memberId);
+                if (memberAdzone != null && adzoneId.trim().equals(memberAdzone.getAdzoneId())) {
+                    validateStoredMemberAdzone(memberAdzone);
+                    return new PromotionAdzoneContext(memberAdzone.getAdzoneId(), memberAdzone, false);
+                }
+            }
+            return new PromotionAdzoneContext(adzoneId, null, false);
         }
         if (memberId != null) {
             CpsAdzoneDO memberAdzone = adzoneService.getMemberAdzone(platformCode, memberId);
             if (memberAdzone != null && StringUtils.hasText(memberAdzone.getAdzoneId())) {
                 validateStoredMemberAdzone(memberAdzone);
-                return new PromotionAdzoneContext(memberAdzone.getAdzoneId(), memberAdzone);
+                return new PromotionAdzoneContext(memberAdzone.getAdzoneId(), memberAdzone, false);
             }
         }
-        return new PromotionAdzoneContext(platform.getDefaultAdzoneId(), null);
+        CpsVendorConfig activeVendorConfig = platformClientFactory.getActiveVendorConfig(platformCode);
+        String defaultAdzoneId = activeVendorConfig != null && StringUtils.hasText(activeVendorConfig.getDefaultAdzoneId())
+                ? activeVendorConfig.getDefaultAdzoneId()
+                : platform.getDefaultAdzoneId();
+        return new PromotionAdzoneContext(defaultAdzoneId, null, true);
     }
 
     private void validateStoredMemberAdzone(CpsAdzoneDO adzone) {
@@ -225,7 +264,7 @@ public class CpsGoodsServiceImpl implements CpsGoodsService {
         }
     }
 
-    private record PromotionAdzoneContext(String adzoneId, CpsAdzoneDO adzone) {
+    private record PromotionAdzoneContext(String adzoneId, CpsAdzoneDO adzone, boolean defaultAdzone) {
     }
 
     // ==================== 私有方法 ====================

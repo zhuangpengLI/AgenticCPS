@@ -21,6 +21,8 @@ public interface CpsRebateActivityService {
 
     void deleteActivity(Long id);
 
+    int deleteExpiredActivities();
+
     CpsRebateActivityDO getActivity(Long id);
 
     PageResult<CpsRebateActivityDO> getActivityPage(CpsRebateActivityPageReqVO pageReqVO);

@@ -5,6 +5,7 @@ export interface UserVO {
   username: string
   nickname: string
   deptId: number
+  deptName?: string
   postIds: string[]
   email: string
   mobile: string
@@ -78,4 +79,11 @@ export const updateUserStatus = (id: number, status: number) => {
 // 获取用户精简信息列表
 export const getSimpleUserList = (): Promise<UserVO[]> => {
   return request.get({ url: '/system/user/simple-list' })
+}
+
+/** 使用已有精简接口回显选中用户，不请求当前后端尚未提供的 /list。 */
+export const getUserList = async (ids: number[]): Promise<UserVO[]> => {
+  if (ids.length === 0) return []
+  const selectedIds = new Set(ids.map(String))
+  return (await getSimpleUserList()).filter((user) => selectedIds.has(String(user.id)))
 }

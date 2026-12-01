@@ -16,7 +16,7 @@ validate_artifacts() {
     "frontend/mall-h5/index.html" \
     "mysql/init/00-ruoyi-vue-pro.sql" \
     "mysql/init/05-quartz.sql" \
-    "mysql/init/10-cps-all-in-one.sql" \
+    "mysql/init/10-cps-all.sql" \
     "mysql/init/15-ai-all.sql"; do
     if [[ ! -f "${artifact}" ]]; then
       echo "缺少部署文件: ${artifact}" >&2

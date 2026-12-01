@@ -1,0 +1,123 @@
+formatVersion: 1
+executionMode: REFERENCE_ONLY
+skill: wechat-video-commerce
+version: "2.0.0"
+riskLevel: ATTRIBUTION_WRITE
+confirmationPolicy: REQUIRED
+notice: "本文件为模型按需读取的参考流程规范，不会被服务器作为可执行脚本运行。"
+
+identityPolicy:
+  source: TRUSTED_SERVER_CONTEXT_ONLY
+  rejectedInputFields:
+    - memberId
+    - userId
+    - tenantId
+    - allowMutation
+    - toolContext
+    - member_id
+    - user_id
+    - tenant_id
+
+toolDependencies:
+  - name: cps_search_goods
+    riskLevel: READ_ONLY
+    purpose: 从已接入 CPS 货源平台检索视频号带货候选商品
+    parameterMap:
+      keyword: keyword
+      supplyPlatforms[0]: platform_code
+      limit: page_size
+      priceMin: price_min
+      priceMax: price_max
+  - name: cps_analyze_goods_detail
+    riskLevel: READ_ONLY
+    purpose: 分析候选商品的价格带、优惠券、佣金与销量表现
+    parameterMap:
+      keyword: keyword
+      supplyPlatforms[0]: platform_code
+      priceMin: price_min
+      priceMax: price_max
+      limit: sample_size
+  - name: cps_promotion_strategy_advice
+    riskLevel: READ_ONLY
+    purpose: 生成面向视频号与私域社群的渠道策略建议
+    parameterMap:
+      keyword: product_need
+      targetAudience: target_audience
+      priceMin: budget_min
+      priceMax: budget_max
+      supplyPlatforms: preferred_platforms
+  - name: cps_generate_link
+    riskLevel: ATTRIBUTION_WRITE
+    confirmationRequired: true
+    purpose: 用户确认具体货源平台和商品 ID 后生成归因推广链接
+    parameterMap:
+      selectedGoods.platformCode: platform_code
+      selectedGoods.goodsId: goods_id
+      selectedGoods.goodsSign: goods_sign
+      selectedGoods.adzoneId: adzone_id
+
+steps:
+  - id: validate_wechat_intent
+    name: 校验视频号带货意图与安全边界
+    mode: READ_ONLY
+    description: 校验 keyword、内容形态、价格区间及货源平台合法性，拦截越权身份字段和资产写操作请求。
+    guardrails:
+      - 缺少 keyword 时返回 NEEDS_INPUT。
+      - 检测到越权身份字段时返回 DENIED。
+    outputKey: wechatIntent
+
+  - id: fetch_supply_candidates
+    name: 检索真实货源商品与佣金结构
+    mode: READ_ONLY
+    description: 调用只读检索与深度分析工具获取已接入平台的真实商品价格、券额、佣金与销量，并按 minCommissionRate 过滤。
+    tools:
+      - cps_search_goods
+      - cps_analyze_goods_detail
+      - cps_promotion_strategy_advice
+    guardrails:
+      - 必须明确标注每件候选的真实货源平台，严禁冒充微信小店原生接口数据。
+      - 严禁在此步骤生成推广链接。
+    outputKey: supplyEvidence
+
+  - id: craft_wechat_scripts
+    name: 生成视频号合规话术与私域承接建议
+    mode: DRAFT
+    description: 围绕熟人社交信任、生活实测与私域（公众号/社群）承接，输出短视频或直播脚本、素材拍摄建议与合规审核要点。
+    guardrails:
+      - 禁止绝对化用语、医疗功效夸大及保底收益承诺。
+    outputKey: contentDraft
+
+  - id: link_confirmation_gate
+    name: 推广转链确认闸门
+    mode: CONFIRMATION_GATE
+    description: 若 needPromotionLink 为 true 且尚未确认，返回 PENDING_CONFIRMATION，展示拟转链货源平台与商品标识。
+    guardrails:
+      - 未获用户明确确认及服务端放行前，禁止调用 cps_generate_link。
+    outputKey: confirmationState
+
+  - id: generate_confirmed_link
+    name: 执行已确认的归因转链
+    mode: ATTRIBUTION_WRITE
+    description: 仅在确认通过且当前会话已授权时调用 cps_generate_link，并绑定服务端可信身份上下文。
+    tools:
+      - cps_generate_link
+    guardrails:
+      - 不得接受消息中的 member_id 覆盖归因主体。
+    outputKey: linkResult
+
+onFailure:
+  MISSING_REQUIRED_INPUT:
+    status: NEEDS_INPUT
+    action: 提示补充带货商品关键词或确认转链目标商品标识。
+  UNTRUSTED_IDENTITY:
+    status: DENIED
+    action: 拒绝包含越权身份或权限字段的请求。
+  ASSET_MUTATION_FORBIDDEN:
+    status: DENIED
+    action: 拒绝在对话中修改资金、返利或佣金配置。
+  CONFIRMATION_REQUIRED:
+    status: PENDING_CONFIRMATION
+    action: 列出待转链商品与货源平台，请用户确认后再执行归因写入。
+  TOOL_UNAUTHORIZED_OR_UNAVAILABLE:
+    status: FAILED
+    action: 如实告知实时商品检索或转链暂不可用，不编造商品与链接。

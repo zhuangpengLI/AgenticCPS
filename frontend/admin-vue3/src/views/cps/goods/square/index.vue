@@ -20,11 +20,19 @@
                 class="image-search-upload"
                 :show-file-list="false"
                 :auto-upload="false"
+                :disabled="!canImageSearch"
                 :on-change="handleImageFileChange"
                 accept="image/png,image/jpeg,image/webp"
               >
-                <el-tooltip content="图片搜商品" placement="top">
-                  <el-button class="search-action-btn" :loading="imageSearchLoading">
+                <el-tooltip
+                  :content="canImageSearch ? '图片搜商品' : '当前平台/供应商不支持图片搜商品（仅淘宝大淘客支持）'"
+                  placement="top"
+                >
+                  <el-button
+                    class="search-action-btn"
+                    :disabled="!canImageSearch"
+                    :loading="imageSearchLoading"
+                  >
                     <Icon icon="ep:picture" />
                   </el-button>
                 </el-tooltip>
@@ -75,10 +83,10 @@
           clearable
           filterable
           :loading="vendorLoading"
-          placeholder="默认供应商"
+          placeholder="自动路由（平台默认）"
           @change="handleVendorChange"
         >
-          <el-option label="默认供应商" value="" />
+          <el-option label="自动路由（平台默认）" value="" />
           <el-option
             v-for="item in vendorOptions"
             :key="item.vendorCode"
@@ -183,12 +191,12 @@
         </el-button>
       </div>
       <div class="selection-card ranking-card">
-        <span class="selection-label">爆品榜单</span>
+        <span class="selection-label">{{ metaInfo?.supportsVendorRanking ? '榜单与筛选' : '快捷筛选' }}</span>
         <el-tag
-          v-for="item in rankingOptions"
+          v-for="item in visibleRankingOptions"
           :key="item.value"
           class="clickable-tag"
-          :type="queryParams.activityTag === item.value ? 'warning' : 'info'"
+          :type="queryParams.activityTag === item.value || queryParams.activityTag === item.sourceCode ? 'warning' : 'info'"
           effect="plain"
           @click="selectRanking(item)"
         >
@@ -347,7 +355,7 @@
     <div class="results-toolbar">
       <div class="result-summary">
         <b>{{ resultSummaryText }}</b>
-        <span>{{ platformLabel(queryParams.platformCode) }} · {{ vendorLabel(queryParams.vendorCode || metaInfo?.vendorCode) }}</span>
+        <span>{{ routeExecutionSummaryText }}</span>
       </div>
       <div class="result-actions">
         <el-button @click="loadTopKeywords">
@@ -359,7 +367,18 @@
       </div>
     </div>
 
-    <el-empty v-if="!loading && goodsList.length === 0" description="暂无商品" />
+    <el-alert
+      v-if="!loading && goodsList.length === 0 && emptyReasonText"
+      class="mb-12px"
+      type="warning"
+      :title="`上游接口未返回商品：${emptyReasonText}`"
+      show-icon
+      :closable="false"
+    />
+    <el-empty
+      v-if="!loading && goodsList.length === 0"
+      :description="emptyReasonText ? `暂无商品（${emptyReasonText}）` : '暂无商品'"
+    />
     <div v-else v-loading="loading" class="goods-grid">
       <div v-for="item in goodsList" :key="`${item.platformCode}:${item.goodsId}`" class="goods-card">
         <button
@@ -423,9 +442,18 @@
                 <Icon icon="ep:link" />
               </el-button>
             </el-tooltip>
-            <el-button type="primary" @click="openLinkDialog(item)">
-              <Icon icon="ep:connection" class="mr-5px" /> 转链
-            </el-button>
+            <el-tooltip
+              :content="canGenerateLinkForCard ? '生成推广链接' : '当前指定供应商不支持直接转链，请切回自动路由或更换供应商'"
+              placement="top"
+            >
+              <el-button
+                type="primary"
+                :disabled="!canGenerateLinkForCard"
+                @click="openLinkDialog(item)"
+              >
+                <Icon icon="ep:connection" class="mr-5px" /> 转链
+              </el-button>
+            </el-tooltip>
           </div>
         </div>
       </div>
@@ -439,7 +467,8 @@
   </ContentWrap>
 
   <el-dialog v-model="linkVisible" title="生成推广内容" width="720px">
-    <el-form ref="linkFormRef" :model="linkForm" :rules="linkFormRules" label-width="100px">
+    <DefaultAttributionMemberBanner compact />
+    <el-form ref="linkFormRef" :model="linkForm" label-width="100px">
       <el-form-item label="商品">
         <div class="min-w-0">
           <div class="font-600">{{ selectedGoods?.title || '-' }}</div>
@@ -448,27 +477,6 @@
             {{ vendorLabel(linkForm.vendorCode) }}
           </div>
         </div>
-      </el-form-item>
-      <el-form-item label="会员" prop="memberId">
-        <el-select
-          v-model="linkForm.memberId"
-          placeholder="搜索手机号、昵称或姓名"
-          clearable
-          filterable
-          remote
-          reserve-keyword
-          class="w-full"
-          :remote-method="searchMemberOptions"
-          :loading="memberLoading"
-          @visible-change="handleMemberDropdownVisible"
-        >
-          <el-option
-            v-for="item in memberOptions"
-            :key="item.id"
-            :label="formatMemberLabel(item)"
-            :value="item.id"
-          />
-        </el-select>
       </el-form-item>
       <el-form-item label="推广位">
         <el-select
@@ -493,7 +501,7 @@
       v-if="linkResult"
       class="mt-16px"
       :type="linkResult.linkStatus === 'SUCCESS' ? 'success' : 'warning'"
-      :title="linkResult.linkMessage || linkResult.linkStatus"
+      :title="linkResultSummaryText"
       show-icon
       :closable="false"
     />
@@ -526,7 +534,7 @@
 
 <script setup lang="ts">
 import { useClipboard } from '@vueuse/core'
-import type { FormInstance, FormRules, UploadFile } from 'element-plus'
+import type { FormInstance, UploadFile } from 'element-plus'
 import { CpsAdzoneApi, type CpsAdzoneVO } from '@/api/cps/adzone'
 import { CpsApiVendorApi, VENDOR_CODE_OPTIONS, type CpsApiVendorVO } from '@/api/cps/apiVendor'
 import { CpsPlatformApi, type CpsPlatformVO } from '@/api/cps/platform'
@@ -541,7 +549,7 @@ import {
   type CpsGoodsSquareSearchReqVO
 } from '@/api/cps/goodsSquare'
 import { CpsSelectionThemeApi } from '@/api/cps/selectionTheme'
-import { getUserPage, type UserVO } from '@/api/member/user/index'
+import DefaultAttributionMemberBanner from '@/views/cps/components/DefaultAttributionMemberBanner.vue'
 
 defineOptions({ name: 'CpsGoodsSquare' })
 
@@ -555,7 +563,6 @@ const loading = ref(false)
 const metaLoading = ref(false)
 const vendorLoading = ref(false)
 const adzoneLoading = ref(false)
-const memberLoading = ref(false)
 const imageSearchLoading = ref(false)
 const showAdvancedFilter = ref(false)
 const goodsList = ref<CpsGoodsSquareGoodsVO[]>([])
@@ -564,17 +571,29 @@ const metaInfo = ref<CpsGoodsSquareMetaRespVO>()
 const platformOptions = ref<CpsPlatformVO[]>([])
 const vendorOptions = ref<CpsApiVendorVO[]>([])
 const adzoneOptions = ref<CpsAdzoneVO[]>([])
-const memberOptions = ref<UserVO[]>([])
 const hotKeywordOptions = ref<CpsGoodsSquareMetaItemVO[]>([])
 const searchSuggestionOptions = ref<CpsGoodsSquareMetaItemVO[]>([])
 const goodsSquareThemeOptions = ref<CpsGoodsSquareMetaItemVO[]>([])
 const selectedThemeCode = ref('')
 const visibleThemeOptions = computed(() => goodsSquareThemeOptions.value.slice(0, 8))
 const hotKeywordPage = ref(0)
+const lastSearchMeta = ref<{
+  platformCode?: string
+  requestedVendorCode?: string
+  actualVendorCode?: string
+  routeMode?: string
+  fallbackUsed?: boolean
+  fallbackReason?: string
+}>()
+let requestSeq = 0
+let suggestionSeq = 0
 const visibleHotKeywords = computed(() => {
   const all = displayHotKeywords.value
   if (!all.length) return []
   const pageSize = 12
+  if (all.length <= pageSize) {
+    return all
+  }
   const start = (hotKeywordPage.value * pageSize) % all.length
   const end = start + pageSize
   if (end <= all.length) {
@@ -583,6 +602,7 @@ const visibleHotKeywords = computed(() => {
   return [...all.slice(start), ...all.slice(0, end - all.length)]
 })
 const rotateHotKeywords = () => {
+  if (displayHotKeywords.value.length <= 12) return
   hotKeywordPage.value++
 }
 let suggestionTimer: ReturnType<typeof setTimeout> | undefined
@@ -629,13 +649,37 @@ const SEARCH_FIELD_OPTIONS = [
 ]
 
 const rankingOptions = [
-  { value: 'top', label: '爆品榜单', sortType: 0, keyword: '爆款', sourceCode: 'RANKING' },
-  { value: 'two-hour-hot', label: '2小时热销榜', sortType: 1, keyword: '热销', sourceCode: 'HOT_SALE_RANK' },
-  { value: 'must-promote', label: '必推榜', sortType: 4, keyword: '高佣' },
-  { value: 'day-hot', label: '全天热销榜', sortType: 1, keyword: '销量' },
-  { value: 'new-potential', label: '新品潜力榜', sortType: 6, keyword: '新品' },
-  { value: 'hot-push', label: '热推榜', sortType: 5, keyword: '领券' }
+  { value: 'top', label: '爆品榜单', sortType: 0, keyword: '爆款', sourceCode: 'RANKING', vendorOnly: true },
+  { value: 'two-hour-hot', label: '实时热销榜', sortType: 1, keyword: '热销', sourceCode: 'HOT_SALE_RANK', vendorOnly: true },
+  { value: 'must-promote', label: '高佣优选', sortType: 4, keyword: '高佣', vendorOnly: false },
+  { value: 'day-hot', label: '销量优选', sortType: 1, keyword: '销量', vendorOnly: false },
+  { value: 'new-potential', label: '新品优选', sortType: 6, keyword: '新品', vendorOnly: false },
+  { value: 'hot-push', label: '领券优选', sortType: 5, keyword: '领券', vendorOnly: false }
 ]
+
+const visibleRankingOptions = computed(() => {
+  if (metaInfo.value?.supportsVendorRanking) {
+    return rankingOptions
+  }
+  return rankingOptions.filter((item) => !item.vendorOnly)
+})
+
+const canImageSearch = computed(() => {
+  if (metaInfo.value && metaInfo.value.supportsImageSearch !== undefined) {
+    return Boolean(metaInfo.value.supportsImageSearch)
+  }
+  return queryParams.platformCode === 'taobao' && (!queryParams.vendorCode || queryParams.vendorCode === 'dataoke')
+})
+
+const canGenerateLinkForCard = computed(() => {
+  if (!queryParams.vendorCode) {
+    return true
+  }
+  if (metaInfo.value && metaInfo.value.supportsPromotionLink === false) {
+    return false
+  }
+  return true
+})
 
 const linkVisible = ref(false)
 const linkLoading = ref(false)
@@ -646,14 +690,10 @@ const linkForm = reactive<CpsGoodsSquareLinkReqVO>({
   platformCode: '',
   goodsId: '',
   goodsSign: undefined,
-  memberId: undefined as unknown as number,
   adzoneId: undefined,
   vendorCode: undefined,
   title: '',
   originalContent: ''
-})
-const linkFormRules = reactive<FormRules>({
-  memberId: [{ required: true, message: '请选择会员', trigger: 'change' }]
 })
 
 const fallbackPlatformOptions: CpsPlatformVO[] = [
@@ -692,9 +732,16 @@ const categorySegmentOptions = computed(() => {
   }
   return defaultCategories
 })
-const displayHotKeywords = computed(() =>
-  hotKeywordOptions.value.length > 0 ? hotKeywordOptions.value : metaInfo.value?.hotKeywords || []
-)
+const displayHotKeywords = computed(() => {
+  const source = hotKeywordOptions.value.length > 0 ? hotKeywordOptions.value : metaInfo.value?.hotKeywords || []
+  const seen = new Set<string>()
+  return source.filter((item) => {
+    const key = (item.label || item.value || '').trim()
+    if (!key || seen.has(key)) return false
+    seen.add(key)
+    return true
+  })
+})
 const linkRows = computed(() => [
   { label: '短链', value: linkResult.value?.shortUrl || '' },
   { label: '长链', value: linkResult.value?.longUrl || '' },
@@ -706,6 +753,55 @@ const resultSummaryText = computed(() => {
   if (loading.value) return '正在搜索商品'
   if (total.value > 0) return `找到 ${total.value} 个商品`
   return goodsList.value.length > 0 ? `展示 ${goodsList.value.length} 个商品` : '暂无商品结果'
+})
+const emptyReasonText = computed(() => {
+  const reason = lastSearchMeta.value?.fallbackReason?.trim()
+  if (!reason) return ''
+  const reasonMap: Record<string, string> = {
+    VENDOR_UNAVAILABLE: '当前平台暂无可用的供应商配置，请前往联盟配置检查',
+    VENDOR_RANKING_UNSUPPORTED: '当前平台或供应商不支持榜单接口，请切换为关键词搜索',
+    PRIMARY_CAPABILITY_UNSUPPORTED: '当前供应商未开通商品搜索能力',
+    PRIMARY_SEARCH_ERROR: '主供应商商品搜索调用异常',
+    PRIMARY_EMPTY_RECALL: '上游接口返回空结果'
+  }
+  return reasonMap[reason] || reason
+})
+const routeExecutionSummaryText = computed(() => {
+  const platform = platformLabel(lastSearchMeta.value?.platformCode || queryParams.platformCode)
+  const routeMode = lastSearchMeta.value?.routeMode
+  if (routeMode === 'LOCAL_THEME') {
+    const vendorFilter = lastSearchMeta.value?.requestedVendorCode
+      ? ` · 按来源筛选：${vendorLabel(lastSearchMeta.value.requestedVendorCode)}`
+      : ''
+    return `${platform} · 本地选品库快照${vendorFilter}`
+  }
+  const actual = vendorLabel(lastSearchMeta.value?.actualVendorCode || queryParams.vendorCode || metaInfo.value?.vendorCode)
+  if (lastSearchMeta.value?.fallbackUsed) {
+    const requested = vendorLabel(lastSearchMeta.value.requestedVendorCode || queryParams.vendorCode)
+    return `${platform} · 请求：${requested} · 实际执行：${actual}（自动回退）`
+  }
+  if (routeMode === 'STRICT' || queryParams.vendorCode) {
+    return `${platform} · 严格指定：${actual}`
+  }
+  return `${platform} · 自动路由（实际：${actual}）`
+})
+const linkResultSummaryText = computed(() => {
+  if (!linkResult.value) return ''
+  const base = linkResult.value.linkMessage || linkResult.value.linkStatus
+  if (linkResult.value.linkStatus !== 'SUCCESS') return base
+  const parts = [base]
+  if (linkResult.value.actualVendorCode) {
+    const fallback = linkResult.value.fallbackUsed
+      ? `（请求 ${vendorLabel(linkResult.value.requestedVendorCode)} 回退）`
+      : ''
+    parts.push(`实际执行：${vendorLabel(linkResult.value.actualVendorCode)}${fallback}`)
+  }
+  if (linkResult.value.attributedMemberId) {
+    parts.push(
+      `归因会员：${linkResult.value.attributedMemberNickname || linkResult.value.attributedMemberId} (ID: ${linkResult.value.attributedMemberId})`
+    )
+  }
+  return parts.join(' · ')
 })
 const isSelectionThemeCode = (value?: string) =>
   Boolean(value && goodsSquareThemeOptions.value.some((item) => item.value === value))
@@ -770,35 +866,90 @@ const activeFilterChips = computed(() => {
   return chips
 })
 
-const getGoodsList = async () => {
+const clearPendingSuggestions = () => {
+  if (suggestionTimer) {
+    clearTimeout(suggestionTimer)
+    suggestionTimer = undefined
+  }
+  suggestionSeq++
+  searchSuggestionOptions.value = []
+}
+
+const closeLinkDialogAndReset = () => {
+  linkVisible.value = false
+  selectedGoods.value = undefined
+  linkResult.value = undefined
+}
+
+const clearTaobaoOnlyFilters = () => {
+  queryParams.hotRankMin = undefined
+  queryParams.couponExpireDays = undefined
+  queryParams.tmallOnly = undefined
+  queryParams.haitaoOnly = undefined
+  queryParams.goldSellerOnly = undefined
+  queryParams.tchaoshiOnly = undefined
+  queryParams.juhuasuanOnly = undefined
+  queryParams.taoqianggouOnly = undefined
+  queryParams.inspectedGoodsOnly = undefined
+  queryParams.freeshipRemoteDistrict = undefined
+  queryParams.shopType = undefined
+  queryParams.goodsPerformance = undefined
+  queryParams.commercialOnly = undefined
+  queryParams.preSaleOnly = undefined
+}
+
+const getGoodsList = async (seqOverride?: number) => {
+  const seq = seqOverride ?? ++requestSeq
+  const snapshot: CpsGoodsSquareSearchReqVO = {
+    ...queryParams,
+    vendorCode: queryParams.vendorCode || undefined
+  }
+  const useTheme = isSelectionThemeCode(snapshot.activityTag)
   loading.value = true
   try {
-    const data = isSelectionThemeCode(queryParams.activityTag)
+    const data = useTheme
       ? await CpsGoodsSquareApi.getSelectionThemeGoods({
-          ...queryParams,
-          themeCode: queryParams.activityTag!
+          ...snapshot,
+          themeCode: snapshot.activityTag!
         })
-      : await CpsGoodsSquareApi.searchGoods({ ...queryParams })
+      : await CpsGoodsSquareApi.searchGoods(snapshot)
+    if (seq !== requestSeq) return
     goodsList.value = data.list || []
     total.value = data.total || 0
+    lastSearchMeta.value = {
+      platformCode: snapshot.platformCode,
+      requestedVendorCode: data.requestedVendorCode ?? snapshot.vendorCode,
+      actualVendorCode: data.actualVendorCode,
+      routeMode: data.routeMode || (useTheme ? 'LOCAL_THEME' : snapshot.vendorCode ? 'STRICT' : 'AUTO'),
+      fallbackUsed: data.fallbackUsed,
+      fallbackReason: data.fallbackReason
+    }
   } finally {
-    loading.value = false
+    if (seq === requestSeq) {
+      loading.value = false
+    }
   }
 }
 
-const loadMeta = async () => {
+const loadMeta = async (seq?: number, platformCode?: string, vendorCode?: string) => {
   metaLoading.value = true
   try {
-    metaInfo.value = await CpsGoodsSquareApi.getMeta({
-      platformCode: queryParams.platformCode,
-      vendorCode: queryParams.vendorCode
+    const data = await CpsGoodsSquareApi.getMeta({
+      platformCode: platformCode ?? queryParams.platformCode,
+      vendorCode: (vendorCode !== undefined ? vendorCode : queryParams.vendorCode) || undefined
     })
+    if (seq !== undefined && seq !== requestSeq) return
+    metaInfo.value = data
+  } catch {
+    // 辅助元数据加载失败不阻塞主搜索
   } finally {
-    metaLoading.value = false
+    if (seq === undefined || seq === requestSeq) {
+      metaLoading.value = false
+    }
   }
 }
 
-const loadGoodsSquareThemes = async () => {
+const loadGoodsSquareThemes = async (seq?: number) => {
   try {
     const data = await CpsSelectionThemeApi.getThemePage({
       pageNo: 1,
@@ -806,6 +957,7 @@ const loadGoodsSquareThemes = async () => {
       status: 'PUBLISHED',
       goodsSquareVisible: 1
     })
+    if (seq !== undefined && seq !== requestSeq) return
     goodsSquareThemeOptions.value = (data.list || [])
       .filter((item) => item.themeCode && item.themeName)
       .map((item) => ({
@@ -816,7 +968,9 @@ const loadGoodsSquareThemes = async () => {
       selectedThemeCode.value = queryParams.activityTag
     }
   } catch {
-    goodsSquareThemeOptions.value = []
+    if (seq === undefined || seq === requestSeq) {
+      goodsSquareThemeOptions.value = []
+    }
   }
 }
 
@@ -826,6 +980,8 @@ const handleSearch = () => {
 }
 
 const handlePlatformChange = async () => {
+  const seq = ++requestSeq
+  const targetPlatform = queryParams.platformCode || 'taobao'
   queryParams.vendorCode = undefined
   queryParams.pageNo = 1
   queryParams.categoryId = '0'
@@ -833,27 +989,61 @@ const handlePlatformChange = async () => {
   if (!isSelectionThemeCode(queryParams.activityTag)) {
     queryParams.activityTag = undefined
   }
-  searchSuggestionOptions.value = []
-  await loadVendorOptions(queryParams.platformCode || 'taobao')
-  await loadMeta()
-  await loadGoodsSquareThemes()
-  await loadHotKeywords()
-  await getGoodsList()
+  if (targetPlatform !== 'taobao') {
+    clearTaobaoOnlyFilters()
+  }
+  clearPendingSuggestions()
+  closeLinkDialogAndReset()
+  goodsList.value = []
+  total.value = 0
+  hotKeywordPage.value = 0
+  loading.value = true
+
+  await Promise.allSettled([
+    loadVendorOptions(targetPlatform, seq),
+    loadMeta(seq, targetPlatform, ''),
+    loadGoodsSquareThemes(seq),
+    loadHotKeywords(seq, targetPlatform, '')
+  ])
+  if (seq !== requestSeq) return
+  await getGoodsList(seq)
 }
 
 const handleVendorChange = async () => {
+  const seq = ++requestSeq
   if (!queryParams.vendorCode) {
     queryParams.vendorCode = undefined
   }
+  const targetPlatform = queryParams.platformCode || 'taobao'
+  const targetVendor = queryParams.vendorCode || ''
   queryParams.pageNo = 1
-  await loadMeta()
-  await loadGoodsSquareThemes()
-  await loadHotKeywords()
-  await getGoodsList()
+  queryParams.categoryId = '0'
+  queryParams.channelCode = undefined
+  if (targetVendor && isSelectionThemeCode(queryParams.activityTag)) {
+    queryParams.activityTag = undefined
+    selectedThemeCode.value = ''
+    message.info(`已退出本地选品主题，切换至 ${vendorLabel(targetVendor)} 实时搜索`)
+  } else if (!isSelectionThemeCode(queryParams.activityTag)) {
+    queryParams.activityTag = undefined
+  }
+  clearPendingSuggestions()
+  closeLinkDialogAndReset()
+  goodsList.value = []
+  total.value = 0
+  hotKeywordPage.value = 0
+  loading.value = true
+
+  await Promise.allSettled([
+    loadMeta(seq, targetPlatform, targetVendor),
+    loadGoodsSquareThemes(seq),
+    loadHotKeywords(seq, targetPlatform, targetVendor)
+  ])
+  if (seq !== requestSeq) return
+  await getGoodsList(seq)
 }
 
 const handleSearchModeChange = () => {
-  searchSuggestionOptions.value = []
+  clearPendingSuggestions()
   if (queryParams.searchField === 'goods_id') {
     queryParams.sortType = 0
   }
@@ -867,24 +1057,38 @@ const loadTopKeywords = () => {
 }
 
 const loadVendorGoods = async (sourceCode: string, label: string) => {
+  const seq = ++requestSeq
+  const snapshotPlatform = queryParams.platformCode || 'taobao'
+  const snapshotVendor = queryParams.vendorCode || undefined
   loading.value = true
+  goodsList.value = []
+  total.value = 0
   try {
     const data = await CpsGoodsSquareApi.getVendorGoods({
       sourceCode,
-      platformCode: 'taobao',
-      vendorCode: queryParams.vendorCode || 'dataoke',
+      platformCode: snapshotPlatform,
+      vendorCode: snapshotVendor,
       pageSize: queryParams.pageSize
     })
-    queryParams.platformCode = 'taobao'
-    queryParams.vendorCode = queryParams.vendorCode || 'dataoke'
+    if (seq !== requestSeq) return
     queryParams.keyword = label
     queryParams.activityTag = sourceCode
     queryParams.channelCode = sourceCode
     queryParams.pageNo = 1
     goodsList.value = data.list || []
     total.value = data.total || 0
+    lastSearchMeta.value = {
+      platformCode: snapshotPlatform,
+      requestedVendorCode: data.requestedVendorCode ?? snapshotVendor,
+      actualVendorCode: data.actualVendorCode,
+      routeMode: data.routeMode || (snapshotVendor ? 'STRICT' : 'AUTO'),
+      fallbackUsed: data.fallbackUsed,
+      fallbackReason: data.fallbackReason
+    }
   } finally {
-    loading.value = false
+    if (seq === requestSeq) {
+      loading.value = false
+    }
   }
 }
 
@@ -892,15 +1096,19 @@ const selectVendorSource = (sourceCode: string, label: string) => {
   loadVendorGoods(sourceCode, label)
 }
 
-const loadHotKeywords = async () => {
+const loadHotKeywords = async (seq?: number, platformCode?: string, vendorCode?: string) => {
   try {
-    hotKeywordOptions.value = await CpsGoodsSquareApi.getHotKeywords({
-      platformCode: queryParams.platformCode,
-      vendorCode: queryParams.vendorCode || 'dataoke',
+    const data = await CpsGoodsSquareApi.getHotKeywords({
+      platformCode: platformCode ?? queryParams.platformCode,
+      vendorCode: (vendorCode !== undefined ? vendorCode : queryParams.vendorCode) || undefined,
       type: 1
     })
+    if (seq !== undefined && seq !== requestSeq) return
+    hotKeywordOptions.value = data || []
   } catch {
-    hotKeywordOptions.value = []
+    if (seq === undefined || seq === requestSeq) {
+      hotKeywordOptions.value = []
+    }
   }
 }
 
@@ -917,15 +1125,22 @@ const loadSuggestions = async () => {
     searchSuggestionOptions.value = []
     return
   }
+  const currentSuggestionSeq = ++suggestionSeq
+  const snapshotPlatform = queryParams.platformCode
+  const snapshotVendor = queryParams.vendorCode || undefined
   try {
-    searchSuggestionOptions.value = await CpsGoodsSquareApi.suggestKeywords({
-      platformCode: queryParams.platformCode,
-      vendorCode: queryParams.vendorCode || 'dataoke',
+    const data = await CpsGoodsSquareApi.suggestKeywords({
+      platformCode: snapshotPlatform,
+      vendorCode: snapshotVendor,
       keyword,
       type: 1
     })
+    if (currentSuggestionSeq !== suggestionSeq) return
+    searchSuggestionOptions.value = data || []
   } catch {
-    searchSuggestionOptions.value = []
+    if (currentSuggestionSeq === suggestionSeq) {
+      searchSuggestionOptions.value = []
+    }
   }
 }
 
@@ -1106,30 +1321,43 @@ const handleGoodsPerformanceChange = () => {
 }
 
 const handleImageFileChange = async (uploadFile: UploadFile) => {
+  if (!canImageSearch.value) {
+    message.warning('当前平台或供应商不支持图片搜商品')
+    return
+  }
   const raw = uploadFile.raw
   if (!raw) return
   if (raw.size > 1024 * 1024) {
     message.warning('图片不能超过 1MB')
     return
   }
+  const seq = ++requestSeq
+  const snapshotVendor = queryParams.vendorCode || undefined
   imageSearchLoading.value = true
   try {
     const imageBase64 = await readFileAsDataUrl(raw)
     const data = await CpsGoodsSquareApi.searchByImage({
       ...queryParams,
       platformCode: 'taobao',
-      vendorCode: queryParams.vendorCode || 'dataoke',
+      vendorCode: snapshotVendor,
       searchMode: 'dataoke_image',
       imageBase64,
       pageNo: 1,
       pageSize: queryParams.pageSize
     })
-    queryParams.platformCode = 'taobao'
-    queryParams.vendorCode = queryParams.vendorCode || 'dataoke'
+    if (seq !== requestSeq) return
     queryParams.keyword = '图片搜商品'
     queryParams.pageNo = 1
     goodsList.value = data.list || []
     total.value = data.total || 0
+    lastSearchMeta.value = {
+      platformCode: 'taobao',
+      requestedVendorCode: data.requestedVendorCode ?? snapshotVendor,
+      actualVendorCode: data.actualVendorCode,
+      routeMode: data.routeMode || (snapshotVendor ? 'STRICT' : 'AUTO'),
+      fallbackUsed: data.fallbackUsed,
+      fallbackReason: data.fallbackReason
+    }
     message.success(`图片搜商品完成，找到 ${total.value} 个结果`)
   } finally {
     imageSearchLoading.value = false
@@ -1151,7 +1379,6 @@ const openLinkDialog = async (item: CpsGoodsSquareGoodsVO) => {
     platformCode: item.platformCode,
     goodsId: item.goodsId,
     goodsSign: item.goodsSign,
-    memberId: undefined,
     adzoneId: undefined,
     vendorCode: effectiveVendorCode(item),
     title: item.title,
@@ -1163,7 +1390,14 @@ const openLinkDialog = async (item: CpsGoodsSquareGoodsVO) => {
 }
 
 const openGoodsDetail = (item: CpsGoodsSquareGoodsVO) => {
-  sessionStorage.setItem(goodsSquareDetailCacheKey, JSON.stringify(item))
+  sessionStorage.setItem(
+    goodsSquareDetailCacheKey,
+    JSON.stringify({
+      ...item,
+      vendorCode: effectiveVendorCode(item),
+      _cachedAt: Date.now()
+    })
+  )
   router.push({
     name: 'CpsGoodsSquareDetail',
     query: {
@@ -1203,12 +1437,16 @@ const loadPlatformOptions = async () => {
   }
 }
 
-const loadVendorOptions = async (platformCode: string) => {
+const loadVendorOptions = async (platformCode: string, seq?: number) => {
   vendorLoading.value = true
   try {
-    vendorOptions.value = await CpsApiVendorApi.getVendorListByPlatform(platformCode)
+    const data = await CpsApiVendorApi.getVendorListByPlatform(platformCode)
+    if (seq !== undefined && seq !== requestSeq) return
+    vendorOptions.value = data || []
   } finally {
-    vendorLoading.value = false
+    if (seq === undefined || seq === requestSeq) {
+      vendorLoading.value = false
+    }
   }
 }
 
@@ -1218,22 +1456,6 @@ const loadAdzoneOptions = async (platformCode: string) => {
     adzoneOptions.value = await CpsAdzoneApi.getAdzoneListByPlatform(platformCode)
   } finally {
     adzoneLoading.value = false
-  }
-}
-
-const searchMemberOptions = async (keyword: string) => {
-  memberLoading.value = true
-  try {
-    const data = await getUserPage({ pageNo: 1, pageSize: 20, keyword })
-    memberOptions.value = data?.list || []
-  } finally {
-    memberLoading.value = false
-  }
-}
-
-const handleMemberDropdownVisible = (visible: boolean) => {
-  if (visible && memberOptions.value.length === 0) {
-    searchMemberOptions('')
   }
 }
 
@@ -1275,9 +1497,6 @@ const formatAdzoneLabel = (item: CpsAdzoneVO) => {
   return `${item.adzoneName || item.adzoneId}${item.isDefault === 1 ? ' · 默认' : ''}`
 }
 
-const formatMemberLabel = (item: UserVO) => {
-  return `${item.nickname || item.name || item.mobile || item.id}（ID: ${item.id}）`
-}
 
 const formatMoney = (value?: number) => {
   if (value === undefined || value === null) return '-'

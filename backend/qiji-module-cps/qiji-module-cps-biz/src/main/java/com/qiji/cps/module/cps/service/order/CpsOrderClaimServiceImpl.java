@@ -51,6 +51,8 @@ public class CpsOrderClaimServiceImpl implements CpsOrderClaimService {
     private CpsFreezeRecordMapper freezeRecordMapper;
     @Resource
     private MemberUserApi memberUserApi;
+    @Resource
+    private com.qiji.cps.module.cps.service.rebate.CpsRebateConfigService rebateConfigService;
 
     @Override
     @Transactional(rollbackFor = Exception.class)
@@ -96,7 +98,14 @@ public class CpsOrderClaimServiceImpl implements CpsOrderClaimService {
             return result(claim, "CONFLICT", "订单已有归属或存在申领冲突，请提交客服复核");
         }
 
-        Evidence evidence = resolveEvidence(order);
+        EvidenceResolution resolution = resolveEvidence(order);
+        if (resolution.conflict()) {
+            CpsOrderAttributionLogDO claim = newClaimLog(command, order, "CONFLICT", "CONFLICT",
+                    resolution.conflictReason());
+            attributionLogMapper.insert(claim);
+            return result(claim, "CONFLICT", "订单归因证据存在冲突，请提交客服复核");
+        }
+        Evidence evidence = resolution.evidence();
         if (evidence != null && !Objects.equals(evidence.memberId(), command.memberId())) {
             CpsOrderAttributionLogDO claim = newClaimLog(command, order, "CONFLICT", "CONFLICT",
                     "订单可信归因证据与当前账号不一致");
@@ -125,8 +134,9 @@ public class CpsOrderClaimServiceImpl implements CpsOrderClaimService {
         claim.setBindingType(evidence.source());
         claim.setBindingId(evidence.bindingId());
         attributionLogMapper.insert(claim);
+        BigDecimal estimateRebate = calculateEstimateRebate(order, command.memberId(), member);
         int updated = orderMapper.bindMemberIfUnattributed(order.getId(), command.memberId(), member.getNickname(),
-                evidence.source());
+                estimateRebate, evidence.source());
         if (updated != 1) {
             appendDecision(claim, "CONFLICT", "CONFLICT", "并发申领导致订单归属已变化", null);
             return result(claim, "CONFLICT", "订单归属已发生变化，请刷新后查看");
@@ -196,41 +206,133 @@ public class CpsOrderClaimServiceImpl implements CpsOrderClaimService {
         return claims.stream().map(this::toResult).toList();
     }
 
-    private Evidence resolveEvidence(CpsOrderDO order) {
+    private EvidenceResolution resolveEvidence(CpsOrderDO order) {
         try {
+            java.util.List<Evidence> collected = new java.util.ArrayList<>();
             if (!isBlank(order.getSpecialId())) {
                 CpsAdzoneDO adzone = adzoneMapper.selectActiveMemberAdzoneBySpecialId(
                         order.getPlatformCode(), order.getSpecialId());
                 if (adzone != null && adzone.getRelationId() != null) {
-                    return new Evidence(adzone.getRelationId(), "specialId", order.getSpecialId(), null);
+                    collected.add(new Evidence(adzone.getRelationId(), "specialId", order.getSpecialId(), null));
                 }
             }
             if (!isBlank(order.getRelationId())) {
                 CpsAdzoneDO adzone = adzoneMapper.selectActiveMemberAdzoneByExternalRelationId(
                         order.getPlatformCode(), order.getRelationId());
                 if (adzone != null && adzone.getRelationId() != null) {
-                    return new Evidence(adzone.getRelationId(), "relationId", order.getRelationId(), null);
+                    collected.add(new Evidence(adzone.getRelationId(), "relationId", order.getRelationId(), null));
                 }
             }
-            if ("eleme".equalsIgnoreCase(order.getPlatformCode()) && !isBlank(order.getExternalInfo())) {
-                List<CpsTransferRecordDO> records = transferRecordMapper.selectValidAttributionTokenCandidates(
-                        "haodanku", "eleme", "SID", order.getExternalInfo(), LocalDateTime.now());
-                if (records != null && records.size() == 1 && records.get(0).getMemberId() != null) {
-                    CpsTransferRecordDO record = records.get(0);
-                    return new Evidence(record.getMemberId(), "sid", order.getExternalInfo(), record.getId());
+            if (!isBlank(order.getExternalInfo()) && !isBlank(order.getPlatformCode())
+                    && order.getPlatformOrderTime() != null) {
+                String vendorCode = isBlank(order.getVendorCode()) && "eleme".equalsIgnoreCase(order.getPlatformCode())
+                        ? "haodanku" : order.getVendorCode();
+                LocalDateTime evidenceTime = order.getPlatformOrderTime();
+                if (!isBlank(vendorCode)) {
+                    EvidenceResolution tokenRes = resolveTokenEvidence(order, vendorCode, evidenceTime);
+                    if (tokenRes.conflict()) {
+                        return tokenRes;
+                    }
+                    if (tokenRes.evidence() != null) {
+                        collected.add(tokenRes.evidence());
+                    }
                 }
             }
             if (!isBlank(order.getAdzoneId())) {
                 CpsAdzoneDO adzone = adzoneMapper.selectActiveMemberAdzone(
                         order.getPlatformCode(), order.getAdzoneId());
                 if (adzone != null && adzone.getRelationId() != null) {
-                    return new Evidence(adzone.getRelationId(), "adzone", order.getAdzoneId(), null);
+                    collected.add(new Evidence(adzone.getRelationId(), "adzone", order.getAdzoneId(), null));
                 }
             }
-        } catch (Exception ex) {
+            if (collected.isEmpty()) {
+                return EvidenceResolution.none();
+            }
+            if (collected.stream().map(Evidence::memberId).distinct().count() != 1) {
+                return EvidenceResolution.conflict("多源可信归因证据对应不同会员；规则 exact-binding-v2");
+            }
+            Evidence chosen = collected.stream()
+                    .filter(item -> item.transferRecordId() != null)
+                    .findFirst()
+                    .orElse(collected.get(0));
+            return EvidenceResolution.of(chosen);
+        } catch (RuntimeException ex) {
+            for (Throwable cause = ex; cause != null; cause = cause.getCause()) {
+                if (cause instanceof org.apache.ibatis.exceptions.TooManyResultsException
+                        || cause instanceof org.springframework.dao.IncorrectResultSizeDataAccessException) {
+                    return EvidenceResolution.conflict("可信标识存在多条有效会员绑定；规则 exact-binding-v2");
+                }
+            }
             log.warn("[resolveEvidence] 订单申领可信证据查询失败: orderId={}", order.getId(), ex);
         }
-        return null;
+        return EvidenceResolution.none();
+    }
+
+    private EvidenceResolution resolveTokenEvidence(CpsOrderDO order, String vendorCode, LocalDateTime orderTime) {
+        if (com.qiji.cps.module.cps.service.goods.CpsPromotionAttributionService.supports(
+                order.getPlatformCode(), vendorCode)) {
+            List<CpsTransferRecordDO> trackingRecords = transferRecordMapper.selectValidAttributionTokenCandidates(
+                    vendorCode, order.getPlatformCode(), "GOODS_TRACKING", order.getExternalInfo(), orderTime);
+            if (trackingRecords != null && !trackingRecords.isEmpty()) {
+                return validateClaimTokenCandidates(order, vendorCode, trackingRecords, "goodsTracking", orderTime);
+            }
+        }
+        if (CpsOrderServiceImpl.isSupportedSidAttribution(order.getPlatformCode(), vendorCode)) {
+            List<CpsTransferRecordDO> records = transferRecordMapper.selectValidAttributionTokenCandidates(
+                    vendorCode, order.getPlatformCode(), "SID", order.getExternalInfo(), orderTime);
+            if ((records == null || records.isEmpty()) && "jutuike".equalsIgnoreCase(vendorCode)) {
+                records = transferRecordMapper.selectValidJutuikeSidCandidates(order.getExternalInfo(), orderTime);
+            }
+            if (records != null && !records.isEmpty()) {
+                return validateClaimTokenCandidates(order, vendorCode, records, "sid", orderTime);
+            }
+        }
+        return EvidenceResolution.none();
+    }
+
+    private EvidenceResolution validateClaimTokenCandidates(CpsOrderDO order, String vendorCode,
+                                                            List<CpsTransferRecordDO> candidates,
+                                                            String source, LocalDateTime orderTime) {
+        if (candidates.size() != 1) {
+            return EvidenceResolution.conflict("同一可信追踪标识存在多条有效绑定；规则 exact-binding-v2");
+        }
+        CpsTransferRecordDO record = candidates.get(0);
+        Long tenant = com.qiji.cps.framework.tenant.core.context.TenantContextHolder.getTenantId();
+        boolean jutuikeCrossBrand = "jutuike".equalsIgnoreCase(vendorCode)
+                && (record.getVendorCode() == null || "jutuike".equalsIgnoreCase(record.getVendorCode()));
+        if ((tenant != null && record.getTenantId() != null && !tenant.equals(record.getTenantId()))
+                || (!jutuikeCrossBrand && record.getPlatformCode() != null
+                && !order.getPlatformCode().equals(record.getPlatformCode()))
+                || (record.getVendorCode() != null && !vendorCode.equals(record.getVendorCode()))
+                || (record.getCreateTime() != null && record.getCreateTime().isAfter(orderTime))
+                || (record.getExpireTime() != null && !record.getExpireTime().isAfter(orderTime))
+                || record.getMemberId() == null) {
+            return EvidenceResolution.none();
+        }
+        return EvidenceResolution.of(new Evidence(record.getMemberId(), source, order.getExternalInfo(), record.getId()));
+    }
+
+    private BigDecimal calculateEstimateRebate(CpsOrderDO order, Long memberId, MemberUserRespDTO member) {
+        if (rebateConfigService == null || order.getCommissionAmount() == null
+                || memberId == null || member == null) {
+            return null;
+        }
+        com.qiji.cps.module.cps.dal.dataobject.rebate.CpsRebateConfigDO config =
+                rebateConfigService.matchRebateConfig(memberId, member.getLevelId(), order.getPlatformCode());
+        if (config == null || config.getRebateRate() == null) {
+            return null;
+        }
+        BigDecimal estimate = order.getCommissionAmount().multiply(config.getRebateRate())
+                .divide(new BigDecimal("100"), 2, java.math.RoundingMode.HALF_UP);
+        if (config.getMinRebateAmount() != null && config.getMinRebateAmount().signum() > 0
+                && estimate.compareTo(config.getMinRebateAmount()) < 0) {
+            estimate = config.getMinRebateAmount();
+        }
+        if (config.getMaxRebateAmount() != null && config.getMaxRebateAmount().signum() > 0
+                && estimate.compareTo(config.getMaxRebateAmount()) > 0) {
+            estimate = config.getMaxRebateAmount();
+        }
+        return estimate.setScale(2, java.math.RoundingMode.HALF_UP);
     }
 
     private boolean hasAssetActivity(CpsOrderDO order) {
@@ -334,5 +436,19 @@ public class CpsOrderClaimServiceImpl implements CpsOrderClaimService {
     }
 
     private record Evidence(Long memberId, String source, String bindingId, Long transferRecordId) {
+    }
+
+    private record EvidenceResolution(Evidence evidence, boolean conflict, String conflictReason) {
+        private static EvidenceResolution none() {
+            return new EvidenceResolution(null, false, null);
+        }
+
+        private static EvidenceResolution of(Evidence evidence) {
+            return new EvidenceResolution(evidence, false, null);
+        }
+
+        private static EvidenceResolution conflict(String reason) {
+            return new EvidenceResolution(null, true, reason);
+        }
     }
 }

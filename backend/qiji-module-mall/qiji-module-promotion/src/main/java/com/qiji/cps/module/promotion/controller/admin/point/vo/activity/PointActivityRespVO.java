@@ -1,10 +1,10 @@
 package com.qiji.cps.module.promotion.controller.admin.point.vo.activity;
 
 import com.qiji.cps.module.promotion.controller.admin.point.vo.product.PointProductRespVO;
-import cn.idev.excel.annotation.ExcelIgnoreUnannotated;
-import cn.idev.excel.annotation.ExcelProperty;
 import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Data;
+import cn.idev.excel.annotation.ExcelIgnoreUnannotated;
+import cn.idev.excel.annotation.ExcelProperty;
 
 import java.time.LocalDateTime;
 import java.util.List;

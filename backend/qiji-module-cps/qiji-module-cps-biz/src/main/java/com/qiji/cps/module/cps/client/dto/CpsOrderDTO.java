@@ -105,6 +105,24 @@ public class CpsOrderDTO {
      */
     private String settleTime;
 
+    /** Platform snapshot update time in Shanghai timezone; never the local fetch time. */
+    private String platformUpdateTime;
+
+    /** Cumulative net refunded amount for this order line, in cents, or null when unavailable. */
+    private Long refundAmountCent;
+    private Long refundCommissionBaseCent;
+
+    /** Cumulative net reversed commission for this order line, in cents, or null when unavailable. */
+    private Long refundCommissionCent;
+
+    /** Verified platform refund state, without inferring success from an open application. */
+    private String refundStatus;
+
+    private String refundUpdateTime;
+
+    private String afterSaleId;
+    private java.util.List<CpsAfterSaleDTO> afterSales;
+
     /**
      * 推广位ID
      */

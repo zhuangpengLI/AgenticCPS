@@ -129,6 +129,8 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
                 CpsVendorConfigField.optional("defaultAdzoneId", false),
                 CpsVendorConfigField.optional("timeoutMs", false),
                 CpsVendorConfigField.optional("promotionMode", false),
+                CpsVendorConfigField.optional("jdOrderQueryMode", false),
+                CpsVendorConfigField.optional("authKey", true),
                 CpsVendorConfigField.optional("includeBonusOrders", false),
                 CpsVendorConfigField.optional("unionId", false)));
     }
@@ -161,8 +163,13 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
             params.put("pageSize", request.getPageSize());
             params.put("pid", firstNonBlank(request.getAdzoneId(), config.getDefaultAdzoneId()));
             JsonNode response = executeRequest(GOODS_JINGFEN_API, params, config);
-            return response != null && isSuccessResponse(response)
-                    ? parseSearchResponse(response, request) : buildEmptyResult(request);
+            if (response == null || !isSuccessResponse(response)) {
+                String failureReason = extractSearchFailureReason(response);
+                log.warn("[{}:{}] 京粉精选查询失败，上游返回非成功状态: {}",
+                        getVendorCode(), getPlatformCode(), failureReason);
+                return buildEmptyResult(request, failureReason);
+            }
+            return parseSearchResponse(response, request);
         }
         if ("recommend".equals(mode)) {
             Map<String, Object> params = new LinkedHashMap<>();
@@ -172,7 +179,10 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
             params.put("sceneId", integer(extra(config, "jdRecommendSceneId"), 1));
             JsonNode response = executeRequest(GOODS_RECOMMEND_API, params, config);
             if (response == null || !isSuccessResponse(response)) {
-                return buildEmptyResult(request);
+                String failureReason = extractSearchFailureReason(response);
+                log.warn("[{}:{}] 猜你喜欢查询失败，上游返回非成功状态: {}",
+                        getVendorCode(), getPlatformCode(), failureReason);
+                return buildEmptyResult(request, failureReason);
             }
             List<Long> skuIds = recommendSkuIds(response);
             if (!skuIds.isEmpty()) {
@@ -455,10 +465,28 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("pageIndex", request.getPageNo());
         params.put("pageSize", request.getPageSize());
-        params.put("type", request.getQueryType());
+        // JOS order.row.query: 1=created, 2=completed, 3=modified.
+        // Unified payment/settlement time have no equivalent in this endpoint.
+        int queryType = request.getQueryType() == null ? 1 : request.getQueryType();
+        params.put("type", switch (queryType) {
+            case 1 -> 1;
+            case 4 -> 3;
+            default -> throw new IllegalArgumentException("JD order.row.query only supports unified CREATED(1) and UPDATED(4) time");
+        });
         params.put("startTime", request.getStartTime());
         params.put("endTime", request.getEndTime());
-        params.put("key", firstNonBlank(request.getPositionIndex(), extra(config, "authKey"), config.getAuthToken()));
+        // key is for tool-provider queries on behalf of another promoter, not self orders.
+        // Legacy authKey/authToken configuration must not opt self queries into that permission gate.
+        String mode = normalizeMode(firstNonBlank(extra(config, "jdOrderQueryMode"), "self"));
+        if ("tool".equals(mode)) {
+            String authKey = extra(config, "authKey");
+            if (!StringUtils.hasText(authKey)) {
+                throw new CpsVendorException("JD tool order queries require extraConfig.authKey");
+            }
+            params.put("key", authKey);
+        } else if (!"self".equals(mode)) {
+            throw new CpsVendorException("JD jdOrderQueryMode must be self or tool");
+        }
         return params;
     }
 
@@ -473,29 +501,62 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
         for (JsonNode item : data) {
             JsonNode goods = item.path("goodsInfo");
             orders.add(CpsOrderDTO.builder()
-                    .platformOrderId(firstText(item.path("id"), item.path("orderId")))
-                    .parentOrderId(item.path("parentId").asText(null))
+                    .platformOrderId(jdOrderLineId(item))
+                    .parentOrderId(item.path("orderId").asText(null))
                     .platformCode(getPlatformCode())
                     .vendorCode(getVendorCode())
                     .itemId(firstText(item.path("skuId"), item.path("itemId")))
                     .itemTitle(item.path("skuName").asText(null))
                     .itemPic(goods.path("imageUrl").asText(null))
                     .itemPrice(decimal(item.path("price")))
-                    .finalPrice(decimal(item.path("actualCosPrice"), item.path("price")))
+                    .finalPrice(item.path("validCode").asInt() == 17
+                            ? decimal(item.path("actualCosPrice"), item.path("estimateCosPrice"), item.path("price"))
+                            : decimal(item.path("estimateCosPrice"), item.path("price"), item.path("actualCosPrice")))
                     .commissionRate(decimal(item.path("commissionRate")))
-                    .commissionAmount(decimal(item.path("actualFee"), item.path("estimateFee")))
+                    .commissionAmount(item.path("validCode").asInt() == 17
+                            ? decimal(item.path("actualFee"), item.path("estimateFee"))
+                            : decimal(item.path("estimateFee"), item.path("actualFee")))
                     .quantity(item.path("skuNum").asInt(0))
-                    .platformStatus(item.path("validCode").asInt(0))
+                    .platformStatus(com.qiji.cps.module.cps.client.common.JdOrderSemantics.status(item.path("validCode").asInt(-1),item.path("payMonth").asText(null),java.time.LocalDate.now(java.time.ZoneId.of("Asia/Shanghai"))))
                     .orderTime(item.path("orderTime").asText(null))
                     .payTime(item.path("orderPayTime").asText(null))
-                    .settleTime(item.path("finishTime").asText(null))
+                    .receiveTime(item.path("finishTime").asText(null))
+                    .settleTime(com.qiji.cps.module.cps.client.common.JdOrderSemantics.settlementTime(item.path("payMonth").asText(null)))
+                    .platformUpdateTime(item.path("modifyTime").asText(null))
                     .adzoneId(firstText(item.path("positionId"), item.path("pid")))
                     .externalId(item.path("subUnionId").asText(null))
-                    .refundTag(item.path("skuReturnNum").asInt(0) > 0 ? 1 : 0)
+                    .refundTag(item.path("skuNum").asInt(0) > 0
+                            && item.path("skuReturnNum").asInt(0) >= item.path("skuNum").asInt(0) ? 1 : 0)
+                    .extraFields(jdOrderEvidence(item))
                     .rawPayload(item.toString())
                     .build());
         }
         return orders;
+    }
+
+    private String jdOrderLineId(JsonNode item) {
+        String orderId = item.path("orderId").asText(null);
+        String skuId = item.path("skuId").asText(null);
+        if (!StringUtils.hasText(orderId) || !StringUtils.hasText(skuId)) {
+            throw new CpsVendorException("JD order row lacks stable id or orderId+skuId");
+        }
+        return orderId + ":" + skuId;
+    }
+
+    private Map<String, Object> jdOrderEvidence(JsonNode item) {
+        Map<String, Object> evidence = new LinkedHashMap<>();
+        evidence.put("statusMappingVersion","JD_ROW_V1");
+        evidence.put("statusReviewRequired",!com.qiji.cps.module.cps.client.common.JdOrderSemantics.known(item.path("validCode").asInt(-1)));
+        if(com.qiji.cps.module.cps.client.common.JdOrderSemantics.settlementTime(item.path("payMonth").asText(null))!=null)
+            evidence.put("settlementTimeSource","payMonth-end-of-day");
+        for (String field : List.of("id","orderId", "parentId", "skuReturnNum", "skuFrozenNum", "validCode", "balanceExt", "payMonth")) {
+            if (item.hasNonNull(field)) evidence.put(field, item.path(field).asText());
+        }
+        int returned = item.path("skuReturnNum").asInt(0);
+        if (returned > 0 && returned < item.path("skuNum").asInt(0)) {
+            evidence.put("refundReviewRequired", true);
+        }
+        return evidence;
     }
 
     @Override
@@ -1065,7 +1126,61 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
             }
         }
         String code = root.path("code").asText(null);
-        return "0".equals(code) || "200".equals(code) || "2000".equals(code);
+        return "0".equals(code) || "200".equals(code);
+    }
+
+    @Override
+    protected String extractSearchFailureReason(JsonNode response) {
+        if (response == null || response.isMissingNode() || response.isNull()) {
+            return "上游接口无响应或调用失败";
+        }
+        JsonNode queryResult = response.path("queryResult");
+        String code = null;
+        String message = null;
+        if (!queryResult.isMissingNode() && !queryResult.isNull()) {
+            code = firstText(queryResult.path("code"));
+            message = firstText(queryResult.path("message"), queryResult.path("msg"));
+        }
+        code = firstNonBlank(code, firstText(response.path("code"), response.at("/error_response/code")));
+        message = firstNonBlank(message, firstText(
+                response.path("zhDesc"), response.path("zh_desc"),
+                response.path("message"), response.path("msg"),
+                response.at("/error_response/zh_desc"), response.at("/error_response/msg")));
+        return formatUpstreamFailureReason(code, message);
+    }
+
+    @Override
+    protected CpsVendorException createOrderQueryRejection(JsonNode response, CpsVendorConfig config) {
+        JsonNode result = response == null ? null : resultNode(response, "queryResult");
+        String code = result == null ? null : firstText(result.path("code"));
+        String message = result == null ? null : firstText(result.path("message"), result.path("msg"));
+        if (response != null) {
+            code = firstNonBlank(code, firstText(response.path("code"), response.at("/error_response/code")));
+            message = firstNonBlank(message, firstText(response.path("message"), response.path("msg"),
+                    response.path("zhDesc"), response.at("/error_response/zh_desc"), response.at("/error_response/msg")));
+        }
+        message = safeOrderRejectionMessage(firstNonBlank(message, "JD order query rejected"), config);
+        String requestId = response == null ? null : firstText(response.path("requestId"), response.path("request_id"),
+                response.at("/queryResult/requestId"), response.at("/queryResult/request_id"),
+                response.at("/error_response/request_id"));
+        if (requestId != null && requestId.matches("[A-Za-z0-9_.:-]{1,128}")) {
+            message += " [requestId=" + requestId + "]";
+        }
+        return CpsVendorException.upstreamRejected(getVendorCode(), getPlatformCode(), CpsVendorCapability.ORDER_QUERY,
+                code, message);
+    }
+
+    private String safeOrderRejectionMessage(String message, CpsVendorConfig config) {
+        if (config != null) {
+            for (String secret : new String[]{config.getAppSecret(), config.getAuthToken(), extra(config, "authKey")}) {
+                if (secret != null && !secret.isBlank()) message = message.replace(secret, "***");
+            }
+        }
+        message = message.replaceAll("(?i)(authkey|access[_-]?token|token|app[_-]?secret|secret|password|authorization)"
+                        + "([\\\"'\\s:=]+)[^,\\\"'\\s}&]+", "$1$2***")
+                .replaceAll("(?<!\\d)1[3-9]\\d{9}(?!\\d)", "***")
+                .replaceAll("[\\p{Cntrl}]", " ").trim();
+        return message.substring(0, Math.min(500, message.length()));
     }
 
     @Override
@@ -1148,7 +1263,7 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
     }
 
     private BigDecimal decimal(Object value) {
-        return value == null ? null : decimal(objectMapper.valueToTree(value));
+        return value == null ? null : decimal(new JsonNode[]{objectMapper.valueToTree(value)});
     }
 
     private Long longValue(JsonNode... nodes) {

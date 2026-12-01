@@ -1,5 +1,6 @@
 package com.qiji.cps.module.pay.controller.admin.channel;
 
+import com.qiji.cps.framework.apilog.core.annotation.ApiAccessLog;
 import com.qiji.cps.framework.common.pojo.CommonResult;
 import com.qiji.cps.module.pay.controller.admin.channel.vo.PayChannelCreateReqVO;
 import com.qiji.cps.module.pay.controller.admin.channel.vo.PayChannelRespVO;
@@ -34,6 +35,7 @@ public class PayChannelController {
     @PostMapping("/create")
     @Operation(summary = "创建支付渠道 ")
     @PreAuthorize("@ss.hasPermission('pay:channel:create')")
+    @ApiAccessLog(sanitizeKeys = "config") // config 是 JSON 字符串，内含商户私钥、API 密钥，不递归脱敏，整体移除
     public CommonResult<Long> createChannel(@Valid @RequestBody PayChannelCreateReqVO createReqVO) {
         return success(channelService.createChannel(createReqVO));
     }
@@ -41,6 +43,7 @@ public class PayChannelController {
     @PutMapping("/update")
     @Operation(summary = "更新支付渠道 ")
     @PreAuthorize("@ss.hasPermission('pay:channel:update')")
+    @ApiAccessLog(sanitizeKeys = "config") // config 是 JSON 字符串，内含商户私钥、API 密钥，不递归脱敏，整体移除
     public CommonResult<Boolean> updateChannel(@Valid @RequestBody PayChannelUpdateReqVO updateReqVO) {
         channelService.updateChannel(updateReqVO);
         return success(true);
@@ -69,6 +72,15 @@ public class PayChannelController {
             channel = channelService.getChannelByAppIdAndCode(appId, code);
         }
         return success(PayChannelConvert.INSTANCE.convert(channel));
+    }
+
+    @GetMapping("/list")
+    @Operation(summary = "获得指定应用的支付渠道列表")
+    @Parameter(name = "appId", description = "应用编号", required = true, example = "1")
+    @PreAuthorize("@ss.hasPermission('pay:channel:query')")
+    public CommonResult<List<PayChannelRespVO>> getChannelList(@RequestParam("appId") Long appId) {
+        List<PayChannelDO> list = channelService.getChannelListByAppId(appId);
+        return success(PayChannelConvert.INSTANCE.convertList(list));
     }
 
     @GetMapping("/get-enable-code-list")

@@ -9,6 +9,8 @@ import lombok.Data;
  */
 @Data
 public class CpsOrderQueryRequest {
+    /** Native refund clock only: independent from unified order queryType. */
+    private Integer refundTimeType;
 
     /**
      * 查询时间类型（1-创建时间，2-付款时间，3-结算时间，4-更新时间）

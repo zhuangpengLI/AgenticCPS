@@ -7,6 +7,13 @@
 
 如果这个项目让你有所收获，记得 Star 关注哦，这对我是非常不错的鼓励与支持。
 
+## 本项目开发与验证
+
+- 使用 Node.js 22 或更新版本运行 `npm test`，执行商城主线合并的行为回归测试，无需额外测试依赖。
+- H5 编译与发行继续使用 HBuilderX，工程不引入独立 uni-app CLI 依赖；现有部署打包入口为 `backend/script/docker/build-package.ps1 -Mobile`。
+- 微信小程序体验版可通过 `SHOPRO_TRIAL_BASE_URL` 指定接口地址。未设置时沿用 `SHOPRO_BASE_URL`；本地开发仍使用 `SHOPRO_DEV_BASE_URL`，生产 H5 保留同源 API、`/h5/` 链接和原有 ASR 配置。
+- `vue` 为显式 npm 依赖，应用编译与运行时使用 HBuilderX 配套的 DCloud Vue。不能仅依据 package.json 的版本使用更高版本专属 API。
+
 ## 🐶 新手必读
 
 * 演示地址：<https://doc.iocoder.cn/mall-preview/>

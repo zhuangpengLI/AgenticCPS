@@ -25,6 +25,9 @@ public class AiChatMessageSendReqVO {
     @Schema(description = "是否联网搜索", example = "true")
     private Boolean useSearch;
 
+    @Schema(description = "本次思考档位；为空表示使用模型默认档位，模型未配置档位时必须为空", example = "high")
+    private String reasoningLevel;
+
     @Schema(description = "是否返回模型调试轨迹（仅当前请求，不持久化原始提示词）", example = "false")
     private Boolean debugMode;
 

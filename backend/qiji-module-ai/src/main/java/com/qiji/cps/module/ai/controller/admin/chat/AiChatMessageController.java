@@ -120,7 +120,7 @@ public class AiChatMessageController {
         return new AiChatMessageRespVO.ModelUsage()
                 .setPromptTokens(message.getPromptTokens())
                 .setCompletionTokens(message.getCompletionTokens())
-                .setTotalTokens(message.getTotalTokens())
+                .setTotalTokens(message.getTotalTokens() != null ? message.getTotalTokens().intValue() : null)
                 .setCacheReadInputTokens(message.getCacheReadInputTokens())
                 .setCacheWriteInputTokens(message.getCacheWriteInputTokens());
     }

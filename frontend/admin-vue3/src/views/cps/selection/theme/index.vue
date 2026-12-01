@@ -416,8 +416,9 @@
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="240" fixed="right">
+            <el-table-column label="操作" width="270" fixed="right">
               <template #default="{ row }">
+                <el-button link type="primary" @click="openLinkDialog(row)">转链</el-button>
                 <el-button link type="primary" @click="openGoodsDetail(row)">详情</el-button>
                 <el-button link type="success" @click="openTrendDialog(row)">走势</el-button>
                 <el-button link type="primary" @click="toggleTop(row)">
@@ -495,6 +496,7 @@
                     {{ itemStatusMeta(item.status).label }}
                   </el-tag>
                   <div>
+                    <el-button link type="primary" @click="openLinkDialog(item)">转链</el-button>
                     <el-button link type="primary" @click="openGoodsDetail(item)">详情</el-button>
                     <el-button link type="success" @click="openTrendDialog(item)">走势</el-button>
                     <el-button link type="primary" @click="toggleTop(item)">
@@ -912,12 +914,81 @@
       </template>
     </el-dialog>
 
+    <!-- 选品库商品快速生成推广内容弹窗 -->
+    <el-dialog v-model="linkVisible" title="生成推广内容" width="720px">
+      <DefaultAttributionMemberBanner compact />
+      <el-form ref="linkFormRef" :model="linkForm" label-width="100px">
+        <el-form-item label="商品">
+          <div class="min-w-0">
+            <div class="font-600">{{ linkTargetItem?.title || '-' }}</div>
+            <div class="mt-4px text-12px text-gray-500">
+              {{ platformLabel(linkTargetItem?.platformCode) }} · {{ linkTargetItem?.goodsId }} ·
+              {{ vendorLabel(linkForm.vendorCode) }}
+            </div>
+          </div>
+        </el-form-item>
+        <el-form-item label="推广位">
+          <el-select
+            v-model="linkForm.adzoneId"
+            placeholder="默认推广位"
+            clearable
+            filterable
+            class="w-full"
+            :loading="adzoneLoading"
+          >
+            <el-option
+              v-for="item in adzoneOptions"
+              :key="item.adzoneId"
+              :label="formatAdzoneLabel(item)"
+              :value="item.adzoneId"
+            />
+          </el-select>
+        </el-form-item>
+      </el-form>
+
+      <el-alert
+        v-if="linkResult"
+        class="mb-12px"
+        :type="linkResult.linkStatus === 'SUCCESS' ? 'success' : 'warning'"
+        :title="
+          linkResult.linkStatus === 'SUCCESS' && linkResult.attributedMemberId
+            ? `${linkResult.linkMessage || '已生成'} · 归因会员：${linkResult.attributedMemberNickname || linkResult.attributedMemberId} (ID: ${linkResult.attributedMemberId})`
+            : linkResult.linkMessage || '已生成'
+        "
+        show-icon
+        :closable="false"
+      />
+      <div v-if="linkResult?.linkStatus === 'SUCCESS'" class="link-result-list">
+        <div v-for="row in linkRows" :key="row.label" class="link-result-row">
+          <span>{{ row.label }}</span>
+          <el-input :model-value="row.value" readonly>
+            <template #append>
+              <el-button :disabled="!row.value" @click="handleCopy(row.value)">复制</el-button>
+            </template>
+          </el-input>
+        </div>
+      </div>
+
+      <template #footer>
+        <el-button @click="linkVisible = false">关闭</el-button>
+        <el-button type="primary" :loading="linkLoading" @click="handleGenerateLink">生成</el-button>
+      </template>
+    </el-dialog>
+
   </div>
 </template>
 
 <script setup lang="ts">
+import { useClipboard } from '@vueuse/core'
 import type { FormInstance, FormRules } from 'element-plus'
 import { useRouter } from 'vue-router'
+import { CpsAdzoneApi, type CpsAdzoneVO } from '@/api/cps/adzone'
+import DefaultAttributionMemberBanner from '@/views/cps/components/DefaultAttributionMemberBanner.vue'
+import {
+  CpsGoodsSquareApi,
+  type CpsGoodsSquareLinkReqVO,
+  type CpsGoodsSquareLinkRespVO
+} from '@/api/cps/goodsSquare'
 import { Echart } from '@/components/Echart'
 import type { EChartsOption } from 'echarts'
 import type { CpsGoodsPriceTrendVO, CpsGoodsPricePointVO } from '@/api/cps/selectionTheme'
@@ -943,6 +1014,7 @@ import {
 defineOptions({ name: 'CpsSelectionTheme' })
 
 const router = useRouter()
+const { copy } = useClipboard()
 const goodsSquareDetailCacheKey = 'cps:goods-square:detail'
 
 const trendDialogVisible = ref(false)
@@ -951,35 +1023,130 @@ const trendData = ref<CpsGoodsPriceTrendVO | null>(null)
 const currentTrendItem = ref<any>(null)
 const manualPulling = ref(false)
 
+const linkVisible = ref(false)
+const linkLoading = ref(false)
+const adzoneLoading = ref(false)
+const adzoneOptions = ref<CpsAdzoneVO[]>([])
+const linkTargetItem = ref<any>(null)
+const linkResult = ref<CpsGoodsSquareLinkRespVO>()
+const linkFormRef = ref<FormInstance>()
+const linkForm = reactive<CpsGoodsSquareLinkReqVO>({
+  platformCode: '',
+  goodsId: '',
+  goodsSign: undefined,
+  adzoneId: undefined,
+  vendorCode: undefined,
+  title: '',
+  originalContent: ''
+})
+
+const linkRows = computed(() => [
+  { label: '短链', value: linkResult.value?.shortUrl || '' },
+  { label: '长链', value: linkResult.value?.longUrl || '' },
+  { label: '口令', value: linkResult.value?.tpwd || '' },
+  { label: '移动端链接', value: linkResult.value?.mobileUrl || '' },
+  { label: '推广文案', value: linkResult.value?.promotionContent || '' }
+])
+
+const resolveItemVendorCode = (item: any) =>
+  item?.vendorCode || selectedTheme.value?.vendorCode || undefined
+
+const loadAdzoneOptions = async (platformCode?: string) => {
+  if (!platformCode) {
+    adzoneOptions.value = []
+    return
+  }
+  adzoneLoading.value = true
+  try {
+    adzoneOptions.value = await CpsAdzoneApi.getAdzoneListByPlatform(platformCode)
+  } finally {
+    adzoneLoading.value = false
+  }
+}
+
+const formatAdzoneLabel = (item: CpsAdzoneVO) =>
+  `${item.adzoneName || item.adzoneId}${item.isDefault === 1 ? ' · 默认' : ''}`
+
+const openLinkDialog = async (item: any) => {
+  if (!item?.goodsId) return
+  linkTargetItem.value = item
+  linkResult.value = undefined
+  const effectiveVendor = resolveItemVendorCode(item)
+  Object.assign(linkForm, {
+    platformCode: item.platformCode,
+    goodsId: item.goodsId,
+    goodsSign: item.goodsSign,
+    adzoneId: undefined,
+    vendorCode: effectiveVendor,
+    title: item.title,
+    originalContent: item.itemLink || item.goodsId
+  })
+  linkVisible.value = true
+  await loadAdzoneOptions(item.platformCode)
+  nextTick(() => linkFormRef.value?.clearValidate())
+}
+
+const handleGenerateLink = async () => {
+  await linkFormRef.value?.validate()
+  linkLoading.value = true
+  try {
+    linkResult.value = await CpsGoodsSquareApi.generateLink(linkForm)
+    if (linkResult.value.linkStatus === 'SUCCESS') {
+      ElMessage.success('转链成功')
+    } else {
+      ElMessage.warning(linkResult.value.linkMessage || '转链失败')
+    }
+  } finally {
+    linkLoading.value = false
+  }
+}
+
+const handleCopy = async (text?: string) => {
+  if (!text) return
+  await copy(text)
+  ElMessage.success('复制成功')
+}
+
 const openGoodsDetail = (item: any) => {
+  const effectiveVendor = resolveItemVendorCode(item)
   sessionStorage.setItem(
     goodsSquareDetailCacheKey,
     JSON.stringify({
       goodsId: item.goodsId,
       platformCode: item.platformCode,
-      vendorCode: item.vendorCode,
+      vendorCode: effectiveVendor,
       title: item.title,
       mainPic: item.mainPic,
       originalPrice: item.originalPrice,
       actualPrice: item.actualPrice,
       couponPrice: item.couponPrice,
+      couponStartTime: item.couponStartTime,
+      couponEndTime: item.couponEndTime,
       commissionRate: item.commissionRate,
       commissionAmount: item.commissionAmount,
       monthSales: item.monthSales,
       shopName: item.shopName,
       brandName: item.brandName,
       goodsSign: item.goodsSign,
-      itemLink: item.itemLink
+      itemLink: item.itemLink,
+      sellingPoint: item.sellingPoint || item.recommendReason,
+      activityTag: item.activityTag,
+      rankTag: item.rankTag,
+      categoryName: item.categoryName,
+      source: selectedTheme.value?.themeCode
+        ? `selection-theme:${selectedTheme.value.themeCode}`
+        : item.sourceType
     })
   )
   router.push({
     name: 'CpsGoodsSquareDetail',
     query: {
       platformCode: item.platformCode,
-      vendorCode: item.vendorCode,
+      vendorCode: effectiveVendor,
       goodsId: item.goodsId,
       goodsSign: item.goodsSign,
-      selectionItemId: item.id
+      selectionItemId: item.id,
+      themeId: selectedThemeIdNumber()
     }
   })
 }
@@ -991,7 +1158,7 @@ const handlePriceTrackChange = async (item: any) => {
       id: item.id,
       platformCode: item.platformCode,
       goodsId: item.goodsId,
-      vendorCode: item.vendorCode,
+      vendorCode: resolveItemVendorCode(item),
       title: item.title,
       mainPic: item.mainPic,
       actualPrice: item.actualPrice,
@@ -1996,9 +2163,10 @@ const themeTypeLabel = (type?: string) => {
 const vendorLabel = (vendorCode?: string) => {
   const map: Record<string, string> = {
     dataoke: '大淘客',
-    haodanku: '好单库'
+    haodanku: '好单库',
+    official: '官方API'
   }
-  return vendorCode ? map[vendorCode] || vendorCode : '供应商'
+  return vendorCode ? map[vendorCode] || vendorCode : '默认路由'
 }
 
 const refreshStatusLabel = (status?: string) => {
@@ -2495,6 +2663,23 @@ onMounted(() => {
 
 .template-card .el-button {
   margin-top: 12px;
+}
+
+.link-result-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.link-result-row {
+  display: grid;
+  grid-template-columns: 80px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+}
+
+.link-result-row span {
+  color: var(--el-text-color-secondary);
 }
 
 @media (max-width: 1100px) {

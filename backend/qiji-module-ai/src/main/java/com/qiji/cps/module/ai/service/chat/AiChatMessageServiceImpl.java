@@ -56,6 +56,13 @@ import org.springframework.ai.chat.metadata.EmptyUsage;
 import org.springframework.ai.chat.metadata.Usage;
 import org.springframework.ai.chat.prompt.ChatOptions;
 import org.springframework.ai.chat.prompt.Prompt;
+import org.springframework.core.io.ByteArrayResource;
+import org.springframework.util.MimeTypeUtils;
+import org.springframework.ai.content.Media;
+import com.qiji.cps.framework.common.util.http.HttpUtils;
+import com.qiji.cps.module.ai.enums.model.AiModelInputModalityEnum;
+import com.qiji.cps.module.ai.util.AiReasoningUtils;
+import static com.qiji.cps.module.ai.enums.ErrorCodeConstants.CHAT_MESSAGE_IMAGE_READ_FAIL;
 import org.springframework.ai.tool.ToolCallback;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
@@ -152,7 +159,8 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
         List<AiChatMessageDO> historyMessages = getRecentContextMessages(conversation);
         // 1.2 校验模型
         AiModelDO model = modalService.validateModel(conversation.getModelId());
-        ChatModel chatModel = modalService.getChatModel(model.getId());
+        Map<String, Object> reasoningOptions = resolveReasoningOptions(model, sendReqVO.getReasoningLevel());
+        ChatModel chatModel = modalService.getChatModel(model.getId(), reasoningOptions);
 
         // 2.1 知识库召回
         List<AiKnowledgeSegmentSearchRespBO> knowledgeSegments = recallKnowledgeSegment(
@@ -178,7 +186,7 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
         // The synchronous path does not expose tool events, but still resolves blocks.
         // 4.2 创建 chat 需要的 Prompt
         Prompt prompt = buildPrompt(conversation, historyMessages, knowledgeSegments, webSearchResponse, model, sendReqVO,
-                requestedAction, blockListener);
+                requestedAction, blockListener, reasoningOptions);
         long modelStartedAt = System.nanoTime();
         ChatResponse chatResponse;
         try {
@@ -193,11 +201,15 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
         String newReasoningContent = AiUtils.getChatResponseReasoningContent(chatResponse);
         newContent = fallbackContentWhenModelReturnedEmpty(newContent, blocks.get());
         AiChatMessageSendRespVO.ModelUsage usage = toModelUsage(chatResponse);
+        Long inputTokens = usage == null || usage.getPromptTokens() == null ? null : usage.getPromptTokens().longValue();
+        Long outputTokens = usage == null || usage.getCompletionTokens() == null ? null : usage.getCompletionTokens().longValue();
+        Long totalTokens = usage == null || usage.getTotalTokens() == null ? null : usage.getTotalTokens().longValue();
         chatMessageMapper.updateById(new AiChatMessageDO().setId(assistantMessage.getId())
                 .setContent(newContent).setReasoningContent(newReasoningContent).setBlocks(blocks.get())
+                .setRequestId(sendReqVO.getIntentRequestId() != null ? sendReqVO.getIntentRequestId().toString() : null)
+                .setInputTokens(inputTokens).setOutputTokens(outputTokens).setTotalTokens(totalTokens)
                 .setPromptTokens(usage == null ? null : usage.getPromptTokens())
                 .setCompletionTokens(usage == null ? null : usage.getCompletionTokens())
-                .setTotalTokens(usage == null ? null : usage.getTotalTokens())
                 .setCacheReadInputTokens(usage == null ? null : usage.getCacheReadInputTokens())
                 .setCacheWriteInputTokens(usage == null ? null : usage.getCacheWriteInputTokens()));
         // 4.4 响应结果
@@ -217,7 +229,8 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
                 .setReceive(BeanUtils.toBean(assistantMessage, AiChatMessageSendRespVO.Message.class)
                         .setContent(newContent).setSegments(segments)
                         .setWebSearchPages(webSearchResponse != null ? webSearchResponse.getLists() : null)
-                        .setBlocks(blocks.get()).setUsage(usage))
+                        .setBlocks(blocks.get()).setUsage(usage)
+                        .setInputTokens(inputTokens).setOutputTokens(outputTokens).setTotalTokens(totalTokens))
                 .setUsage(usage);
     }
 
@@ -257,7 +270,8 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
         List<AiChatMessageDO> historyMessages = getRecentContextMessages(conversation);
         // 1.2 校验模型
         AiModelDO model = modalService.validateModel(conversation.getModelId());
-        StreamingChatModel chatModel = modalService.getChatModel(model.getId());
+        Map<String, Object> reasoningOptions = resolveReasoningOptions(model, sendReqVO.getReasoningLevel());
+        StreamingChatModel chatModel = modalService.getChatModel(model.getId(), reasoningOptions);
         // Retrieval and web search are independent. Run them concurrently and degrade only the
         // timed-out enrichment path instead of delaying the model indefinitely.
         CompletableFuture<List<AiKnowledgeSegmentSearchRespBO>> knowledgeFuture = CompletableFuture.supplyAsync(
@@ -296,7 +310,7 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
             }
         };
         Prompt prompt = buildPrompt(conversation, historyMessages, knowledgeSegments, webSearchResponse, model, sendReqVO,
-                requestedAction, toolExecutionListener);
+                requestedAction, toolExecutionListener, reasoningOptions);
         Flux<ChatResponse> streamResponse = startStreamSafely(chatModel, prompt);
 
         // 4.3 流式返回
@@ -352,15 +366,19 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
                 contentBuffer.setLength(0);
                 contentBuffer.append(finalContent);
             }
+            AiChatMessageSendRespVO.ModelUsage usage = lastUsage.get();
+            Long inputTokens = usage == null || usage.getPromptTokens() == null ? null : usage.getPromptTokens().longValue();
+            Long outputTokens = usage == null || usage.getCompletionTokens() == null ? null : usage.getCompletionTokens().longValue();
+            Long totalTokens = usage == null || usage.getTotalTokens() == null ? null : usage.getTotalTokens().longValue();
             TenantUtils.execute(tenantId, () -> chatMessageMapper.updateById(
                     new AiChatMessageDO().setId(assistantMessage.getId()).setContent(finalContent)
                             .setReasoningContent(reasoningContentBuffer.toString()).setBlocks(blocks.get())
+                            .setRequestId(requestId)
+                            .setInputTokens(inputTokens).setOutputTokens(outputTokens).setTotalTokens(totalTokens)
                             .setPromptTokens(lastUsage.get() == null ? null : lastUsage.get().getPromptTokens())
                             .setCompletionTokens(lastUsage.get() == null ? null : lastUsage.get().getCompletionTokens())
-                            .setTotalTokens(lastUsage.get() == null ? null : lastUsage.get().getTotalTokens())
                             .setCacheReadInputTokens(lastUsage.get() == null ? null : lastUsage.get().getCacheReadInputTokens())
                             .setCacheWriteInputTokens(lastUsage.get() == null ? null : lastUsage.get().getCacheWriteInputTokens())));
-            AiChatMessageSendRespVO.ModelUsage usage = lastUsage.get();
             AiChatMessageSendRespVO response = new AiChatMessageSendRespVO().setEventType("MESSAGE_COMPLETE")
                     .setRequestId(requestId).setStage("COMPLETE").setElapsedMs(elapsedMs(startedAt))
                     .setUsage(usage)
@@ -369,7 +387,8 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
                             .setContent(finalContent)
                             .setReasoningContent(reasoningContentBuffer.toString())
                             .setSegments(cacheSegments.get()).setWebSearchPages(cacheWebSearchPages.get())
-                            .setBlocks(blocks.get()).setUsage(usage));
+                            .setBlocks(blocks.get()).setUsage(usage)
+                            .setInputTokens(inputTokens).setOutputTokens(outputTokens).setTotalTokens(totalTokens));
             if (Boolean.TRUE.equals(sendReqVO.getDebugMode())) {
                 response.setModelTrace(toDebugTrace(requestId, model, prompt, finalContent,
                         reasoningContentBuffer.toString(), usage, elapsedMs(startedAt), "SUCCEEDED"));
@@ -535,11 +554,14 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
                                AiWebSearchResponse webSearchResponse,
                                AiModelDO model, AiChatMessageSendReqVO sendReqVO,
                                AiChatToolAction requestedAction,
-                               AiChatToolExecutionListener toolExecutionListener) {
+                               AiChatToolExecutionListener toolExecutionListener,
+                               Map<String, Object> reasoningOptions) {
         List<Message> chatMessages = new ArrayList<>();
         // 1.1 System Context 角色设定
-        if (StrUtil.isNotBlank(conversation.getSystemMessage())) {
-            chatMessages.add(new SystemMessage(conversation.getSystemMessage()));
+        String systemMessage = StrUtil.blankToDefault(
+                toolCallbackService.appendSkillPackagePrompt(conversation, conversation.getSystemMessage()), conversation.getSystemMessage());
+        if (StrUtil.isNotBlank(systemMessage)) {
+            chatMessages.add(new SystemMessage(systemMessage));
         }
         if (requestedAction != null) {
             chatMessages.add(new SystemMessage(buildToolIntentMessage(requestedAction, sendReqVO.getIntentRequestId())));
@@ -548,16 +570,18 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
         // 1.2 历史 history message 历史消息
         List<AiChatMessageDO> contextMessages = filterContextMessages(messages, conversation, sendReqVO);
         contextMessages.forEach(message -> {
-            chatMessages.add(AiUtils.buildMessage(message.getType(), message.getContent()));
-            UserMessage attachmentUserMessage = buildAttachmentUserMessage(message.getAttachmentUrls());
+            chatMessages.add(MessageType.USER.getValue().equals(message.getType())
+                    ? buildUserMessage(message.getContent(), message.getAttachmentUrls(), model)
+                    : AiUtils.buildMessage(message.getType(), message.getContent()));
+            UserMessage attachmentUserMessage = buildAttachmentUserMessage(message.getAttachmentUrls(), model);
             if (attachmentUserMessage != null) {
                 chatMessages.add(attachmentUserMessage);
             }
             // TODO @芋艿：历史的知识库；历史的搜索，要不要拼接？
         });
 
-        // 1.3 当前 user message 新发送消息
-        chatMessages.add(new UserMessage(sendReqVO.getContent()));
+        // 1.3 当前 user message 新发送消息：文本和本轮图片放在同一条 UserMessage
+        chatMessages.add(buildUserMessage(sendReqVO.getContent(), sendReqVO.getAttachmentUrls(), model));
 
         // 1.4 知识库，通过 UserMessage 实现
         if (CollUtil.isNotEmpty(knowledgeSegments)) {
@@ -582,7 +606,7 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
 
         // 1.6 附件，通过 UserMessage 实现
         if (CollUtil.isNotEmpty(sendReqVO.getAttachmentUrls())) {
-            UserMessage attachmentUserMessage = buildAttachmentUserMessage(sendReqVO.getAttachmentUrls());
+            UserMessage attachmentUserMessage = buildAttachmentUserMessage(sendReqVO.getAttachmentUrls(), model);
             if (attachmentUserMessage != null) {
                 chatMessages.add(attachmentUserMessage);
             }
@@ -595,9 +619,12 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
                 : Map.of();
         // 2.2 构建 ChatOptions 对象
         AiPlatformEnum platform = AiPlatformEnum.validatePlatform(model.getPlatform());
+        // 含 Media 时（包括选入上下文的历史消息），通义需要走多模态接口
+        boolean hasMedia = CollUtil.anyMatch(chatMessages, message -> message instanceof UserMessage
+                && CollUtil.isNotEmpty(((UserMessage) message).getMedia()));
         ChatOptions chatOptions = AiUtils.buildChatOptions(platform, model.getModel(),
                 conversation.getTemperature(), conversation.getMaxTokens(),
-                toolCallbacks, toolContext);
+                toolCallbacks, toolContext, hasMedia, reasoningOptions);
         return new Prompt(chatMessages, chatOptions);
     }
 
@@ -782,15 +809,19 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
         return contextMessages;
     }
 
-    private UserMessage buildAttachmentUserMessage(List<String> attachmentUrls) {
+    private UserMessage buildAttachmentUserMessage(List<String> attachmentUrls, AiModelDO model) {
         if (CollUtil.isEmpty(attachmentUrls)) {
             return null;
         }
         // 读取文件内容
         Map<String, String> attachmentContents = Maps.newLinkedHashMapWithExpectedSize(attachmentUrls.size());
         for (String attachmentUrl : attachmentUrls) {
+            // 模型配置了 image 输入的图片，已通过 UserMessage 的 Media 传输
+            if (isMediaImage(attachmentUrl, model)) {
+                continue;
+            }
             try {
-                String name = FileNameUtil.getName(attachmentUrl);
+                String name = getAttachmentFileName(attachmentUrl);
                 String mineType = FileTypeUtils.getMineType(name);
                 String content;
                 if (FileTypeUtils.isImage(mineType)) {
@@ -816,6 +847,83 @@ public class AiChatMessageServiceImpl implements AiChatMessageService {
                 .map(entry -> "<Attachment name=\"" + entry.getKey() + "\">" + entry.getValue() + "</Attachment>")
                 .collect(Collectors.joining("\n\n"));
         return new UserMessage(String.format(Attachment_USER_MESSAGE_TEMPLATE, attachment));
+    }
+
+    /**
+     * 构建 user 消息：文本和该轮的图片放在同一条 {@link UserMessage}，图片以 Resource 形式作为 {@link Media}
+     *
+     * @param content 文本
+     * @param attachmentUrls 该轮附件 URL 数组
+     * @param model 模型
+     * @return user 消息；没有图片时为纯文本消息。图片读取失败时抛出异常，不降级为纯文本
+     */
+    private UserMessage buildUserMessage(String content, List<String> attachmentUrls, AiModelDO model) {
+        // 1. 读取该轮图片：仅模型配置了 image 输入的图片，以 Resource 作为 Media；读取失败直接报错，不降级为纯文本
+        List<Media> medias = new ArrayList<>();
+        if (CollUtil.isNotEmpty(attachmentUrls)) {
+            for (String url : attachmentUrls) {
+                if (!isMediaImage(url, model)) {
+                    continue;
+                }
+                try {
+                    String mineType = FileTypeUtils.getMineType(getAttachmentFileName(url));
+                    medias.add(new Media(MimeTypeUtils.parseMimeType(mineType),
+                            new ByteArrayResource(HttpUtil.downloadBytes(url))));
+                } catch (Exception e) {
+                    log.error("[buildUserMessage][读取图片({}) 发生异常]", url, e);
+                    throw exception(CHAT_MESSAGE_IMAGE_READ_FAIL, getAttachmentFileName(url));
+                }
+            }
+        }
+        // 2.1 没有图片：纯文本的 user 消息
+        if (CollUtil.isEmpty(medias)) {
+            return new UserMessage(content);
+        }
+        // 2.2 有图片：文本和图片放在同一条 user 消息
+        return UserMessage.builder().text(content).media(medias).build();
+    }
+
+    /**
+     * 判断附件是否作为 {@link Media} 传输：是图片，并且模型配置了 image 输入
+     *
+     * 其它附件（未配置 image 的图片、视频、文档）走原来的 Attachment 文本逻辑
+     *
+     * @param url 附件 URL
+     * @param model 模型
+     * @return 是否作为 Media 传输
+     */
+    private static boolean isMediaImage(String url, AiModelDO model) {
+        return FileTypeUtils.isImage(FileTypeUtils.getMineType(getAttachmentFileName(url)))
+                && AiModelInputModalityEnum.isSupported(model.getInputModalities(), AiModelInputModalityEnum.IMAGE);
+    }
+
+    private static String getAttachmentFileName(String url) {
+        return FileNameUtil.getName(HttpUtils.removeUrlPathQueryAndFragment(url));
+    }
+
+    /**
+     * 解析本次的思考参数，并完成发送前的全部思考校验
+     *
+     * 顺序：平台一致 → 生效档位 → 平台路由 → 取参数（深拷贝） → Gemini 按实际模型校验参数
+     *
+     * @param model 模型
+     * @param requestedLevel 请求的档位，可为空
+     * @return 思考参数；模型未配置思考时为 null，保持原有行为
+     */
+    private Map<String, Object> resolveReasoningOptions(AiModelDO model, String requestedLevel) {
+        // 1. 未配置思考：不查 API 密钥、不做平台校验；请求仍带档位（页面过期）时报错
+        if (!AiReasoningUtils.isReasoningConfigured(model)) {
+            AiReasoningUtils.resolveReasoningLevel(model, requestedLevel);
+            return null;
+        }
+        // 2. 已配置思考
+        AiPlatformEnum platform = modalService.validateReasoningPlatform(model);
+        String level = AiReasoningUtils.resolveReasoningLevel(model, requestedLevel);
+        AiReasoningUtils.validateReasoningRoute(platform, model);
+        Map<String, Object> reasoningOptions = AiReasoningUtils.getReasoningOptions(model, level);
+        // Gemini：JDK17 保存的参数可能不适用于本分支的原生客户端，发送前按实际模型校验
+        AiReasoningUtils.validateGeminiReasoningOptions(platform, model.getModel(), level, reasoningOptions);
+        return reasoningOptions;
     }
 
     /**

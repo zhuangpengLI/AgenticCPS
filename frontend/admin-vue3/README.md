@@ -1,3 +1,5 @@
+> 本项目管理后台已同步至 Vite 8 / TypeScript 6；使用 Node `^22.22.1 || >=24.11.0` 与 pnpm `10.28.0`。保留 CPS 定制，合并记录见 `../../docs/comparisons/2026-11-24-admin-upstream/merge-execution.md`。
+
 **严肃声明：现在、未来都不会有商业版本，所有代码全部开源!！**
 
 **「我喜欢写代码，乐此不疲」**  

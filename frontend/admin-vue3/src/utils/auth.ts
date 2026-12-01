@@ -37,6 +37,11 @@ export const formatToken = (token: string): string => {
 }
 // ========== 账号相关 ==========
 
+/** 当前登录用户编号从服务端会话缓存读取。 */
+export const getCurrentUserId = (): number => {
+  return wsCache.get(CACHE_KEY.USER)?.user?.id || 0
+}
+
 export type LoginFormType = {
   tenantName: string
   username: string

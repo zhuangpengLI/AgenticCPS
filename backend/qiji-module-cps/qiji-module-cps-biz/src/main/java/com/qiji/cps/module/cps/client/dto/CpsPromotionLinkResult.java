@@ -65,4 +65,49 @@ public class CpsPromotionLinkResult {
      */
     private String rawPayload;
 
+    /**
+     * 请求或初始解析的供应商编码
+     */
+    private String requestedVendorCode;
+
+    /**
+     * 实际生成链接的供应商编码
+     */
+    private String actualVendorCode;
+
+    /**
+     * 实际使用的推广位 ID
+     */
+    private String actualAdzoneId;
+
+    /**
+     * 路由执行模式：STRICT（严格指定）/ AUTO（自动路由）
+     */
+    private String routeMode;
+
+    /**
+     * 是否发生了备用供应商回退
+     */
+    private Boolean fallbackUsed;
+
+    /**
+     * 回退原因说明
+     */
+    private String fallbackReason;
+
+    /**
+     * 若转链服务已写入 GOODS_TRACKING 归因转链记录，则回填该记录 ID，避免上层重复落库。
+     */
+    private Long attributionRecordId;
+
+    /**
+     * 是否包含至少一种有效的推广物料（短链/长链/淘口令/移动链）。
+     */
+    public boolean hasPromotionMaterial() {
+        return (shortUrl != null && !shortUrl.isBlank())
+                || (longUrl != null && !longUrl.isBlank())
+                || (tpwd != null && !tpwd.isBlank())
+                || (mobileUrl != null && !mobileUrl.isBlank());
+    }
+
 }

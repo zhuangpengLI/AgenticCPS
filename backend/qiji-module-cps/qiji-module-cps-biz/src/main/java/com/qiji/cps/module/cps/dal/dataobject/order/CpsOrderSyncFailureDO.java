@@ -49,6 +49,7 @@ public class CpsOrderSyncFailureDO extends TenantBaseDO {
     private Long replayOperatorId;
     private String replayAuditNote;
     private String idempotencyKey;
+    private Long recoveryBatchId;
     @Version
     private Integer version;
 }

@@ -62,4 +62,10 @@ public class MemberUserBaseVO {
     @Schema(description = "用户分组编号", example = "1")
     private Long groupId;
 
+    @Schema(description = "邮箱", example = "123456@qq.com")
+    private String email;
+
+    @Schema(description = "个人简介", example = "我是一个程序员")
+    private String introduction;
+
 }

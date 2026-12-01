@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qiji.cps.framework.common.exception.ServiceException;
 import com.qiji.cps.module.cps.client.CpsApiVendorClient;
 import com.qiji.cps.module.cps.client.CpsPlatformClientFactory;
+import com.qiji.cps.module.cps.client.CpsVendorException;
+import com.qiji.cps.module.cps.client.CpsVendorCapability;
 import com.qiji.cps.module.cps.client.dto.CpsVendorConfig;
 import com.qiji.cps.module.cps.controller.admin.onboarding.vo.CpsPlatformOnboardingCheckRespVO;
 import com.qiji.cps.module.cps.enums.onboarding.CpsPlatformOnboardingStatusEnum;
@@ -149,6 +151,62 @@ class CpsPlatformOnboardingConnectionTesterTest {
         assertFalse(result.isSuccess());
         assertEquals("好单库唯品会超级搜索接口检测失败：请确认 APIKEY 有效并检查网络配置",
                 result.getItems().get(0).getMessage());
+    }
+
+    @Test
+    void testVendor_haodankuRecognizedFailures_shouldExplainCauseWithoutRawResponse() {
+        payload.getPlatform().setPlatformCode("jd");
+        payload.setPrimaryVendorCode("haodanku");
+        payload.getVendors().clear();
+        var haodanku = CpsPlatformOnboardingTestFixtures.vendor("haodanku");
+        haodanku.setVendorName("好单库-京东");
+        haodanku.setPlatformCode("jd");
+        payload.getVendors().add(haodanku);
+        when(draftService.getRequiredSnapshot("jd", 5L))
+                .thenReturn(new CpsPlatformOnboardingDraftService.DraftSnapshot(
+                        7L, 5L, fingerprint.calculate(payload), payload));
+        when(clientFactory.getVendorClient("haodanku", "jd")).thenReturn(primaryClient);
+
+        doThrow(CpsVendorException.upstreamRejected(
+                "haodanku", "jd", CpsVendorCapability.GOODS_SEARCH,
+                "HDK_APIKEY_INVALID", "raw-secret-apikey"))
+                .when(primaryClient).testConnection(any());
+        var invalidKeyResult = tester.testVendor("jd", 5L, "haodanku");
+        assertFalse(invalidKeyResult.isSuccess());
+        assertTrue(invalidKeyResult.getItems().get(0).getMessage().contains("APIKEY"));
+        assertFalse(invalidKeyResult.toString().contains("raw-secret-apikey"));
+
+        doThrow(CpsVendorException.upstreamRejected(
+                "haodanku", "jd", CpsVendorCapability.GOODS_SEARCH,
+                "HDK_PLATFORM_UNAUTHORIZED", "raw-secret-auth"))
+                .when(primaryClient).testConnection(any());
+        var unauthorizedResult = tester.testVendor("jd", 5L, "haodanku");
+        assertFalse(unauthorizedResult.isSuccess());
+        assertTrue(unauthorizedResult.getItems().get(0).getMessage().contains("授权"));
+        assertFalse(unauthorizedResult.toString().contains("raw-secret-auth"));
+
+        doThrow(CpsVendorException.upstreamRejected(
+                "haodanku", "jd", CpsVendorCapability.GOODS_SEARCH,
+                "HDK_UPSTREAM_INTERCEPTED", "raw-secret-intercept"))
+                .when(primaryClient).testConnection(any());
+        var interceptedResult = tester.testVendor("jd", 5L, "haodanku");
+        assertFalse(interceptedResult.isSuccess());
+        assertTrue(interceptedResult.getItems().get(0).getMessage().contains("风控拦截"));
+        assertFalse(interceptedResult.toString().contains("raw-secret-intercept"));
+    }
+
+    @Test
+    void testVendor_taobaoAdzoneFailure_shouldExplainOwnershipWithoutRawResponse() {
+        when(clientFactory.getVendorClient("official", "taobao")).thenReturn(backupClient);
+        when(backupClient.testConnection(any())).thenThrow(CpsVendorException.upstreamRejected(
+                "official", "taobao", CpsVendorCapability.GOODS_SEARCH, "4", "raw-secret token rejected"));
+
+        var result = tester.testVendor("taobao", 5L, "official");
+
+        assertFalse(result.isSuccess());
+        assertTrue(result.getItems().get(0).getMessage().contains("推广位"));
+        assertTrue(result.getItems().get(0).getMessage().contains("AppKey"));
+        assertFalse(result.toString().contains("raw-secret"));
     }
 
     @Test

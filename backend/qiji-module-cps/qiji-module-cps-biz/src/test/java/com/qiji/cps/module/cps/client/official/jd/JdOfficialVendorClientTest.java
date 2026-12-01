@@ -4,6 +4,7 @@ import com.jd.open.api.sdk.JdClient;
 import com.jd.open.api.sdk.request.JdRequest;
 import com.jd.open.api.sdk.response.AbstractResponse;
 import com.qiji.cps.module.cps.client.CpsCouponInfoVendorClient;
+import com.qiji.cps.module.cps.client.CpsVendorException;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSearchRequest;
 import com.qiji.cps.module.cps.client.dto.CpsPromotionLinkRequest;
 import com.qiji.cps.module.cps.client.dto.CpsPromotionLinkResult;
@@ -19,9 +20,204 @@ import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertInstanceOf;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class JdOfficialVendorClientTest {
+
+    @Test
+    void orderPermissionRejectionPreservesItsBusinessCodeAndRequestIdWithoutRawResponse() throws Exception {
+        var response = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"code":"0","requestId":"o_actual_permission_request","queryResult":{
+                  "code":1002006,"message":"授权key无权限或错误"},"accessToken":"never-log-this-token"}
+                """);
+        JdOfficialVendorClient vendor = new JdOfficialVendorClient() {
+            @Override protected com.fasterxml.jackson.databind.JsonNode executeRequest(String path, Map<String, Object> params,
+                                                                                       CpsVendorConfig config) {
+                return response;
+            }
+        };
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        var exception = org.junit.jupiter.api.Assertions.assertThrows(com.qiji.cps.module.cps.client.CpsVendorException.class,
+                () -> vendor.queryOrderPage(request, config(Map.of())));
+        assertEquals("UPSTREAM_REJECTED", exception.getCode());
+        assertEquals("1002006", exception.getUpstreamCode());
+        assertEquals("jd", exception.getPlatformCode());
+        assertEquals("official", exception.getVendorCode());
+        assertEquals(com.qiji.cps.module.cps.client.CpsVendorCapability.ORDER_QUERY, exception.getCapability());
+        assertTrue(exception.getUpstreamMessage().contains("授权key无权限或错误"));
+        assertTrue(exception.getMessage().contains("o_actual_permission_request"));
+        org.junit.jupiter.api.Assertions.assertFalse(exception.getMessage().contains("never-log-this-token"));
+        var listException = org.junit.jupiter.api.Assertions.assertThrows(com.qiji.cps.module.cps.client.CpsVendorException.class,
+                () -> vendor.queryOrders(request, config(Map.of())));
+        assertEquals("1002006", listException.getUpstreamCode());
+    }
+
+    @Test
+    void orderRejectionRedactsEchoedSecretsAndPersonalInformation() throws Exception {
+        var response = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"code":"0","requestId":"o_actual_redaction_request","queryResult":{"code":1002006,
+                  "message":"授权key无权限或错误 authKey=secret-order-key accessToken=echoed-token mobile=13800138000"}}
+                """);
+        JdOfficialVendorClient vendor = new JdOfficialVendorClient() {
+            @Override protected com.fasterxml.jackson.databind.JsonNode executeRequest(String path, Map<String, Object> params,
+                                                                                       CpsVendorConfig config) {
+                return response;
+            }
+        };
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        var exception = org.junit.jupiter.api.Assertions.assertThrows(com.qiji.cps.module.cps.client.CpsVendorException.class,
+                () -> vendor.queryOrderPage(request, config(Map.of("authKey", "secret-order-key"))));
+        assertEquals("1002006", exception.getUpstreamCode());
+        assertTrue(exception.getMessage().contains("授权key无权限或错误"));
+        assertTrue(exception.getMessage().contains("o_actual_redaction_request"));
+        org.junit.jupiter.api.Assertions.assertFalse(exception.getMessage().contains("secret-order-key"));
+        org.junit.jupiter.api.Assertions.assertFalse(exception.getMessage().contains("echoed-token"));
+        org.junit.jupiter.api.Assertions.assertFalse(exception.getMessage().contains("13800138000"));
+    }
+
+    @Test
+    void paidOrderUsesEstimateAndCompletedOrderKeepsZeroActualFee() throws Exception {
+        JdOfficialVendorClient vendor = new JdOfficialVendorClient();
+        var rows = vendor.parseOrderQueryResponse(new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"queryResult":{"code":200,"data":[
+                  {"orderId":"1","skuId":"sku-1","validCode":16,"estimateFee":"9.90","actualFee":"0.00","estimateCosPrice":"99.00","actualCosPrice":"0.00"},
+                  {"orderId":"2","skuId":"sku-2","validCode":17,"estimateFee":"9.90","actualFee":"0.00","estimateCosPrice":"99.00","actualCosPrice":"0.00"}
+                ]}}
+                """));
+        assertEquals(new java.math.BigDecimal("9.90"), rows.get(0).getCommissionAmount());
+        assertEquals(new java.math.BigDecimal("99.00"), rows.get(0).getFinalPrice());
+        assertEquals(new java.math.BigDecimal("0.00"), rows.get(1).getCommissionAmount());
+    }
+
+    @Test
+    void mapsUnifiedUpdateTimeAndNeverUsesCursorAsAuthorizationKey() {
+        JdOfficialVendorClient vendor = new JdOfficialVendorClient();
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        request.setPositionIndex("cursor-is-not-an-auth-key");
+        Map<String, Object> params = vendor.buildOrderQueryParams(request,
+                config(Map.of("jdOrderQueryMode", "tool", "authKey", "approved-key")));
+        assertEquals(3, params.get("type"));
+        assertEquals("approved-key", params.get("key"));
+        request.setQueryType(2);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> vendor.buildOrderQueryParams(request, config(Map.of())));
+        request.setQueryType(3);
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> vendor.buildOrderQueryParams(request, config(Map.of())));
+    }
+
+    @Test
+    void selfOrdersOmitToolAuthorizationFromSdkRequestDespiteLegacyCredentials() throws Exception {
+        CapturingClient client = new CapturingClient();
+        TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(client);
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        for (Map<String, String> extra : List.of(Map.of("authKey", "legacy-tool-key"),
+                Map.of("jdOrderQueryMode", "self", "authKey", "legacy-tool-key"),
+                Map.of("jdOrderQueryMode", " ", "authKey", "legacy-tool-key"))) {
+            CpsVendorConfig configuration = CpsVendorConfig.builder()
+                    .appKey("app-key").appSecret("app-secret").authToken("oauth-access-token")
+                    .extraConfig(extra).build();
+
+            Map<String, Object> params = vendor.buildOrderQueryParams(request, configuration);
+            assertFalse(params.containsKey("key"));
+            vendor.queryOrderPage(request, configuration);
+
+            var sdkRequest = assertInstanceOf(
+                    com.jd.open.api.sdk.request.kplunion.UnionOpenOrderRowQueryRequest.class, client.lastRequest);
+            assertNull(sdkRequest.getOrderReq().getKey());
+            assertFalse(sdkRequest.getAppJsonParams().contains("legacy-tool-key"));
+            assertFalse(sdkRequest.getAppJsonParams().contains("oauth-access-token"));
+            assertEquals("oauth-access-token", configuration.getAuthToken());
+        }
+    }
+
+    @Test
+    void explicitToolOrderModePassesOnlyItsDedicatedAuthorizationKeyToSdk() {
+        CapturingClient client = new CapturingClient();
+        TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(client);
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        CpsVendorConfig configuration = CpsVendorConfig.builder()
+                .appKey("app-key").appSecret("app-secret").authToken("oauth-is-not-order-key")
+                .extraConfig(Map.of("jdOrderQueryMode", "tool", "authKey", "approved-tool-key")).build();
+
+        vendor.queryOrderPage(request, configuration);
+
+        var sdkRequest = assertInstanceOf(
+                com.jd.open.api.sdk.request.kplunion.UnionOpenOrderRowQueryRequest.class, client.lastRequest);
+        assertEquals("approved-tool-key", sdkRequest.getOrderReq().getKey());
+        assertEquals(3, sdkRequest.getOrderReq().getType());
+    }
+
+    @Test
+    void toolOrderModeRequiresDedicatedKeyAndNeverFallsBackToOauthToken() {
+        CapturingClient client = new CapturingClient();
+        TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(client);
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+        for (String key : List.of("", " ")) {
+            CpsVendorConfig configuration = CpsVendorConfig.builder()
+                    .appKey("app-key").appSecret("app-secret").authToken("oauth-is-not-order-key")
+                    .extraConfig(Map.of("jdOrderQueryMode", "tool", "authKey", key)).build();
+
+            CpsVendorException error = assertThrows(CpsVendorException.class,
+                    () -> vendor.queryOrderPage(request, configuration));
+
+            assertTrue(error.getMessage().contains("authKey"));
+            assertFalse(error.getMessage().contains("oauth-is-not-order-key"));
+        }
+        assertTrue(client.methods().isEmpty());
+    }
+
+    @Test
+    void unknownOrderModeFailsBeforeCallingUpstream() {
+        CapturingClient client = new CapturingClient();
+        TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(client);
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(4);
+
+        CpsVendorException error = assertThrows(CpsVendorException.class,
+                () -> vendor.queryOrderPage(request, config(Map.of("jdOrderQueryMode", "invalid-mode-secret"))));
+
+        assertTrue(error.getMessage().contains("jdOrderQueryMode"));
+        assertFalse(error.getMessage().contains("invalid-mode-secret"));
+        assertTrue(client.methods().isEmpty());
+    }
+
+    @Test
+    void orderConfigurationAdvertisesModeAndMasksTheToolKey() {
+        var schema = new JdOfficialVendorClient().getConfigSchema();
+
+        assertTrue(schema.getFields().stream().anyMatch(field -> "jdOrderQueryMode".equals(field.getName())
+                && !field.isRequired()));
+        assertEquals("***", schema.maskedSummary(config(Map.of("authKey", "sensitive-key"))).get("authKey"));
+    }
+
+    @Test
+    void partialReturnMustNotBecomeAFullRefundAndKeepsRowIdentity() throws Exception {
+        JdOfficialVendorClient vendor = new JdOfficialVendorClient();
+        var response = new com.fasterxml.jackson.databind.ObjectMapper().readTree("""
+                {"queryResult":{"code":200,"hasMore":false,"data":[
+                 {"id":"row-1","orderId":"order-1","skuId":"sku-1","skuNum":2,"skuReturnNum":1,
+                  "validCode":17,"actualFee":3.5,"modifyTime":"2026-11-25 11:00:00"},
+                 {"orderId":"order-1","skuId":"sku-2","skuNum":1,"skuReturnNum":1,"validCode":17}
+                ]}}
+                """);
+        var rows = vendor.parseOrderQueryResponse(response);
+        assertEquals("order-1:sku-1", rows.get(0).getPlatformOrderId());
+        assertEquals("order-1:sku-2", rows.get(1).getPlatformOrderId());
+        assertEquals(0, rows.get(0).getRefundTag());
+        assertEquals(1, rows.get(1).getRefundTag());
+        assertEquals("2026-11-25 11:00:00", rows.get(0).getPlatformUpdateTime());
+        assertEquals(true, rows.get(0).getExtraFields().get("refundReviewRequired"));
+    }
 
     @Test
     void routesGoodsModesToTheOfficialSdkEndpoints() {
@@ -205,6 +401,38 @@ class JdOfficialVendorClientTest {
         assertTrue(ex.getMessage().contains("不支持siteId存在此地址形式推广,只支持网站/APP"));
     }
 
+    @Test
+    void searchGoods_shouldReportQuotaLimitReasonWhenJdReturnsCode2000() {
+        CapturingClient client = new CapturingClient();
+        com.jd.open.api.sdk.response.kplunion.UnionOpenGoodsQueryResponse response =
+                new com.jd.open.api.sdk.response.kplunion.UnionOpenGoodsQueryResponse();
+        response.setCode("2000");
+        response.setZhDesc("已达接口调用上限，请0点后再试");
+        client.nextResponse = response;
+
+        TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(client);
+        var result = vendor.searchGoods(request(null), config(Map.of()));
+
+        assertTrue(result.getList().isEmpty());
+        assertEquals("[2000] 已达接口调用上限，请0点后再试", result.getFallbackReason());
+    }
+
+    @Test
+    void searchGoods_jingfenShouldReportUpstreamFailureReason() {
+        CapturingClient client = new CapturingClient();
+        com.jd.open.api.sdk.response.kplunion.UnionOpenGoodsJingfenQueryResponse response =
+                new com.jd.open.api.sdk.response.kplunion.UnionOpenGoodsJingfenQueryResponse();
+        response.setCode("2000");
+        response.setZhDesc("已达接口调用上限，请0点后再试");
+        client.nextResponse = response;
+
+        TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(client);
+        var result = vendor.searchGoods(request("jingfen"), config(Map.of("jdEliteId", "1")));
+
+        assertTrue(result.getList().isEmpty());
+        assertEquals("[2000] 已达接口调用上限，请0点后再试", result.getFallbackReason());
+    }
+
     private CpsGoodsSearchRequest request(String mode) {
         CpsGoodsSearchRequest request = new CpsGoodsSearchRequest();
         request.setSearchMode(mode);
@@ -238,6 +466,7 @@ class JdOfficialVendorClientTest {
 
     private static final class CapturingClient implements JdClient {
         private final List<String> methods = new ArrayList<>();
+        private JdRequest<?> lastRequest;
         private String nextCode = "0";
         private Object nextResponse = null;
 
@@ -245,6 +474,7 @@ class JdOfficialVendorClientTest {
         @SuppressWarnings("unchecked")
         public <T extends AbstractResponse> T execute(JdRequest<T> request) throws Exception {
             methods.add(request.getApiMethod());
+            lastRequest = request;
             if (nextResponse != null) {
                 T res = (T) nextResponse;
                 nextResponse = null;

@@ -99,6 +99,9 @@ public class AiChatRoleDO extends BaseDO {
     /** 绑定的 Skill 编号列表 */
     @TableField(typeHandler = LongListTypeHandler.class)
     private List<Long> skillIds;
+    /** 绑定的文件型技能包，与版本化 Skill 独立。 */
+    @TableField(typeHandler = LongListTypeHandler.class)
+    private List<Long> packageSkillIds;
     /** MCP 权限策略编号 */
     private Long mcpPolicyId;
     /** 风险级别（READ_ONLY/ATTRIBUTION_WRITE/ASSET_WRITE/ADMIN） */

@@ -257,7 +257,7 @@ class AppCpsGoodsControllerTest {
     }
 
     @Test
-    @DisplayName("generateLink preserves pasted content for universal transfer vendors")
+    @DisplayName("generateLink preserves pasted content and forwards null adzone so member specialId context is kept")
     void generateLink_preservesOriginalContentForUniversalTransferVendors() {
         String originalContent = "https://e.tb.cn/h.8QmDdSBTOsKPQXg?tk=1ZJuTcccJP5 MF937";
         AppCpsLinkReqVO reqVO = new AppCpsLinkReqVO();
@@ -267,7 +267,7 @@ class AppCpsGoodsControllerTest {
         when(cpsGoodsService.resolvePromotionAdzoneId("taobao", 1001L, null))
                 .thenReturn("mm_111_222_333");
         when(cpsGoodsService.generatePromotionLink(
-                "taobao", "ITEM-1", null, 1001L, "mm_111_222_333", null, originalContent))
+                "taobao", "ITEM-1", null, 1001L, null, null, originalContent))
                 .thenReturn(CpsPromotionLinkResult.builder()
                         .shortUrl("https://s.click/1")
                         .build());
@@ -281,10 +281,34 @@ class AppCpsGoodsControllerTest {
         }
 
         verify(cpsGoodsService).generatePromotionLink(
-                "taobao", "ITEM-1", null, 1001L, "mm_111_222_333", null, originalContent);
+                "taobao", "ITEM-1", null, 1001L, null, null, originalContent);
         ArgumentCaptor<CpsTransferRecordDO> captor = ArgumentCaptor.forClass(CpsTransferRecordDO.class);
         verify(transferRecordMapper).insert(captor.capture());
         assertEquals(originalContent, captor.getValue().getOriginalContent());
+        assertEquals("mm_111_222_333", captor.getValue().getAdzoneId());
+    }
+
+    @Test
+    @DisplayName("generateLink skips duplicate untyped transfer record when service already records GOODS_TRACKING")
+    void generateLink_skipsDuplicateUntypedRecordForGoodsTrackingPlatforms() {
+        AppCpsLinkReqVO reqVO = new AppCpsLinkReqVO();
+        reqVO.setPlatformCode("jd");
+        reqVO.setGoodsId("10086");
+        when(cpsGoodsService.generatePromotionLink(
+                "jd", "10086", null, 1001L, null, null, null))
+                .thenReturn(CpsPromotionLinkResult.builder()
+                        .shortUrl("https://u.jd.com/abc")
+                        .build());
+
+        try (MockedStatic<CpsAppMemberContext> memberMock = mockStatic(CpsAppMemberContext.class)) {
+            memberMock.when(CpsAppMemberContext::requireMemberId).thenReturn(1001L);
+
+            var response = controller.generateLink(reqVO);
+
+            assertEquals("https://u.jd.com/abc", response.getData().getShortUrl());
+        }
+
+        verify(transferRecordMapper, never()).insert(any(CpsTransferRecordDO.class));
     }
 
     @Test
@@ -294,8 +318,6 @@ class AppCpsGoodsControllerTest {
         reqVO.setPlatformCode("taobao");
         reqVO.setGoodsId("ITEM-1");
         reqVO.setAdzoneId("mm_111_222_333");
-        when(cpsGoodsService.resolvePromotionAdzoneId("taobao", 1001L, "mm_111_222_333"))
-                .thenReturn("mm_111_222_333");
         when(cpsGoodsService.generatePromotionLink(
                 "taobao", "ITEM-1", null, 1001L, "mm_111_222_333", null, null))
                 .thenReturn(null);
@@ -309,5 +331,50 @@ class AppCpsGoodsControllerTest {
         }
 
         verify(transferRecordMapper, never()).insert(any(CpsTransferRecordDO.class));
+    }
+
+    @Test
+    @DisplayName("generateLink records actual vendorCode and adzoneId from link result and enriches with same vendor")
+    void generateLink_recordsActualVendorAndAdzoneAndEnrichesWithVendor() {
+        AppCpsLinkReqVO reqVO = new AppCpsLinkReqVO();
+        reqVO.setPlatformCode("taobao");
+        reqVO.setGoodsId("ITEM-9");
+        reqVO.setVendorCode("official");
+        when(cpsGoodsService.generatePromotionLink(
+                "taobao", "ITEM-9", null, 1001L, null, "official", null))
+                .thenReturn(CpsPromotionLinkResult.builder()
+                        .shortUrl("https://s.click/fallback-9")
+                        .requestedVendorCode("official")
+                        .actualVendorCode("dataoke")
+                        .actualAdzoneId("dtk-default-pid")
+                        .fallbackUsed(true)
+                        .build());
+        when(cpsGoodsService.searchGoods(
+                org.mockito.ArgumentMatchers.eq("taobao"),
+                any(),
+                org.mockito.ArgumentMatchers.eq("dataoke")))
+                .thenReturn(CpsGoodsSearchResult.builder()
+                        .list(List.of(CpsGoodsItem.builder()
+                                .goodsId("ITEM-9")
+                                .platformCode("taobao")
+                                .vendorCode("dataoke")
+                                .title("精准商品")
+                                .build()))
+                        .total(1L)
+                        .build());
+
+        try (MockedStatic<CpsAppMemberContext> memberMock = mockStatic(CpsAppMemberContext.class)) {
+            memberMock.when(CpsAppMemberContext::requireMemberId).thenReturn(1001L);
+
+            var response = controller.generateLink(reqVO);
+
+            assertEquals("dataoke", response.getData().getVendorCode());
+            assertEquals("精准商品", response.getData().getTitle());
+        }
+
+        ArgumentCaptor<CpsTransferRecordDO> captor = ArgumentCaptor.forClass(CpsTransferRecordDO.class);
+        verify(transferRecordMapper).insert(captor.capture());
+        assertEquals("dataoke", captor.getValue().getVendorCode());
+        assertEquals("dtk-default-pid", captor.getValue().getAdzoneId());
     }
 }

@@ -16,4 +16,5 @@ public class CpsRebateActivitySyncRequest {
     private String keyword;
     private Integer pageSize;
     private Integer maxPages;
+    private java.util.List<String> activityMaterialIds;
 }

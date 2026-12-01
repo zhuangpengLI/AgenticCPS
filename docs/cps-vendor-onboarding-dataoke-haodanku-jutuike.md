@@ -375,7 +375,7 @@ GET /admin-api/cps/rebate-config/list-enabled
 项目约定：
 
 - 本地测试密钥只写入 `backend/sql/module/test_data.sql`。
-- 不要把真实密钥写进 `backend/sql/module/cps-all-in-one.sql`。
+- 不要把真实密钥写进 `backend/sql/module/cps-all.sql`。
 - 不要把真实密钥写进 `backend/sql/module/cps-update.sql`。
 - `test_data.sql` 是本地测试数据文件，应保持 Git 忽略。
 
@@ -538,7 +538,7 @@ ON DUPLICATE KEY UPDATE
 本地空库通常按这个顺序执行：
 
 ```text
-1. backend/sql/module/cps-all-in-one.sql
+1. backend/sql/module/cps-all.sql
 2. backend/sql/module/test_data.sql
 3. 启动后端
 4. 后台测试连接和搜索

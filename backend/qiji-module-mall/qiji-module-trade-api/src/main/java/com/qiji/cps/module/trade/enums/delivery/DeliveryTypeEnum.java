@@ -9,7 +9,7 @@ import java.util.Arrays;
 /**
  * 配送方式枚举
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 @Getter
 @AllArgsConstructor

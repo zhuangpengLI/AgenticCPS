@@ -124,6 +124,11 @@ public interface CpsOrderMapper extends BaseMapperX<CpsOrderDO> {
                 .eq(CpsOrderDO::getId, updateDO.getId())
                 .eq(CpsOrderDO::getStatusVersion, currentVersion)
                 .set(CpsOrderDO::getStatusVersion, currentVersion + 1);
+        if (updateDO.getAttributionStatus() != null) {
+            wrapper.set(CpsOrderDO::getAttributionStatus, updateDO.getAttributionStatus())
+                    .set(CpsOrderDO::getAttributionFailureReason, updateDO.getAttributionFailureReason())
+                    .set(CpsOrderDO::getAttributionNextRetryTime, updateDO.getAttributionNextRetryTime());
+        }
         return update(updateDO, wrapper);
     }
 
@@ -224,6 +229,24 @@ public interface CpsOrderMapper extends BaseMapperX<CpsOrderDO> {
                 .setSql("rebate_settle_retry_count = COALESCE(rebate_settle_retry_count, 0) + 1")
                 .set(CpsOrderDO::getRebateSettleNextRetryTime, nextRetryTime)
                 .set(CpsOrderDO::getRebateSettleLastError, error));
+    }
+
+    default int deferAttributionRetry(Long orderId, String reason, LocalDateTime retryAt) {
+        return update(null, new LambdaUpdateWrapper<CpsOrderDO>()
+                .eq(CpsOrderDO::getId, orderId).and(w -> w.isNull(CpsOrderDO::getMemberId).or().eq(CpsOrderDO::getAttributionStatus,"CONFLICT"))
+                .setSql("attribution_retry_count = COALESCE(attribution_retry_count, 0) + 1")
+                .set(CpsOrderDO::getAttributionFailureReason, reason)
+                .set(CpsOrderDO::getAttributionNextRetryTime, retryAt));
+    }
+
+    /** Fair, tenant-scoped retry scan; unresolved rows move to the back of the due queue. */
+    default List<CpsOrderDO> selectPendingAttribution(int limit, LocalDateTime now) {
+        return selectList(new LambdaQueryWrapperX<CpsOrderDO>()
+                .and(w -> w.isNull(CpsOrderDO::getMemberId).or().eq(CpsOrderDO::getAttributionStatus,"CONFLICT"))
+                .and(w -> w.isNull(CpsOrderDO::getAttributionNextRetryTime)
+                        .or().le(CpsOrderDO::getAttributionNextRetryTime, now))
+                .last("ORDER BY COALESCE(attribution_next_retry_time, create_time), id LIMIT "
+                        + Math.max(1, Math.min(limit, 500))));
     }
 
     /**

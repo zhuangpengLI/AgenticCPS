@@ -15,9 +15,12 @@ import com.qiji.cps.framework.common.util.json.JsonUtils;
 import com.qiji.cps.framework.common.util.monitor.TracerUtils;
 import com.qiji.cps.framework.common.util.servlet.ServletUtils;
 import com.qiji.cps.framework.web.core.util.WebFrameworkUtils;
+import com.fasterxml.jackson.databind.JsonMappingException;
 import com.fasterxml.jackson.databind.exc.InvalidFormatException;
+import com.fasterxml.jackson.databind.exc.MismatchedInputException;
 import com.google.common.util.concurrent.UncheckedExecutionException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.ConstraintViolation;
 import jakarta.validation.ConstraintViolationException;
 import jakarta.validation.ValidationException;
@@ -35,6 +38,8 @@ import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.context.request.async.AsyncRequestNotUsableException;
+import org.springframework.web.context.request.async.AsyncRequestTimeoutException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.NoHandlerFoundException;
@@ -192,10 +197,26 @@ public class GlobalExceptionHandler {
             InvalidFormatException invalidFormatException = (InvalidFormatException) ex.getCause();
             return CommonResult.error(BAD_REQUEST.getCode(), String.format("请求参数类型错误:%s", invalidFormatException.getValue()));
         }
+        // JSON 结构与参数类型不匹配，例如说 Map 字段传了数组，属于客户端参数错误
+        if (ex.getCause() instanceof MismatchedInputException) {
+            String path = getJsonPath((MismatchedInputException) ex.getCause());
+            return CommonResult.error(BAD_REQUEST.getCode(), StrUtil.isEmpty(path) ? "请求参数类型错误"
+                    : String.format("请求参数类型错误:%s", path));
+        }
         if (StrUtil.startWith(ex.getMessage(), "Required request body is missing")) {
             return CommonResult.error(BAD_REQUEST.getCode(), "请求参数类型错误: request body 缺失");
         }
         return defaultExceptionHandler(ServletUtils.getRequest(), ex);
+    }
+
+    /**
+     * 获得 JSON 异常的字段路径，例如说 reasoningConfig.levels[0].options
+     */
+    private static String getJsonPath(JsonMappingException ex) {
+        String path = CollUtil.join(ex.getPath(), "", reference -> reference.getFieldName() != null
+                ? StrUtil.DOT + reference.getFieldName()
+                : reference.getIndex() >= 0 ? "[" + reference.getIndex() + "]" : "");
+        return StrUtil.removePrefix(path, StrUtil.DOT);
     }
 
     /**
@@ -324,6 +345,30 @@ public class GlobalExceptionHandler {
             }
         }
         return CommonResult.error(ex.getCode(), ex.getMessage());
+    }
+
+    /**
+     * 处理 SpringMVC 异步请求超时（例如 SSE 长连接超时或停机中断）
+     *
+     * 避免落入 {@link #defaultExceptionHandler}，防止对已预设 text/event-stream 的响应写出 CommonResult
+     * 触发 HttpMessageNotWritableException，并避免产生无意义的异常日志。
+     */
+    @ExceptionHandler(AsyncRequestTimeoutException.class)
+    public void asyncRequestTimeoutExceptionHandler(HttpServletRequest req, HttpServletResponse resp,
+                                                    AsyncRequestTimeoutException ex) {
+        log.debug("[asyncRequestTimeoutExceptionHandler][url({}) 异步请求超时]", req.getRequestURI(), ex);
+        if (!resp.isCommitted()) {
+            resp.setStatus(HttpServletResponse.SC_SERVICE_UNAVAILABLE);
+        }
+    }
+
+    /**
+     * 处理 SpringMVC 异步响应不可用异常（例如 SSE 客户端主动断开连接）
+     */
+    @ExceptionHandler(AsyncRequestNotUsableException.class)
+    public void asyncRequestNotUsableExceptionHandler(HttpServletRequest req, HttpServletResponse resp,
+                                                      AsyncRequestNotUsableException ex) {
+        log.debug("[asyncRequestNotUsableExceptionHandler][url({}) 客户端已断开连接]", req.getRequestURI(), ex);
     }
 
     /**

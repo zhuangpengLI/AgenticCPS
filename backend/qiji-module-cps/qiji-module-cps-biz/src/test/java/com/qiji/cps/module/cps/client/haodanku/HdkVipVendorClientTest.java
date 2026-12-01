@@ -22,6 +22,60 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class HdkVipVendorClientTest {
 
+    @Test
+    void defaultHighCommissionLinkUsesTheSameV3AccountAndShortChannelAsOrderQuery() {
+        HdkVipVendorClient client = new HdkVipVendorClient();
+        CpsPromotionLinkRequest request = new CpsPromotionLinkRequest();
+        request.setGoodsId("69123456789");
+        request.setExternalId("aB12_345678xyz");
+        CpsVendorConfig config = CpsVendorConfig.builder().apiBaseUrl("https://v2.api.haodanku.com").build();
+        Map<String, Object> params = client.buildPromotionLinkParams(request, config);
+        assertEquals("/unify_vip_item_convert", client.getPromotionLinkApiPath(config));
+        assertEquals("https://v3.api.haodanku.com", client.getPromotionLinkBaseUrl(config));
+        assertEquals("69123456789", params.get("goods_id"));
+        assertEquals("aB12_345678xyz", params.get("channel"));
+        assertFalse(params.containsKey("relation_id"));
+        request.setExternalId("123456789012345");
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> client.buildPromotionLinkParams(request, config));
+    }
+
+    @Test
+    void settledZeroActualCommissionMustNotFallBackToAnEarlierEstimate() throws Exception {
+        HdkVipVendorClient client = new HdkVipVendorClient();
+        var rows = client.parseOrderQueryResponse(OBJECT_MAPPER.readTree("""
+                {"code":200,"data":{"list":[{"trade_id":"vip-1","order_status":5,"settled_status":1,
+                "actual_money":"0.00","predict_money":"9.90","updated_at":1795611600}]}}
+                """));
+        assertEquals(new BigDecimal("0.00"), rows.get(0).getCommissionAmount());
+        assertEquals("2026-11-25 21:00:00", rows.get(0).getPlatformUpdateTime());
+    }
+
+    @Test
+    void emptyVipListEndsTheMinIdStreamUnlessUpstreamExplicitlyPromisesMore() throws Exception {
+        TestableHdkVipVendorClient client = new TestableHdkVipVendorClient();
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        var exhausted = client.page(OBJECT_MAPPER.readTree("{\"code\":200,\"data\":{\"min_id\":\"2\",\"list\":[]}}"), request);
+        assertFalse(exhausted.isHasMore());
+        var inconsistent = client.page(OBJECT_MAPPER.readTree("{\"code\":200,\"data\":{\"min_id\":\"2\",\"hasMore\":true,\"list\":[]}}"), request);
+        assertTrue(inconsistent.isHasMore());
+        var nonempty = client.page(OBJECT_MAPPER.readTree("{\"code\":200,\"data\":{\"min_id\":\"2\",\"list\":[{\"trade_id\":\"o1\"}]}}"), request);
+        assertTrue(nonempty.isHasMore());
+        assertEquals("2", nonempty.getNextCursor());
+    }
+
+    @Test
+    void mapsUnifiedTimeDimensionsInsteadOfForwardingTheirNumbers() {
+        HdkVipVendorClient client = new HdkVipVendorClient();
+        CpsOrderQueryRequest request = new CpsOrderQueryRequest();
+        request.setQueryType(1);
+        assertEquals(3, client.buildOrderQueryParams(request, CpsVendorConfig.builder().build()).get("date_type"));
+        request.setQueryType(2);
+        assertEquals(1, client.buildOrderQueryParams(request, CpsVendorConfig.builder().build()).get("date_type"));
+        request.setQueryType(3);
+        assertEquals(2, client.buildOrderQueryParams(request, CpsVendorConfig.builder().build()).get("date_type"));
+    }
+
     private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 
     @Test
@@ -80,6 +134,7 @@ class HdkVipVendorClientTest {
         CpsVendorConfig config = CpsVendorConfig.builder()
                 .apiBaseUrl("https://v3.api.haodanku.com")
                 .defaultAdzoneId("vip-pid")
+                .extraConfig(Map.of("vipLinkMode", "legacy"))
                 .build();
         Map<String, Object> params = client.buildPromotionLinkParams(request, config);
         CpsPromotionLinkResult result = client.parsePromotionLinkResponse(OBJECT_MAPPER.readTree("""
@@ -91,7 +146,7 @@ class HdkVipVendorClientTest {
                 }}
                 """));
 
-        assertEquals("/vip_ratesurl", client.getPromotionLinkApiPath());
+        assertEquals("/vip_ratesurl", client.getPromotionLinkApiPath(config));
         assertEquals("https://v2.api.haodanku.com", client.getPromotionLinkBaseUrl(config));
         assertEquals("VIP-1", params.get("goodsid"));
         assertEquals("vip-pid", params.get("pid"));
@@ -209,6 +264,11 @@ class HdkVipVendorClientTest {
     }
 
     private static final class TestableHdkVipVendorClient extends HdkVipVendorClient {
+
+        private com.qiji.cps.module.cps.client.dto.CpsOrderPageResult page(com.fasterxml.jackson.databind.JsonNode response,
+                                                                        CpsOrderQueryRequest request) {
+            return resolveOrderPageResult(response, request, parseOrderQueryResponse(response));
+        }
 
         private String resolveBaseUrl(String path, CpsVendorConfig config) {
             return resolveApiBaseUrl(path, config);

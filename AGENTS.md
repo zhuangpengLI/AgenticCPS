@@ -179,7 +179,7 @@ Current feature anchors:
 - Soft delete uses `deleted`.
 - Multi-tenancy uses `tenant_id`.
 - CPS table names use `cps_*`.
-- CPS SQL lives in `backend/sql/module/cps-all-in-one.sql` and `backend/sql/module/cps-update.sql`.
+- CPS SQL lives in `backend/sql/module/cps-all.sql` and `backend/sql/module/cps-update.sql`.
 - Every update block in `cps-update.sql` must include modification date/time.
 - New incremental SQL update records must be appended to the end of the corresponding `*-update.sql` file; do not insert them in the middle. Use the actual write date and time in the modification comment.
 - Database script convention for every module: maintain exactly `backend/sql/module/<module>-all.sql` for new-database initialization and `backend/sql/module/<module>-update.sql` for existing-database upgrades. Do not create date-named module SQL scripts. Every update block in `<module>-update.sql` must include its modification date/time, and every schema or seed-data change must be synchronized into the matching `<module>-all.sql`.

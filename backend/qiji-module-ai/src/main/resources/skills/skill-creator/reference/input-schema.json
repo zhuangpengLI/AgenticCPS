@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agenticcps.local/schemas/skills/skill-creator/input-schema.json",
+  "title": "Skill 创建器用户输入契约",
+  "description": "定义设计、审计或升级新版文件技能包时的标准业务入参。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["goal"],
+  "properties": {
+    "mode": {
+      "type": "string",
+      "enum": ["design", "audit", "upgrade"],
+      "default": "design",
+      "description": "执行模式：design=新建设计、audit=合规审计、upgrade=旧技能升级方案"
+    },
+    "goal": {
+      "type": "string",
+      "minLength": 2,
+      "maxLength": 500,
+      "description": "Skill 业务目标与适用场景说明"
+    },
+    "skillName": {
+      "type": "string",
+      "pattern": "^[a-z0-9]+(?:-[a-z0-9]+)*$",
+      "maxLength": 64,
+      "description": "拟定或待审计的技能包名称（仅允许小写字母、数字和短横线）"
+    },
+    "category": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "业务分类，如选品分析、商家投放、售后查询"
+    },
+    "channelScope": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 40
+      },
+      "uniqueItems": true,
+      "minItems": 1,
+      "maxItems": 10,
+      "description": "适用渠道列表，例如：全平台、社群、视频号、抖音"
+    },
+    "riskLevel": {
+      "type": "string",
+      "enum": ["READ_ONLY", "ATTRIBUTION_WRITE", "ASSET_WRITE", "ADMIN"],
+      "default": "READ_ONLY",
+      "description": "申报风险等级；若申报 ASSET_WRITE 或 ADMIN 将触发对话红线拦截并输出合规替代方案"
+    },
+    "targetCapabilities": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 80
+      },
+      "uniqueItems": true,
+      "maxItems": 20,
+      "description": "期望编排的业务能力描述（自然语言，不直接授予工具权限）"
+    },
+    "outputFormat": {
+      "type": "string",
+      "enum": ["markdown", "json"],
+      "default": "markdown",
+      "description": "输出格式，默认中文 Markdown"
+    }
+  }
+}

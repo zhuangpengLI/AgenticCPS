@@ -22,6 +22,7 @@ export interface ChatRoleVO {
   audience?: string
   channelScope?: string
   skillIds?: number[]
+  packageSkillIds?: number[] // 引用的文件型 Skills，与业务技能编号独立
   mcpPolicyId?: number
   riskLevel?: string
   version?: number

@@ -16,6 +16,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 @Import(CpsOrderSyncCheckpointMapperDbTest.TenantTestConfiguration.class)
 class CpsOrderSyncCheckpointMapperDbTest extends BaseDbUnitTest {
@@ -64,5 +65,37 @@ class CpsOrderSyncCheckpointMapperDbTest extends BaseDbUnitTest {
                 .version(0)
                 .build();
         assertEquals(0, checkpointMapper.updateById(stale));
+    }
+
+    @Test
+    void completedWindowClearsItsBoundsAndContinuationInTheDatabase() {
+        TenantContextHolder.setTenantId(1L);
+        java.time.LocalDateTime start = java.time.LocalDateTime.of(2026, 11, 25, 10, 0);
+        CpsOrderSyncCheckpointDO checkpoint = CpsOrderSyncCheckpointDO.builder()
+                .platformCode("taobao").vendorCode("official").orderScene(1).queryType("4")
+                .queryStartTime(start).queryEndTime(start.plusHours(1)).nextPageNo(3).nextCursor("page-3")
+                .lastSyncStatus("PARTIAL").failureSummary("old upstream failure").version(0).build();
+        checkpoint.setTenantId(1L);
+        checkpointMapper.insert(checkpoint);
+
+        CpsOrderSyncCheckpointDO completing = checkpointMapper.selectById(checkpoint.getId());
+        completing.setQueryStartTime(null);
+        completing.setQueryEndTime(null);
+        completing.setNextPageNo(null);
+        completing.setNextCursor(null);
+        completing.setFailureSummary(null);
+        completing.setWatermarkTime(start.plusHours(1));
+        completing.setLastSyncStatus("SUCCESS");
+        assertEquals(1, checkpointMapper.updateById(completing));
+
+        CpsOrderSyncCheckpointDO stored = checkpointMapper.selectById(checkpoint.getId());
+        assertNull(stored.getQueryStartTime());
+        assertNull(stored.getQueryEndTime());
+        assertNull(stored.getNextPageNo());
+        assertNull(stored.getNextCursor());
+        assertNull(stored.getFailureSummary());
+        assertEquals(start.plusHours(1), stored.getWatermarkTime());
+        assertEquals("SUCCESS", stored.getLastSyncStatus());
+        assertEquals(1, stored.getVersion());
     }
 }

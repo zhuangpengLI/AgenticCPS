@@ -1,18 +1,29 @@
 import { service } from './service'
 
 import { config } from './config'
+import {
+  cancelAllRequest,
+  cancelRequest,
+  hasCallerCancellation,
+  runCancellableRequest
+} from './requestCancellation'
 
 const { default_headers } = config
 
 const request = (option: any) => {
-  const { headersType, headers, ...otherOption } = option
-  return service({
-    ...otherOption,
-    headers: {
-      'Content-Type': headersType || default_headers,
-      ...headers
-    }
-  })
+  const { headersType, headers, requestKey, ...otherOption } = option
+  const send = (signal?: AbortSignal) =>
+    service({
+      ...otherOption,
+      ...(signal ? { signal } : {}),
+      headers: {
+        'Content-Type': headersType || default_headers,
+        ...headers
+      }
+    })
+  return hasCallerCancellation(option)
+    ? send()
+    : runCancellableRequest(requestKey ?? option.url, send)
 }
 export default {
   get: async <T = any>(option: any) => {
@@ -43,5 +54,7 @@ export default {
     option.headersType = 'multipart/form-data'
     const res = await request({ method: 'POST', ...option })
     return res as unknown as Promise<T>
-  }
+  },
+  cancelRequest,
+  cancelAllRequest
 }

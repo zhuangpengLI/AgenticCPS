@@ -9,6 +9,7 @@
         <Icon icon="ep:tools" class="mr-5px" /> 进入返利工具箱
       </el-button>
     </div>
+    <DefaultAttributionMemberBanner />
     <el-form ref="formRef" :model="formData" :rules="formRules" label-width="90px">
       <el-row :gutter="16">
         <el-col :xs="24" :sm="12" :lg="6">
@@ -25,30 +26,6 @@
                 :key="item.platformCode"
                 :label="item.platformName || platformLabel(item.platformCode)"
                 :value="item.platformCode"
-              />
-            </el-select>
-          </el-form-item>
-        </el-col>
-        <el-col :xs="24" :sm="12" :lg="6">
-          <el-form-item label="会员ID" prop="memberId">
-            <el-select
-              v-model="formData.memberId"
-              placeholder="请输入手机号或昵称搜索会员"
-              clearable
-              filterable
-              remote
-              reserve-keyword
-              class="w-full"
-              :remote-method="searchMemberOptions"
-              :loading="memberLoading"
-              @visible-change="handleMemberDropdownVisible"
-              @change="handleMemberChange"
-            >
-              <el-option
-                v-for="item in memberOptions"
-                :key="item.id"
-                :label="formatMemberLabel(item)"
-                :value="item.id"
               />
             </el-select>
           </el-form-item>
@@ -176,7 +153,7 @@
           <el-descriptions-item label="预估佣金">
             {{ formatMoney(result.rebate?.commissionAmount) }}
           </el-descriptions-item>
-          <el-descriptions-item label="会员预估返利">
+          <el-descriptions-item label="预估返利参考">
             {{ formatMoney(result.rebate?.estimateRebateAmount) }}
           </el-descriptions-item>
           <el-descriptions-item label="使用推广位">
@@ -184,6 +161,16 @@
           </el-descriptions-item>
           <el-descriptions-item label="API供应商">
             {{ vendorLabel(result.rebate?.usedVendorCode || formData.vendorCode) }}
+          </el-descriptions-item>
+          <el-descriptions-item label="归因会员">
+            <el-tag v-if="result.rebate?.attributedMemberId" type="success" size="small">
+              {{
+                result.rebate.attributedMemberNickname
+                  ? `${result.rebate.attributedMemberNickname}（ID:${result.rebate.attributedMemberId}）`
+                  : `ID:${result.rebate.attributedMemberId}`
+              }}
+            </el-tag>
+            <span v-else class="text-gray-400">未绑定（运营推广）</span>
           </el-descriptions-item>
           <el-descriptions-item label="转链记录">
             {{ result.transferRecordId || '-' }}
@@ -218,12 +205,12 @@ import type { FormInstance, FormRules } from 'element-plus'
 import { CpsAdzoneApi, type CpsAdzoneVO } from '@/api/cps/adzone'
 import { CpsApiVendorApi, VENDOR_CODE_OPTIONS, type CpsApiVendorVO } from '@/api/cps/apiVendor'
 import { CpsPlatformApi, type CpsPlatformVO } from '@/api/cps/platform'
+import DefaultAttributionMemberBanner from '@/views/cps/components/DefaultAttributionMemberBanner.vue'
 import {
   CpsGoodsToolApi,
   type CpsGoodsRebateQueryReqVO,
   type CpsGoodsRebateQueryRespVO
 } from '@/api/cps/goodsTool'
-import { getUserPage, type UserVO } from '@/api/member/user/index'
 
 defineOptions({ name: 'CpsGoodsRebateQuery' })
 
@@ -234,25 +221,21 @@ const router = useRouter()
 const formRef = ref<FormInstance>()
 const queryLoading = ref(false)
 const adzoneLoading = ref(false)
-const memberLoading = ref(false)
 const vendorLoading = ref(false)
 const platformOptions = ref<CpsPlatformVO[]>([])
 const adzoneOptions = ref<CpsAdzoneVO[]>([])
-const memberOptions = ref<UserVO[]>([])
 const vendorOptions = ref<CpsApiVendorVO[]>([])
 const result = ref<CpsGoodsRebateQueryRespVO>()
 
 const formData = reactive<CpsGoodsRebateQueryReqVO>({
   platformCode: '',
   originalContent: '',
-  memberId: undefined as unknown as number,
   vendorCode: undefined,
   adzoneId: undefined
 })
 
 const formRules = reactive<FormRules>({
   platformCode: [{ required: true, message: '请选择渠道', trigger: 'change' }],
-  memberId: [{ required: true, message: '请选择会员', trigger: 'change' }],
   originalContent: [{ required: true, message: '请输入商品链接、商品ID或口令', trigger: 'blur' }]
 })
 
@@ -324,36 +307,6 @@ const getVendorOptions = async (platformCode?: string) => {
   }
 }
 
-const getMemberOptions = async (keyword?: string) => {
-  memberLoading.value = true
-  try {
-    const queryText = keyword?.trim()
-    const data = await getUserPage({
-      pageNo: 1,
-      pageSize: 20,
-      mobile: /^\d+$/.test(queryText || '') ? queryText : undefined,
-      nickname: queryText && !/^\d+$/.test(queryText) ? queryText : undefined
-    })
-    memberOptions.value = data?.list || []
-  } finally {
-    memberLoading.value = false
-  }
-}
-
-const searchMemberOptions = (keyword: string) => {
-  getMemberOptions(keyword)
-}
-
-const handleMemberDropdownVisible = (visible: boolean) => {
-  if (visible && memberOptions.value.length === 0) {
-    getMemberOptions()
-  }
-}
-
-const handleMemberChange = () => {
-  result.value = undefined
-}
-
 const handlePlatformChange = async () => {
   formData.adzoneId = undefined
   formData.vendorCode = undefined
@@ -381,7 +334,7 @@ const handleReset = () => {
   formData.adzoneId = undefined
   adzoneOptions.value = []
   vendorOptions.value = []
-  memberOptions.value = []
+
   result.value = undefined
 }
 
@@ -418,13 +371,6 @@ const formatVendorOptionLabel = (item: CpsApiVendorVO) => {
   return `${item.vendorName || vendorLabel(item.vendorCode)}${defaultText}`
 }
 
-const formatMemberLabel = (item: UserVO) => {
-  const parts = [`ID:${item.id}`]
-  if (item.nickname) parts.push(item.nickname)
-  if (item.name) parts.push(item.name)
-  if (item.mobile) parts.push(item.mobile)
-  return parts.join(' / ')
-}
 
 const formatAdzoneLabel = (item: CpsAdzoneVO) => {
   const name = item.adzoneName ? `${item.adzoneName} / ` : ''

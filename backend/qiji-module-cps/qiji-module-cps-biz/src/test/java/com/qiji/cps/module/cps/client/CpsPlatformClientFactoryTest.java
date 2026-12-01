@@ -2,6 +2,7 @@ package com.qiji.cps.module.cps.client;
 
 import com.qiji.cps.module.cps.client.dto.*;
 import com.qiji.cps.module.cps.dal.dataobject.platform.CpsPlatformDO;
+import com.qiji.cps.module.cps.dal.dataobject.vendor.CpsApiVendorDO;
 import com.qiji.cps.module.cps.service.platform.CpsPlatformService;
 import com.qiji.cps.module.cps.service.vendor.CpsApiVendorService;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,6 +15,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.Mockito.*;
@@ -215,6 +217,126 @@ class CpsPlatformClientFactoryTest {
         assertDoesNotThrow(() -> factory.getRegisteredVendorDescriptors());
         assertTrue(factory.getRegisteredVendorDescriptors().stream()
                 .noneMatch(descriptor -> descriptor == null));
+    }
+
+    @Test
+    void orderSyncReturnsNullWhenTenantHasNoEnabledVendor() {
+        when(vendorService.getEnabledVendorsByPlatform("taobao")).thenReturn(List.of());
+
+        assertNull(factory.resolveOrderSyncVendorCode("taobao"));
+    }
+
+    @Test
+    void orderSyncPrefersEnabledActiveVendorWithOrderCapability() {
+        when(platformService.getPlatformByCode("taobao")).thenReturn(platformWithActiveVendor("dataoke"));
+        when(vendorService.getEnabledVendorsByPlatform("taobao")).thenReturn(List.of(
+                enabledVendor("haodanku"), enabledVendor("dataoke")));
+
+        assertEquals("dataoke", factory.resolveOrderSyncVendorCode("taobao"));
+    }
+
+    @Test
+    void orderSyncFallsBackByEnabledPriorityWithoutChangingSearchRoute() throws Exception {
+        registerSearchOnlyOfficialVendor();
+        when(platformService.getPlatformByCode("taobao")).thenReturn(platformWithActiveVendor("official"));
+        when(vendorService.getEnabledVendorsByPlatform("taobao")).thenReturn(List.of(
+                enabledVendor("unknown"), enabledVendor("official"),
+                enabledVendor("haodanku"), enabledVendor("dataoke")));
+
+        assertEquals("haodanku", factory.resolveOrderSyncVendorCode("taobao"));
+        assertEquals("official", factory.getActiveVendorClient("taobao").getVendorCode());
+    }
+
+    @Test
+    void orderSyncRejectsConfiguredVendorsWithoutOrderCapability() throws Exception {
+        registerSearchOnlyOfficialVendor();
+        when(platformService.getPlatformByCode("taobao")).thenReturn(platformWithActiveVendor("official"));
+        when(vendorService.getEnabledVendorsByPlatform("taobao")).thenReturn(List.of(enabledVendor("official")));
+
+        assertThrows(CpsVendorException.class, () -> factory.resolveOrderSyncVendorCode("taobao"));
+    }
+
+    @Test
+    void orderSyncRejectsConfiguredVendorWithoutRegisteredImplementation() {
+        when(platformService.getPlatformByCode("taobao")).thenReturn(platformWithActiveVendor("unknown"));
+        when(vendorService.getEnabledVendorsByPlatform("taobao")).thenReturn(List.of(enabledVendor("unknown")));
+
+        assertThrows(CpsVendorException.class, () -> factory.resolveOrderSyncVendorCode("taobao"));
+    }
+
+    @Test
+    void orderSyncNeverSelectsActiveOrRegisteredVendorsOutsideEnabledList() {
+        when(platformService.getPlatformByCode("taobao")).thenReturn(platformWithActiveVendor("dataoke"));
+        when(vendorService.getEnabledVendorsByPlatform("taobao")).thenReturn(List.of(enabledVendor("haodanku")));
+
+        assertEquals("haodanku", factory.resolveOrderSyncVendorCode("taobao"));
+        assertEquals("dataoke", factory.getActiveVendorClient("taobao").getVendorCode());
+    }
+
+    @Test
+    void orderSyncUsesEnabledVendorWhenActiveVendorIsUnset() {
+        when(platformService.getPlatformByCode("taobao")).thenReturn(platformWithActiveVendor(null));
+        when(vendorService.getEnabledVendorsByPlatform("taobao")).thenReturn(List.of(enabledVendor("haodanku")));
+
+        assertEquals("haodanku", factory.resolveOrderSyncVendorCode("taobao"));
+    }
+
+    @Test
+    void orderSyncReevaluatesTenantScopedEnabledVendorsOnEveryCall() throws Exception {
+        registerSearchOnlyOfficialVendor();
+        when(platformService.getPlatformByCode("taobao")).thenReturn(platformWithActiveVendor("official"));
+        when(vendorService.getEnabledVendorsByPlatform("taobao")).thenReturn(
+                List.of(enabledVendor("dataoke")), List.of(enabledVendor("haodanku")), List.of());
+
+        assertEquals("dataoke", factory.resolveOrderSyncVendorCode("taobao"));
+        assertEquals("haodanku", factory.resolveOrderSyncVendorCode("taobao"));
+        assertNull(factory.resolveOrderSyncVendorCode("taobao"));
+        verify(vendorService, times(3)).getEnabledVendorsByPlatform("taobao");
+    }
+
+    @Test
+    @DisplayName("withStrictVendorCode 应设置严格模式并在结束后清理")
+    void withStrictVendorCode_setsStrictModeAndRestores() {
+        assertFalse(factory.isStrictVendorMode());
+        boolean inside = factory.withStrictVendorCode("official", () -> {
+            assertEquals("official", factory.resolveActiveVendorCode("taobao"));
+            return factory.isStrictVendorMode();
+        });
+        assertTrue(inside);
+        assertFalse(factory.isStrictVendorMode());
+    }
+
+    @Test
+    @DisplayName("resolveOrderSyncVendorCodes 返回全部已启用且支持查单的供应商且默认优先")
+    void resolveOrderSyncVendorCodes_returnsAllCapableEnabledVendorsWithActiveFirst() throws Exception {
+        registerSearchOnlyOfficialVendor();
+        when(platformService.getPlatformByCode("taobao")).thenReturn(platformWithActiveVendor("haodanku"));
+        when(vendorService.getEnabledVendorsByPlatform("taobao")).thenReturn(List.of(
+                enabledVendor("dataoke"), enabledVendor("official"), enabledVendor("haodanku")));
+
+        assertEquals(List.of("haodanku", "dataoke"), factory.resolveOrderSyncVendorCodes("taobao"));
+    }
+
+    private CpsPlatformDO platformWithActiveVendor(String vendorCode) {
+        return CpsPlatformDO.builder().platformCode("taobao").activeVendorCode(vendorCode).build();
+    }
+
+    private CpsApiVendorDO enabledVendor(String vendorCode) {
+        return CpsApiVendorDO.builder().platformCode("taobao").vendorCode(vendorCode).status(1).build();
+    }
+
+    private void registerSearchOnlyOfficialVendor() throws Exception {
+        CpsApiVendorClient official = new StubVendorClient("official", "taobao") {
+            @Override
+            public Set<CpsVendorCapability> getCapabilities() {
+                return Set.of(CpsVendorCapability.GOODS_SEARCH, CpsVendorCapability.CONNECTION_TEST);
+            }
+        };
+        var field = CpsPlatformClientFactory.class.getDeclaredField("vendorClientMap");
+        field.setAccessible(true);
+        @SuppressWarnings("unchecked")
+        var clients = (java.util.Map<String, CpsApiVendorClient>) field.get(factory);
+        clients.put("official:taobao", official);
     }
 
 }

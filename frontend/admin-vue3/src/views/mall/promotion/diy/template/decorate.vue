@@ -131,7 +131,7 @@ const submitForm = async () => {
       // 提交页面属性
       // 情况二：提交当前正在编辑的页面
       if (currentFormData.value?.name.includes(templateItems[i].name)) {
-        await DiyPageApi.updateDiyPageProperty(unref(currentFormData)!)
+        await DiyPageApi.updateDiyPageProperty(unref(currentFormData)! as DiyPageApi.DiyPageVO)
         continue
       }
       // 情况三：提交页面编辑缓存

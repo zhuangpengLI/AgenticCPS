@@ -2,15 +2,19 @@ package com.qiji.cps.module.cps.service.goods;
 
 import com.qiji.cps.module.cps.client.CpsPlatformClient;
 import com.qiji.cps.module.cps.client.CpsPlatformClientFactory;
+import com.qiji.cps.module.cps.client.CpsVendorRouteContext;
 import com.qiji.cps.module.cps.client.dto.CpsContentParseRequest;
 import com.qiji.cps.module.cps.client.dto.CpsContentParseResult;
 import com.qiji.cps.module.cps.client.dto.CpsPromotionLinkResult;
 import com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsRebateQueryReqVO;
 import com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsRebateQueryRespVO;
+import com.qiji.cps.module.cps.controller.admin.rebate.vo.CpsDefaultAttributionMemberRespVO;
 import com.qiji.cps.module.cps.dal.dataobject.transfer.CpsTransferRecordDO;
 import com.qiji.cps.module.cps.dal.mysql.transfer.CpsTransferRecordMapper;
+import com.qiji.cps.module.cps.service.rebate.CpsDefaultAttributionMemberService;
 import jakarta.annotation.Resource;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.util.StringUtils;
@@ -36,8 +40,12 @@ public class CpsGoodsRebateQueryServiceImpl implements CpsGoodsRebateQueryServic
     @Resource
     private CpsTransferRecordMapper transferRecordMapper;
 
+    @Autowired(required = false)
+    private CpsDefaultAttributionMemberService defaultAttributionMemberService;
+
     @Override
     public CpsGoodsRebateQueryRespVO queryRebate(CpsGoodsRebateQueryReqVO reqVO) {
+        if(reqVO.getMemberId()!=null) throw new IllegalArgumentException("UNTRUSTED_IDENTITY: memberId cannot be supplied by the request");
         return platformClientFactory.withVendorCode(reqVO.getVendorCode(), () -> doQueryRebate(reqVO));
     }
 
@@ -50,31 +58,52 @@ public class CpsGoodsRebateQueryServiceImpl implements CpsGoodsRebateQueryServic
             return buildFailure("PARSE_FAILED", "未能从商品内容中识别商品ID");
         }
 
+        CpsDefaultAttributionMemberRespVO defaultMember = defaultAttributionMemberService == null
+                ? null : defaultAttributionMemberService.getDefaultAttributionMember();
+        Long attributionMemberId = defaultMember != null && Boolean.TRUE.equals(defaultMember.getConfigured())
+                ? defaultMember.getMemberId() : null;
+        String attributionMemberNickname = attributionMemberId != null ? defaultMember.getNickname() : null;
+
+        boolean strict = StringUtils.hasText(reqVO.getVendorCode());
         String usedAdzoneId = goodsService.resolvePromotionAdzoneId(
-                reqVO.getPlatformCode(), reqVO.getMemberId(), reqVO.getAdzoneId());
-        CpsPromotionLinkResult linkResult = goodsService.generatePromotionLink(
-                reqVO.getPlatformCode(),
-                parseResult.getGoodsId(),
-                parseResult.getGoodsSign(),
-                reqVO.getMemberId(),
-                usedAdzoneId,
-                reqVO.getVendorCode(),
-                reqVO.getOriginalContent());
-        if (linkResult == null) {
-            return buildFailure("LINK_FAILED", "商品不可转链或供应商暂不可用，请稍后重试");
+                reqVO.getPlatformCode(), attributionMemberId, reqVO.getAdzoneId());
+        CpsPromotionLinkResult linkResult = CpsVendorRouteContext.runStrict(strict, () ->
+                goodsService.generatePromotionLink(
+                        reqVO.getPlatformCode(),
+                        parseResult.getGoodsId(),
+                        parseResult.getGoodsSign(),
+                        attributionMemberId,
+                        usedAdzoneId,
+                        reqVO.getVendorCode(),
+                        reqVO.getOriginalContent()));
+        if (linkResult == null || !linkResult.hasPromotionMaterial()) {
+            return buildFailure("LINK_FAILED", strict
+                    ? "指定供应商不可转链或暂不可用，请检查供应商授权或切换自动路由"
+                    : "商品不可转链或供应商暂不可用，请稍后重试");
         }
 
-        CpsTransferRecordDO record = buildTransferRecord(reqVO, parseResult, linkResult, usedAdzoneId);
-        transferRecordMapper.insert(record);
+        String effectiveVendorCode = firstNonBlank(
+                linkResult.getActualVendorCode(),
+                reqVO.getVendorCode(),
+                platformClientFactory.resolveActiveVendorCode(reqVO.getPlatformCode()));
+        String effectiveAdzoneId = firstNonBlank(linkResult.getActualAdzoneId(), usedAdzoneId);
+
+        Long transferRecordId = linkResult.getAttributionRecordId();
+        if (transferRecordId == null) {
+            CpsTransferRecordDO record = buildTransferRecord(reqVO, parseResult, linkResult,
+                    effectiveAdzoneId, effectiveVendorCode, attributionMemberId);
+            transferRecordMapper.insert(record);
+            transferRecordId = record.getId();
+        }
 
         CpsGoodsRebateQueryRespVO response = new CpsGoodsRebateQueryRespVO();
         response.setParseStatus("SUCCESS");
         response.setParseMessage("解析成功");
         response.setGoods(buildGoods(reqVO.getPlatformCode(), parseResult, linkResult));
-        response.setRebate(buildRebate(linkResult, usedAdzoneId,
-                platformClientFactory.resolveActiveVendorCode(reqVO.getPlatformCode())));
+        response.setRebate(buildRebate(linkResult, effectiveAdzoneId, effectiveVendorCode,
+                attributionMemberId, attributionMemberNickname));
         response.setLinks(buildLinks(linkResult));
-        response.setTransferRecordId(record.getId());
+        response.setTransferRecordId(transferRecordId);
         return response;
     }
 
@@ -106,10 +135,13 @@ public class CpsGoodsRebateQueryServiceImpl implements CpsGoodsRebateQueryServic
     private CpsTransferRecordDO buildTransferRecord(CpsGoodsRebateQueryReqVO reqVO,
                                                     CpsContentParseResult parseResult,
                                                     CpsPromotionLinkResult linkResult,
-                                                    String usedAdzoneId) {
+                                                    String usedAdzoneId,
+                                                    String usedVendorCode,
+                                                    Long attributionMemberId) {
         return CpsTransferRecordDO.builder()
-                .memberId(reqVO.getMemberId())
+                .memberId(attributionMemberId)
                 .platformCode(reqVO.getPlatformCode())
+                .vendorCode(usedVendorCode)
                 .originalContent(reqVO.getOriginalContent())
                 .itemId(firstNonBlank(parseResult.getGoodsId(), parseResult.getGoodsSign()))
                 .itemTitle(parseResult.getTitle())
@@ -135,13 +167,16 @@ public class CpsGoodsRebateQueryServiceImpl implements CpsGoodsRebateQueryServic
     }
 
     private CpsGoodsRebateQueryRespVO.Rebate buildRebate(CpsPromotionLinkResult linkResult, String usedAdzoneId,
-                                                         String usedVendorCode) {
+                                                         String usedVendorCode, Long attributedMemberId,
+                                                         String attributedMemberNickname) {
         CpsGoodsRebateQueryRespVO.Rebate rebate = new CpsGoodsRebateQueryRespVO.Rebate();
         rebate.setCommissionRate(linkResult.getCommissionRate());
         rebate.setCommissionAmount(defaultAmount(linkResult.getCommissionAmount()));
         rebate.setEstimateRebateAmount(defaultAmount(linkResult.getCommissionAmount()));
         rebate.setUsedAdzoneId(usedAdzoneId);
         rebate.setUsedVendorCode(usedVendorCode);
+        rebate.setAttributedMemberId(attributedMemberId);
+        rebate.setAttributedMemberNickname(attributedMemberNickname);
         return rebate;
     }
 

@@ -50,33 +50,33 @@ public class CpsGoodsSquareController {
     }
 
     @GetMapping("/hot-keywords")
-    @Operation(summary = "获取大淘客热搜记录")
+    @Operation(summary = "获取商品广场热搜词")
     @PreAuthorize("@ss.hasPermission('cps:goods-square:query')")
     public CommonResult<List<CpsGoodsSquareMetaItemRespVO>> getHotKeywords(
             @RequestParam(value = "platformCode", required = false, defaultValue = "taobao") String platformCode,
-            @RequestParam(value = "vendorCode", required = false, defaultValue = "dataoke") String vendorCode,
+            @RequestParam(value = "vendorCode", required = false) String vendorCode,
             @RequestParam(value = "type", required = false, defaultValue = "1") Integer type) {
         return success(goodsSquareService.getHotKeywords(platformCode, vendorCode, type));
     }
 
     @GetMapping("/suggestions")
-    @Operation(summary = "获取大淘客搜索联想词")
+    @Operation(summary = "获取商品广场搜索联想词")
     @PreAuthorize("@ss.hasPermission('cps:goods-square:query')")
     public CommonResult<List<CpsGoodsSquareMetaItemRespVO>> suggestKeywords(
             @RequestParam(value = "platformCode", required = false, defaultValue = "taobao") String platformCode,
-            @RequestParam(value = "vendorCode", required = false, defaultValue = "dataoke") String vendorCode,
+            @RequestParam(value = "vendorCode", required = false) String vendorCode,
             @RequestParam("keyword") String keyword,
             @RequestParam(value = "type", required = false, defaultValue = "1") Integer type) {
         return success(goodsSquareService.suggestKeywords(platformCode, vendorCode, keyword, type));
     }
 
     @GetMapping("/vendor-goods")
-    @Operation(summary = "获取大淘客清单商品")
+    @Operation(summary = "获取供应商榜单商品")
     @PreAuthorize("@ss.hasPermission('cps:goods-square:query')")
     public CommonResult<CpsGoodsSquareSearchRespVO> getVendorGoods(
             @RequestParam("sourceCode") String sourceCode,
             @RequestParam(value = "platformCode", required = false, defaultValue = "taobao") String platformCode,
-            @RequestParam(value = "vendorCode", required = false, defaultValue = "dataoke") String vendorCode,
+            @RequestParam(value = "vendorCode", required = false) String vendorCode,
             @RequestParam(value = "pageSize", required = false, defaultValue = "20") Integer pageSize) {
         return success(goodsSquareService.getVendorGoods(sourceCode, platformCode, vendorCode, pageSize));
     }

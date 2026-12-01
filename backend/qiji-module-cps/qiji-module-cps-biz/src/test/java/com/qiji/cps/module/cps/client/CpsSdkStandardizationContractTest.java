@@ -125,7 +125,6 @@ class CpsSdkStandardizationContractTest {
     @Test
     void officialSkeletonsRemainLimitedAndMigratedOfficialClientsExposeBusinessCapabilities() {
         List<CpsApiVendorClient> skeletons = List.of(
-                new TaobaoOfficialVendorClient(),
                 new PddOfficialVendorClient()
         );
 
@@ -133,6 +132,10 @@ class CpsSdkStandardizationContractTest {
             assertEquals(Set.of(CpsVendorCapability.CONNECTION_TEST), skeleton.getCapabilities(),
                     skeleton.getPlatformCode());
         }
+
+        assertEquals(Set.of(CpsVendorCapability.GOODS_SEARCH, CpsVendorCapability.CONNECTION_TEST,
+                        CpsVendorCapability.ACTIVITY_PULL),
+                new TaobaoOfficialVendorClient().getCapabilities());
 
         List<CpsApiVendorClient> fullOfficialClients = List.of(
                 new JdOfficialVendorClient(),

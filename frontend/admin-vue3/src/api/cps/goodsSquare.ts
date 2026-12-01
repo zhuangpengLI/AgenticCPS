@@ -75,13 +75,17 @@ export interface CpsGoodsSquareSearchRespVO {
   nextPageId?: string
   pageNo: number
   pageSize: number
+  requestedVendorCode?: string
+  actualVendorCode?: string
+  routeMode?: 'STRICT' | 'AUTO' | 'LOCAL_THEME' | string
+  fallbackUsed?: boolean
+  fallbackReason?: string
 }
 
 export interface CpsGoodsSquareLinkReqVO {
   platformCode: string
   goodsId: string
   goodsSign?: string
-  memberId: number
   adzoneId?: string
   vendorCode?: string
   title?: string
@@ -102,6 +106,13 @@ export interface CpsGoodsSquareLinkRespVO {
   commissionAmount?: number
   couponInfo?: string
   promotionContent?: string
+  requestedVendorCode?: string
+  actualVendorCode?: string
+  routeMode?: string
+  fallbackUsed?: boolean
+  fallbackReason?: string
+  attributedMemberId?: number
+  attributedMemberNickname?: string
 }
 
 export interface CpsGoodsSquareMetaItemVO {
@@ -118,6 +129,14 @@ export interface CpsGoodsSquareMetaRespVO {
   metaSource: string
   usingVendorMeta: boolean
   taobaoSelectionSupported: boolean
+  supportsPromotionLink?: boolean
+  supportsImageSearch?: boolean
+  supportsVendorRanking?: boolean
+  supportsSuggestions?: boolean
+  hotKeywordsSource?: string
+  categoriesSource?: string
+  usingDefaultHotKeywords?: boolean
+  usingDefaultCategories?: boolean
   capabilityDesc?: string
   activities: CpsGoodsSquareMetaItemVO[]
   hotKeywords: CpsGoodsSquareMetaItemVO[]
@@ -172,7 +191,18 @@ export const CpsGoodsSquareApi = {
     request.post<CpsGoodsSquareSearchRespVO>({ url: '/cps/goods-square/search-by-image', data }),
 
   generateLink: (data: CpsGoodsSquareLinkReqVO) =>
-    request.post<CpsGoodsSquareLinkRespVO>({ url: '/cps/goods-square/link', data }),
+    request.post<CpsGoodsSquareLinkRespVO>({
+      url: '/cps/goods-square/link',
+      data: {
+        platformCode: data.platformCode,
+        goodsId: data.goodsId,
+        goodsSign: data.goodsSign,
+        adzoneId: data.adzoneId,
+        vendorCode: data.vendorCode,
+        title: data.title,
+        originalContent: data.originalContent
+      }
+    }),
 
   getPriceTrend: (params: { selectionItemId?: number; platformCode?: string; goodsId?: string }) =>
     request.get<CpsGoodsPriceTrendVO>({ url: '/cps/goods-square/price-trend', params })

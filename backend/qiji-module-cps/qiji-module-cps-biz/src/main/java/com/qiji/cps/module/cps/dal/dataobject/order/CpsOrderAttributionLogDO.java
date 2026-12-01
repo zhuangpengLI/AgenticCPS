@@ -31,6 +31,7 @@ public class CpsOrderAttributionLogDO extends TenantBaseDO {
     private String attributionSource;
     private String bindingType;
     private String bindingId;
+    private String ruleVersion;
     private String action;
     private String result;
     private String rejectReason;

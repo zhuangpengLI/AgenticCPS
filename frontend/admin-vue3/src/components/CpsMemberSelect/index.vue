@@ -16,7 +16,7 @@
       v-for="member in options"
       :key="member.id"
       :label="formatMemberLabel(member)"
-      :value="member.id"
+      :value="member.id ?? ''"
     />
   </el-select>
 </template>

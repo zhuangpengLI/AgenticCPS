@@ -14,9 +14,10 @@
     >
       <el-form-item label="默认角色"><el-input model-value="CPS 联盟助手" disabled /></el-form-item>
       <el-form-item label="测试会员" prop="memberId">
-        <el-select v-model="formData.memberId" filterable remote reserve-keyword clearable class="w-full"
+        <el-select
+          v-model="formData.memberId" filterable remote reserve-keyword clearable class="w-full"
           placeholder="搜索会员昵称、姓名或手机号" :remote-method="searchMembers" :loading="loading">
-          <el-option v-for="item in members" :key="item.id" :value="item.id" :label="memberLabel(item)" />
+          <el-option v-for="item in members" :key="item.id" :value="item.id ?? ''" :label="memberLabel(item)" />
         </el-select>
       </el-form-item>
     </el-form>

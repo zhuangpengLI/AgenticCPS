@@ -46,7 +46,7 @@ const CpsGoodsApi = {
       },
     });
   },
-  getDetail: ({ platformCode, goodsId, goodsSign }) => {
+  getDetail: ({ platformCode, goodsId, goodsSign, vendorCode }) => {
     return request({
       url: '/cps/goods/detail',
       method: 'GET',
@@ -54,6 +54,7 @@ const CpsGoodsApi = {
         platformCode,
         goodsId,
         goodsSign,
+        vendorCode,
       },
       custom: {
         showLoading: false,

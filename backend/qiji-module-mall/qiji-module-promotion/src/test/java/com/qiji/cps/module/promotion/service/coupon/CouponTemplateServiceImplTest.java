@@ -2,7 +2,10 @@ package com.qiji.cps.module.promotion.service.coupon;
 
 import com.qiji.cps.framework.common.enums.CommonStatusEnum;
 import com.qiji.cps.framework.common.pojo.PageResult;
+import com.qiji.cps.framework.common.util.collection.ArrayUtils;
 import com.qiji.cps.framework.test.core.ut.BaseDbUnitTest;
+import com.qiji.cps.module.product.api.category.ProductCategoryApi;
+import com.qiji.cps.module.product.api.spu.ProductSpuApi;
 import com.qiji.cps.module.promotion.controller.admin.coupon.vo.template.CouponTemplateCreateReqVO;
 import com.qiji.cps.module.promotion.controller.admin.coupon.vo.template.CouponTemplatePageReqVO;
 import com.qiji.cps.module.promotion.controller.admin.coupon.vo.template.CouponTemplateUpdateReqVO;
@@ -10,30 +13,31 @@ import com.qiji.cps.module.promotion.dal.dataobject.coupon.CouponTemplateDO;
 import com.qiji.cps.module.promotion.dal.mysql.coupon.CouponTemplateMapper;
 import com.qiji.cps.module.promotion.enums.common.PromotionDiscountTypeEnum;
 import com.qiji.cps.module.promotion.enums.common.PromotionProductScopeEnum;
+import com.qiji.cps.module.promotion.enums.coupon.CouponTakeTypeEnum;
 import com.qiji.cps.module.promotion.enums.coupon.CouponTemplateValidityTypeEnum;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.Import;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 
 import jakarta.annotation.Resource;
 import java.time.LocalDateTime;
+import java.util.function.Consumer;
 
-import static cn.hutool.core.util.RandomUtil.randomEle;
 import static com.qiji.cps.framework.common.util.date.LocalDateTimeUtils.buildTime;
 import static com.qiji.cps.framework.common.util.object.ObjectUtils.cloneIgnoreId;
 import static com.qiji.cps.framework.test.core.util.AssertUtils.assertPojoEquals;
 import static com.qiji.cps.framework.test.core.util.AssertUtils.assertServiceException;
 import static com.qiji.cps.framework.test.core.util.RandomUtils.randomLongId;
 import static com.qiji.cps.framework.test.core.util.RandomUtils.randomPojo;
+import static com.qiji.cps.module.promotion.enums.ErrorCodeConstants.COUPON_TEMPLATE_NOT_ENOUGH;
 import static com.qiji.cps.module.promotion.enums.ErrorCodeConstants.COUPON_TEMPLATE_NOT_EXISTS;
 import static org.junit.jupiter.api.Assertions.*;
 
 /**
 * {@link CouponTemplateServiceImpl} 的单元测试类
 *
-* @author AgenticCPS源码
+* @author 芋道源码
 */
-@Disabled // TODO 芋艿：后续 fix 补充的单测
 @Import(CouponTemplateServiceImpl.class)
 public class CouponTemplateServiceImplTest extends BaseDbUnitTest {
 
@@ -43,13 +47,26 @@ public class CouponTemplateServiceImplTest extends BaseDbUnitTest {
     @Resource
     private CouponTemplateMapper couponTemplateMapper;
 
+    @MockitoBean
+    private ProductCategoryApi productCategoryApi;
+    @MockitoBean
+    private ProductSpuApi productSpuApi;
+
     @Test
     public void testCreateCouponTemplate_success() {
         // 准备参数
-        CouponTemplateCreateReqVO reqVO = randomPojo(CouponTemplateCreateReqVO.class,
-                o -> o.setProductScope(randomEle(PromotionProductScopeEnum.values()).getScope())
-                        .setValidityType(randomEle(CouponTemplateValidityTypeEnum.values()).getType())
-                        .setDiscountType(randomEle(PromotionDiscountTypeEnum.values()).getType()));
+        CouponTemplateCreateReqVO reqVO = randomPojo(CouponTemplateCreateReqVO.class, o -> {
+            o.setTotalCount(10);
+            o.setTakeLimitCount(2);
+            o.setTakeType(CouponTakeTypeEnum.USER.getType());
+            o.setProductScope(PromotionProductScopeEnum.ALL.getScope());
+            o.setProductScopeValues(null);
+            o.setValidityType(CouponTemplateValidityTypeEnum.TERM.getType());
+            o.setFixedStartTerm(0);
+            o.setFixedEndTerm(7);
+            o.setDiscountType(PromotionDiscountTypeEnum.PRICE.getType());
+            o.setDiscountPrice(100);
+        });
 
         // 调用
         Long couponTemplateId = couponTemplateService.createCouponTemplate(reqVO);
@@ -63,15 +80,21 @@ public class CouponTemplateServiceImplTest extends BaseDbUnitTest {
     @Test
     public void testUpdateCouponTemplate_success() {
         // mock 数据
-        CouponTemplateDO dbCouponTemplate = randomPojo(CouponTemplateDO.class);
+        CouponTemplateDO dbCouponTemplate = randomCouponTemplateDO();
         couponTemplateMapper.insert(dbCouponTemplate);// @Sql: 先插入出一条存在的数据
         // 准备参数
         CouponTemplateUpdateReqVO reqVO = randomPojo(CouponTemplateUpdateReqVO.class, o -> {
             o.setId(dbCouponTemplate.getId()); // 设置更新的 ID
-            // 其它通用字段
-            o.setProductScope(randomEle(PromotionProductScopeEnum.values()).getScope())
-                    .setValidityType(randomEle(CouponTemplateValidityTypeEnum.values()).getType())
-                    .setDiscountType(randomEle(PromotionDiscountTypeEnum.values()).getType());
+            o.setTotalCount(10);
+            o.setTakeLimitCount(2);
+            o.setTakeType(CouponTakeTypeEnum.USER.getType());
+            o.setProductScope(PromotionProductScopeEnum.ALL.getScope());
+            o.setProductScopeValues(null);
+            o.setValidityType(CouponTemplateValidityTypeEnum.TERM.getType());
+            o.setFixedStartTerm(0);
+            o.setFixedEndTerm(7);
+            o.setDiscountType(PromotionDiscountTypeEnum.PRICE.getType());
+            o.setDiscountPrice(100);
         });
 
         // 调用
@@ -84,16 +107,60 @@ public class CouponTemplateServiceImplTest extends BaseDbUnitTest {
     @Test
     public void testUpdateCouponTemplate_notExists() {
         // 准备参数
-        CouponTemplateUpdateReqVO reqVO = randomPojo(CouponTemplateUpdateReqVO.class);
+        CouponTemplateUpdateReqVO reqVO = randomPojo(CouponTemplateUpdateReqVO.class, o -> o.setId(randomLongId()));
 
         // 调用, 并断言异常
         assertServiceException(() -> couponTemplateService.updateCouponTemplate(reqVO), COUPON_TEMPLATE_NOT_EXISTS);
     }
 
     @Test
+    public void testCreateCouponTemplate_takeLimitCountGreaterThanTotalCount() {
+        // 准备参数
+        CouponTemplateCreateReqVO reqVO = randomPojo(CouponTemplateCreateReqVO.class, o -> {
+            o.setTotalCount(1);
+            o.setTakeLimitCount(2);
+            o.setTakeType(CouponTakeTypeEnum.USER.getType());
+            o.setProductScope(PromotionProductScopeEnum.ALL.getScope());
+            o.setProductScopeValues(null);
+            o.setValidityType(CouponTemplateValidityTypeEnum.TERM.getType());
+            o.setFixedStartTerm(0);
+            o.setFixedEndTerm(7);
+            o.setDiscountType(PromotionDiscountTypeEnum.PRICE.getType());
+            o.setDiscountPrice(100);
+        });
+
+        // 调用，并断言
+        assertServiceException(() -> couponTemplateService.createCouponTemplate(reqVO), COUPON_TEMPLATE_NOT_ENOUGH);
+    }
+
+    @Test
+    public void testUpdateCouponTemplate_takeLimitCountGreaterThanTotalCount() {
+        // mock 数据
+        CouponTemplateDO couponTemplate = randomCouponTemplateDO();
+        couponTemplateMapper.insert(couponTemplate);
+        // 准备参数
+        CouponTemplateUpdateReqVO reqVO = randomPojo(CouponTemplateUpdateReqVO.class, o -> {
+            o.setId(couponTemplate.getId()); // 设置更新的 ID
+            o.setTotalCount(1);
+            o.setTakeLimitCount(2);
+            o.setTakeType(CouponTakeTypeEnum.USER.getType());
+            o.setProductScope(PromotionProductScopeEnum.ALL.getScope());
+            o.setProductScopeValues(null);
+            o.setValidityType(CouponTemplateValidityTypeEnum.TERM.getType());
+            o.setFixedStartTerm(0);
+            o.setFixedEndTerm(7);
+            o.setDiscountType(PromotionDiscountTypeEnum.PRICE.getType());
+            o.setDiscountPrice(100);
+        });
+
+        // 调用，并断言
+        assertServiceException(() -> couponTemplateService.updateCouponTemplate(reqVO), COUPON_TEMPLATE_NOT_ENOUGH);
+    }
+
+    @Test
     public void testDeleteCouponTemplate_success() {
         // mock 数据
-        CouponTemplateDO dbCouponTemplate = randomPojo(CouponTemplateDO.class);
+        CouponTemplateDO dbCouponTemplate = randomCouponTemplateDO();
         couponTemplateMapper.insert(dbCouponTemplate);// @Sql: 先插入出一条存在的数据
         // 准备参数
         Long id = dbCouponTemplate.getId();
@@ -144,6 +211,27 @@ public class CouponTemplateServiceImplTest extends BaseDbUnitTest {
        assertEquals(1, pageResult.getTotal());
        assertEquals(1, pageResult.getList().size());
        assertPojoEquals(dbCouponTemplate, pageResult.getList().get(0));
+    }
+
+    @SafeVarargs
+    private static CouponTemplateDO randomCouponTemplateDO(Consumer<CouponTemplateDO>... consumers) {
+        Consumer<CouponTemplateDO> consumer = o -> {
+            o.setStatus(CommonStatusEnum.ENABLE.getStatus());
+            o.setTotalCount(10);
+            o.setTakeLimitCount(1);
+            o.setTakeType(CouponTakeTypeEnum.USER.getType());
+            o.setUsePrice(0);
+            o.setProductScope(PromotionProductScopeEnum.ALL.getScope());
+            o.setProductScopeValues(null);
+            o.setValidityType(CouponTemplateValidityTypeEnum.TERM.getType());
+            o.setFixedStartTerm(0);
+            o.setFixedEndTerm(7);
+            o.setDiscountType(PromotionDiscountTypeEnum.PRICE.getType());
+            o.setDiscountPrice(100);
+            o.setTakeCount(0);
+            o.setUseCount(0);
+        };
+        return randomPojo(CouponTemplateDO.class, ArrayUtils.append(consumer, consumers));
     }
 
 }

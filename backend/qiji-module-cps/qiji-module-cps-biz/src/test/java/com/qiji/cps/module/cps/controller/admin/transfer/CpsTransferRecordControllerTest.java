@@ -15,9 +15,11 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
 import static org.mockito.ArgumentMatchers.argThat;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -66,5 +68,23 @@ class CpsTransferRecordControllerTest {
 
         verify(transferService).getTransferPage(argThat(query ->
                 query.getMemberIds().equals(List.of(283L))));
+    }
+
+    @Test
+    void getTransferPage_skipsMemberLookupWhenOperationalRecordHasNullMemberId() {
+        CpsTransferRecordDO record = CpsTransferRecordDO.builder()
+                .memberId(null)
+                .platformCode("taobao")
+                .vendorCode("dataoke")
+                .promotionUrl("https://s.click.taobao.com/demo")
+                .build();
+        record.setId(99L);
+        when(transferService.getTransferPage(any())).thenReturn(new PageResult<>(List.of(record), 1L));
+
+        var result = controller.getTransferPage(new CpsTransferRecordPageReqVO());
+
+        assertNull(result.getData().getList().get(0).getMemberId());
+        assertNull(result.getData().getList().get(0).getMemberName());
+        verify(memberUserService, never()).getUserList(anyCollection());
     }
 }

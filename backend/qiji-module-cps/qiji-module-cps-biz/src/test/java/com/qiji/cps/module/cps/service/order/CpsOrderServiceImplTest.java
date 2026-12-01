@@ -62,6 +62,7 @@ import static org.mockito.Mockito.lenient;
 
 @ExtendWith(MockitoExtension.class)
 class CpsOrderServiceImplTest {
+    @Mock private com.qiji.cps.module.cps.service.refund.CpsOrderRefundSyncService refundSyncService;
 
     private static final DateTimeFormatter DTF = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
 
@@ -105,6 +106,83 @@ class CpsOrderServiceImplTest {
     }
 
     @Test
+    void saveOrUpdateOrder_quarantinesDifferentMoneyAtIdenticalPlatformClock() {
+        CpsOrderDO existing=CpsOrderDO.builder().id(1L).platformCode("jd").platformOrderId("EQUAL-MONEY")
+                .memberId(1001L).memberNickname("member").attributionStatus("BOUND")
+                .orderStatus(CpsOrderStatusEnum.SETTLED.getStatus()).commissionAmount(new BigDecimal("10.00"))
+                .rawPlatformStatusSummary("platformStatus=3,refundTag=0")
+                .platformUpdateTime(LocalDateTime.of(2026,11,26,12,0)).statusVersion(1).build();
+        when(orderMapper.selectByPlatformOrderId("jd","EQUAL-MONEY")).thenReturn(existing);
+        CpsOrderDTO dto=CpsOrderDTO.builder().platformCode("jd").platformOrderId("EQUAL-MONEY")
+                .platformStatus(3).commissionAmount(new BigDecimal("1.00")).platformUpdateTime("2026-11-26 12:00:00").build();
+        assertEquals(0,orderService.saveOrUpdateOrder(dto));
+        verify(orderMapper).updateByIdAndStatusVersion(argThat(update->
+                "CONFLICTING_PLATFORM_SNAPSHOT".equals(update.getSyncReviewReason()) && update.getCommissionAmount()==null
+                        && update.getOrderStatus()==null),eq(1));
+        verify(rebateSettleService,never()).reverseRebate(any());
+    }
+
+    @Test
+    void saveOrUpdateOrder_quarantinesDifferentRawStatusAtIdenticalPlatformClock() {
+        CpsOrderDO existing=CpsOrderDO.builder().id(2L).platformCode("jd").platformOrderId("EQUAL-STATUS")
+                .memberId(1001L).memberNickname("member").attributionStatus("BOUND")
+                .orderStatus(CpsOrderStatusEnum.SETTLED.getStatus()).rawPlatformStatusSummary("platformStatus=3,refundTag=0")
+                .platformUpdateTime(LocalDateTime.of(2026,11,26,12,0)).statusVersion(2).build();
+        when(orderMapper.selectByPlatformOrderId("jd","EQUAL-STATUS")).thenReturn(existing);
+        CpsOrderDTO dto=CpsOrderDTO.builder().platformCode("jd").platformOrderId("EQUAL-STATUS")
+                .platformStatus(-1).platformUpdateTime("2026-11-26 12:00:00").build();
+        assertEquals(0,orderService.saveOrUpdateOrder(dto));
+        verify(orderMapper).updateByIdAndStatusVersion(argThat(update->
+                "CONFLICTING_PLATFORM_SNAPSHOT".equals(update.getSyncReviewReason()) && update.getOrderStatus()==null),eq(2));
+        verify(rebateSettleService,never()).reverseRebate(any());
+    }
+
+    @Test
+    void saveOrUpdateOrder_clearsSnapshotConflictOnlyAfterNewerTrustedClock() {
+        CpsOrderDO existing=CpsOrderDO.builder().id(3L).platformCode("jd").platformOrderId("NEWER")
+                .memberId(1001L).memberNickname("member").attributionStatus("BOUND")
+                .syncReviewReason("CONFLICTING_PLATFORM_SNAPSHOT")
+                .orderStatus(CpsOrderStatusEnum.SETTLED.getStatus())
+                .rawPlatformStatusSummary("platformStatus=3,refundTag=0")
+                .platformUpdateTime(LocalDateTime.of(2026,11,26,12,0)).statusVersion(2).build();
+        when(orderMapper.selectByPlatformOrderId("jd","NEWER")).thenReturn(existing);
+        CpsOrderDTO dto=CpsOrderDTO.builder().platformCode("jd").platformOrderId("NEWER")
+                .platformStatus(3).platformUpdateTime("2026-11-26 12:00:01").build();
+        assertEquals(2,orderService.saveOrUpdateOrder(dto));
+        verify(orderMapper).updateByIdAndStatusVersion(argThat(update -> "".equals(update.getSyncReviewReason())),eq(2));
+        verify(rebateSettleService,never()).reverseRebate(any());
+    }
+
+    @Test
+    void saveOrUpdateOrder_quarantinesConflictingTrustedBindings() {
+        when(adzoneMapper.selectActiveMemberAdzoneBySpecialId("taobao", "S-1"))
+                .thenReturn(CpsAdzoneDO.builder().relationId(1001L).build());
+        when(adzoneMapper.selectActiveMemberAdzoneByExternalRelationId("taobao", "R-2"))
+                .thenReturn(CpsAdzoneDO.builder().relationId(2002L).build());
+        CpsOrderDTO dto = CpsOrderDTO.builder().platformCode("taobao").platformOrderId("CONFLICT-1")
+                .specialId("S-1").relationId("R-2").platformStatus(3).build();
+
+        assertEquals(1, orderService.saveOrUpdateOrder(dto));
+
+        verify(orderMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderDO>argThat(order -> order.getMemberId() == null));
+        verify(attributionLogMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderAttributionLogDO>argThat(log ->
+                "CONFLICT".equals(log.getResult())));
+    }
+
+    @Test
+    void saveOrUpdateOrder_neverGuessesMemberFromUniqueProductAndTime() {
+        lenient().when(transferRecordMapper.selectAttributionCandidates(any(), any(), any(), any(), any()))
+                .thenReturn(List.of(CpsTransferRecordDO.builder().id(10L).memberId(1001L).build()));
+        CpsOrderDTO dto = CpsOrderDTO.builder().platformCode("jd").platformOrderId("NO-EVIDENCE-1")
+                .itemId("SKU-1").orderTime("2026-11-26 10:00:00").platformStatus(1).build();
+
+        assertEquals(1, orderService.saveOrUpdateOrder(dto));
+
+        verify(orderMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderDO>argThat(order -> order.getMemberId() == null));
+        verify(transferRecordMapper, never()).updatePlatformOrderId(any(), any());
+    }
+
+    @Test
     @DisplayName("parseDateTime - 占位值--应视为无时间")
     void parseDateTime_returnsNullForPlaceholder() {
         assertNull(ReflectionTestUtils.invokeMethod(orderService, "parseDateTime", "--"));
@@ -135,7 +213,7 @@ class CpsOrderServiceImplTest {
                         && Integer.valueOf(0).equals(event.getStatusVersion())
                         && !event.getDowngradeRejected()
                         && "batch-20260714-001".equals(event.getSourceBatchNo())
-                        && event.getRawStatusSummary().contains("tk_status")));
+                        && event.getRawStatusSummary().contains("platformStatus=3")));
         verify(orderMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderDO>argThat(order ->
                 order.getRawPlatformStatusSummary() != null
                         && order.getRawPlatformStatusSummary().contains("platformStatus=3")));
@@ -426,7 +504,7 @@ class CpsOrderServiceImplTest {
                         && "1002".equals(order.getExternalInfo())
                         && "ITEM-3".equals(order.getItemId())), eq(0));
         verify(attributionLogMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderAttributionLogDO>argThat(log -> "AUTO".equals(log.getAction())
-                && "UNATTRIBUTED".equals(log.getResult())
+                && "REJECTED".equals(log.getResult())
                 && log.getAttributedMemberId() == null));
     }
 
@@ -455,107 +533,46 @@ class CpsOrderServiceImplTest {
     }
 
     @Test
-    @DisplayName("saveOrUpdateOrder - externalId 为空时唯一转链记录应兜底归因并回写订单号")
-    void saveOrUpdateOrder_attributesByUniqueTransferRecordWhenExternalIdMissing() {
-        when(orderMapper.selectByPlatformOrderId("taobao", "TB-FALLBACK-1")).thenReturn(null);
-        when(transferRecordMapper.selectAttributionCandidates(eq("taobao"), eq("ITEM-1"),
-                eq("mm_111_222_333"), any(), any())).thenReturn(List.of(CpsTransferRecordDO.builder()
-                .id(10L)
-                .memberId(1001L)
-                .platformCode("taobao")
-                .itemId("ITEM-1")
-                .adzoneId("mm_111_222_333")
-                .build()));
-        MemberUserRespDTO member = new MemberUserRespDTO();
-        member.setId(1001L);
-        member.setNickname("我是喵团员");
-        when(memberUserApi.getUser(1001L)).thenReturn(member);
-
-        CpsOrderDTO dto = CpsOrderDTO.builder()
-                .platformOrderId("TB-FALLBACK-1")
-                .platformCode("taobao")
-                .itemId("ITEM-1")
-                .adzoneId("mm_111_222_333")
-                .orderTime("2026-07-06 20:59:00")
-                .platformStatus(1)
-                .build();
-
-        int result = orderService.saveOrUpdateOrder(dto);
-
-        assertEquals(1, result);
-        verify(orderMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderDO>argThat(order ->
-                Long.valueOf(1001L).equals(order.getMemberId())
-                        && "我是喵团员".equals(order.getMemberNickname())
-                        && "TB-FALLBACK-1".equals(order.getPlatformOrderId())
-                        && "ITEM-1".equals(order.getItemId())));
-        verify(transferRecordMapper).updatePlatformOrderId(10L, "TB-FALLBACK-1");
+    void saveOrUpdateOrder_doesNotQueryProductTimeCandidatesEvenWhenAdzoneDiffers() {
+        CpsOrderDTO dto = CpsOrderDTO.builder().platformCode("taobao").platformOrderId("TB-NO-GUESS")
+                .itemId("ITEM-1").adzoneId("333").externalId("unregistered")
+                .orderTime("2026-07-07 09:39:45").platformStatus(1).build();
+        assertEquals(1, orderService.saveOrUpdateOrder(dto));
+        verify(orderMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderDO>argThat(order -> order.getMemberId() == null));
+        verify(transferRecordMapper, never()).selectAttributionCandidates(any(), any(), any(), any(), any());
     }
 
     @Test
-    @DisplayName("saveOrUpdateOrder - 淘宝订单推广位为数字ID时应降级用唯一转链记录归因")
-    void saveOrUpdateOrder_attributesByUniqueTransferRecordWhenTaobaoAdzoneIdDiffersFromPid() {
-        when(orderMapper.selectByPlatformOrderId("taobao", "3311726376544025983")).thenReturn(null);
-        when(transferRecordMapper.selectAttributionCandidates(eq("taobao"), eq("ITEM-1"),
-                eq("333"), any(), any())).thenReturn(List.of());
-        when(transferRecordMapper.selectAttributionCandidates(eq("taobao"), eq("ITEM-1"),
-                eq(null), any(), any())).thenReturn(List.of(CpsTransferRecordDO.builder()
-                .id(10L)
-                .memberId(1001L)
-                .platformCode("taobao")
-                .itemId("ITEM-1")
-                .adzoneId("mm_111_222_333")
-                .build()));
-        MemberUserRespDTO member = new MemberUserRespDTO();
-        member.setId(1001L);
-        member.setNickname("我是喵团员");
-        when(memberUserApi.getUser(1001L)).thenReturn(member);
-
-        CpsOrderDTO dto = CpsOrderDTO.builder()
-                .platformOrderId("3311726376544025983")
-                .platformCode("taobao")
-                .itemId("ITEM-1")
-                .adzoneId("333")
-                .externalId("沉碧7秒")
-                .orderTime("2026-07-07 09:39:45")
-                .platformStatus(1)
-                .build();
-
-        int result = orderService.saveOrUpdateOrder(dto);
-
-        assertEquals(1, result);
-        verify(orderMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderDO>argThat(order ->
-                Long.valueOf(1001L).equals(order.getMemberId())
-                        && "我是喵团员".equals(order.getMemberNickname())
-                        && "3311726376544025983".equals(order.getPlatformOrderId())));
-        verify(transferRecordMapper).updatePlatformOrderId(10L, "3311726376544025983");
+    void saveOrUpdateOrder_ignoresOlderRefundSnapshotBeforeReversingAssets() {
+        CpsOrderDO existing = CpsOrderDO.builder().id(1L).platformCode("jd").platformOrderId("STALE")
+                .memberId(1001L).orderStatus(CpsOrderStatusEnum.REBATE_RECEIVED.getStatus())
+                .platformUpdateTime(LocalDateTime.of(2026, 11, 26, 12, 0)).statusVersion(1).build();
+        when(orderMapper.selectByPlatformOrderId("jd", "STALE")).thenReturn(existing);
+        CpsOrderDTO dto = CpsOrderDTO.builder().platformCode("jd").platformOrderId("STALE")
+                .platformUpdateTime("2026-11-26 11:59:59").refundTag(1)
+                .commissionAmount(new BigDecimal("0.01")).build();
+        assertEquals(0, orderService.saveOrUpdateOrder(dto));
+        verify(rebateSettleService, never()).reverseRebate(any());
+        verify(orderMapper, never()).updateByIdAndStatusVersion(any(), any());
+        verify(statusEventMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderStatusEventDO>argThat(event ->
+                "STALE_PLATFORM_SNAPSHOT".equals(event.getRejectReason())));
     }
 
     @Test
-    @DisplayName("saveOrUpdateOrder - 多条转链候选不做兜底归因避免误绑")
-    void saveOrUpdateOrder_doesNotAttributeWhenTransferCandidatesAreAmbiguous() {
-        when(orderMapper.selectByPlatformOrderId("taobao", "TB-FALLBACK-2")).thenReturn(null);
-        when(transferRecordMapper.selectAttributionCandidates(eq("taobao"), eq("ITEM-1"),
-                eq("mm_111_222_333"), any(), any())).thenReturn(List.of(
-                CpsTransferRecordDO.builder().id(10L).memberId(1001L).build(),
-                CpsTransferRecordDO.builder().id(11L).memberId(1002L).build()));
-
-        CpsOrderDTO dto = CpsOrderDTO.builder()
-                .platformOrderId("TB-FALLBACK-2")
-                .platformCode("taobao")
-                .itemId("ITEM-1")
-                .adzoneId("mm_111_222_333")
-                .orderTime("2026-07-06 20:59:00")
-                .platformStatus(1)
-                .build();
-
-        int result = orderService.saveOrUpdateOrder(dto);
-
-        assertEquals(1, result);
-        verify(orderMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderDO>argThat(order ->
-                order.getMemberId() == null));
-        verify(transferRecordMapper, never()).updatePlatformOrderId(any(), any());
-        verify(attributionLogMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderAttributionLogDO>argThat(log -> "CONFLICT".equals(log.getResult())
-                && "AUTO".equals(log.getAction())));
+    void retryAttribution_bindsExactMappingWithoutChangingOrderSnapshot() {
+        CpsOrderDO existing = CpsOrderDO.builder().id(1L).platformCode("taobao").platformOrderId("PENDING")
+                .specialId("S-1").orderStatus(CpsOrderStatusEnum.SETTLED.getStatus())
+                .attributionStatus("UNATTRIBUTED").statusVersion(2).build();
+        when(orderMapper.selectForUpdateById(1L)).thenReturn(existing);
+        when(adzoneMapper.selectActiveMemberAdzoneBySpecialId("taobao", "S-1"))
+                .thenReturn(CpsAdzoneDO.builder().relationId(1001L).build());
+        MemberUserRespDTO member = new MemberUserRespDTO(); member.setId(1001L);
+        when(memberUserApi.getUser(1001L)).thenReturn(member);
+        assertTrue(orderService.retryAttribution(1L));
+        verify(orderMapper).updateByIdAndStatusVersion(org.mockito.ArgumentMatchers.<CpsOrderDO>argThat(update ->
+                Long.valueOf(1001L).equals(update.getMemberId()) && update.getOrderStatus() == null
+                        && update.getCommissionAmount() == null && "BOUND".equals(update.getAttributionStatus())), eq(2));
+        verify(rebateSettleService, never()).reverseRebate(any());
     }
 
     @Test
@@ -597,7 +614,7 @@ class CpsOrderServiceImplTest {
                         && "SPECIAL-1001".equals(order.getSpecialId())
                         && Integer.valueOf(3).equals(order.getOrderScene())
                         && "specialId".equals(order.getAttributionSource())));
-        verify(adzoneMapper, never()).selectActiveMemberAdzone(eq("taobao"), any(String.class));
+        verify(adzoneMapper).selectActiveMemberAdzone(eq("taobao"), any(String.class));
         verify(transferRecordMapper, never()).selectAttributionCandidates(any(), any(), any(), any(), any());
         verify(attributionLogMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderAttributionLogDO>argThat(log -> "BOUND".equals(log.getResult())
                 && "specialId".equals(log.getBindingType())
@@ -663,6 +680,7 @@ class CpsOrderServiceImplTest {
         when(memberUserApi.getUser(1002L)).thenReturn(member);
 
         CpsOrderDTO dto = CpsOrderDTO.builder()
+                .orderTime(LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))
                 .vendorCode("haodanku")
                 .platformCode("eleme")
                 .platformOrderId("ELM-SID-1")
@@ -693,6 +711,7 @@ class CpsOrderServiceImplTest {
         when(memberUserApi.getUser(2002L)).thenReturn(member);
 
         CpsOrderDTO dto = CpsOrderDTO.builder()
+                .orderTime(LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))
                 .vendorCode("jutuike").platformCode("meituan")
                 .platformOrderId("JTK-SID-1").externalId("Jtk_123456789AB")
                 .platformStatus(1).build();
@@ -714,6 +733,7 @@ class CpsOrderServiceImplTest {
                         CpsTransferRecordDO.builder().id(22L).memberId(1003L).build()));
 
         CpsOrderDTO dto = CpsOrderDTO.builder()
+                .orderTime(LocalDateTime.now().format(java.time.format.DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")))
                 .vendorCode("haodanku")
                 .platformCode("eleme")
                 .platformOrderId("ELM-SID-2")
@@ -1102,5 +1122,59 @@ class CpsOrderServiceImplTest {
                 Integer.valueOf(1).equals(log.getTotalCount())
                         && Integer.valueOf(1).equals(log.getNewCount())));
         assertEquals("平台[taobao] 手动同步完成: 共1条，新增1，更新0，跳过0", result);
+    }
+
+    @Test
+    @DisplayName("saveOrUpdateOrder - 活动转链 SID 应支持美团、京东、穿山甲、滴滴自动归因，同时继续拒绝淘宝 SID")
+    void saveOrUpdateOrder_attributesActivitySidForSupportedPlatformsAndRejectsTaobaoSid() {
+        MemberUserRespDTO member = new MemberUserRespDTO();
+        member.setId(3003L);
+        member.setNickname("活动会员");
+        when(memberUserApi.getUser(3003L)).thenReturn(member);
+
+        // 1. 美团官方活动 SID
+        when(orderMapper.selectByPlatformOrderId("meituan", "MT-ACT-1")).thenReturn(null);
+        when(transferRecordMapper.selectValidAttributionTokenCandidates(
+                eq("official"), eq("meituan"), eq("GOODS_TRACKING"), eq("MtActSid_123456"), any()))
+                .thenReturn(List.of());
+        when(transferRecordMapper.selectValidAttributionTokenCandidates(
+                eq("official"), eq("meituan"), eq("SID"), eq("MtActSid_123456"), any()))
+                .thenReturn(List.of(CpsTransferRecordDO.builder()
+                        .id(51L).memberId(3003L).vendorCode("official").platformCode("meituan")
+                        .attributionType("SID").attributionToken("MtActSid_123456").build()));
+
+        assertEquals(1, orderService.saveOrUpdateOrder(CpsOrderDTO.builder()
+                .vendorCode("official").platformCode("meituan").platformOrderId("MT-ACT-1")
+                .externalId("MtActSid_123456").orderTime("2026-11-26 10:00:00").platformStatus(1).build()));
+        verify(orderMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderDO>argThat(order ->
+                "MT-ACT-1".equals(order.getPlatformOrderId())
+                        && Long.valueOf(3003L).equals(order.getMemberId())
+                        && "sid".equals(order.getAttributionSource())));
+
+        // 2. 聚推客活动存 local_life 但回单 brand_id 映射为 meituan 时应按 vendor+token 回退归因
+        when(orderMapper.selectByPlatformOrderId("meituan", "JTK-CROSS-1")).thenReturn(null);
+        when(transferRecordMapper.selectValidAttributionTokenCandidates(
+                eq("jutuike"), eq("meituan"), eq("SID"), eq("JtkCrossSid1234"), any()))
+                .thenReturn(List.of());
+        when(transferRecordMapper.selectValidJutuikeSidCandidates(eq("JtkCrossSid1234"), any()))
+                .thenReturn(List.of(CpsTransferRecordDO.builder()
+                        .id(52L).memberId(3003L).vendorCode("jutuike").platformCode("local_life")
+                        .attributionType("SID").attributionToken("JtkCrossSid1234").build()));
+
+        assertEquals(1, orderService.saveOrUpdateOrder(CpsOrderDTO.builder()
+                .vendorCode("jutuike").platformCode("meituan").platformOrderId("JTK-CROSS-1")
+                .externalId("JtkCrossSid1234").orderTime("2026-11-26 10:00:00").platformStatus(1).build()));
+        verify(orderMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderDO>argThat(order ->
+                "JTK-CROSS-1".equals(order.getPlatformOrderId())
+                        && Long.valueOf(3003L).equals(order.getMemberId())
+                        && "sid".equals(order.getAttributionSource())));
+
+        // 3. 淘宝大淘客不得走 SID 自动归因
+        when(orderMapper.selectByPlatformOrderId("taobao", "TB-SID-REJECT")).thenReturn(null);
+        assertEquals(1, orderService.saveOrUpdateOrder(CpsOrderDTO.builder()
+                .vendorCode("dataoke").platformCode("taobao").platformOrderId("TB-SID-REJECT")
+                .externalId("TbActSid_123456").orderTime("2026-11-26 10:00:00").platformStatus(1).build()));
+        verify(orderMapper).insert(org.mockito.ArgumentMatchers.<CpsOrderDO>argThat(order ->
+                "TB-SID-REJECT".equals(order.getPlatformOrderId()) && order.getMemberId() == null));
     }
 }

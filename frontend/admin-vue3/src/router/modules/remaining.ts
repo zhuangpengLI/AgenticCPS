@@ -1,4 +1,5 @@
 import { Layout } from '@/utils/routerHelper'
+import { aiMediaRoutes } from './aiMedia'
 
 const { t } = useI18n()
 /**
@@ -36,7 +37,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
   {
     path: '/redirect',
     component: Layout,
-    name: 'Redirect',
+    name: 'RedirectRoot',
     children: [
       {
         path: '/redirect/:path(.*)',
@@ -646,7 +647,7 @@ const remainingRouter: AppRouteRecordRaw[] = [
   {
     path: '/ai',
     component: Layout,
-    name: 'Ai',
+    name: 'AiStatic',
     meta: {
       hidden: true
     },
@@ -764,6 +765,41 @@ const remainingRouter: AppRouteRecordRaw[] = [
           noCache: false
         }
       },
+      {
+        path: 'skill-legacy',
+        component: () => import('@/views/ai/skillLegacy/index.vue'),
+        name: 'AiSkillLegacy',
+        meta: {
+          title: '业务 Skills 编排（兼容）',
+          hidden: true,
+          canTo: true,
+          noCache: false
+        }
+      },
+      {
+        path: 'skill-package',
+        component: () => import('@/views/ai/skillPackage/index.vue'),
+        name: 'AiSkillPackage',
+        meta: {
+          title: 'Skills 管理',
+          hidden: true,
+          icon: 'ep:folder-opened',
+          noCache: false
+        }
+      },
+      {
+        path: 'skill-package/file/:skillId',
+        component: () => import('@/views/ai/skillPackage/file/index.vue'),
+        name: 'AiSkillPackageFile',
+        meta: {
+          title: '技能文件管理',
+          hidden: true,
+          canTo: true,
+          noCache: true,
+          activeMenu: '/ai/skill'
+        }
+      },
+      ...aiMediaRoutes
     ]
   },
   {

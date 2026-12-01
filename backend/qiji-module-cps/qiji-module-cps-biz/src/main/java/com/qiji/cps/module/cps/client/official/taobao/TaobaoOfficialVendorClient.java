@@ -1,37 +1,193 @@
 package com.qiji.cps.module.cps.client.official.taobao;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.qiji.cps.module.cps.client.CpsVendorCapability;
+import com.qiji.cps.module.cps.client.CpsThirdPartyActivityVendorClient;
+import com.qiji.cps.module.cps.client.CpsVendorConfigField;
+import com.qiji.cps.module.cps.client.CpsVendorConfigSchema;
+import com.qiji.cps.module.cps.client.CpsVendorException;
 import com.qiji.cps.module.cps.client.common.AbstractOfficialVendorClient;
 import com.qiji.cps.module.cps.client.dto.*;
-import com.qiji.cps.module.cps.enums.CpsPlatformCodeEnum;
-import com.fasterxml.jackson.databind.JsonNode;
-import lombok.extern.slf4j.Slf4j;
+import com.qiji.cps.module.cps.client.official.eleme.TaobaoTopSigner;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
+import java.time.ZonedDateTime;
+import java.time.ZoneId;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.*;
 
 /**
- * 淘宝联盟官方 API 供应商客户端（骨架实现）
- *
- * <p>对接淘宝联盟开放平台（淘宝客）官方 API。</p>
- * <p>认证方式：OAuth2 + TOP 签名（md5/hmac）</p>
- * <p>基础URL：https://eco.taobao.com/router/rest</p>
- *
- * <p>TODO：待实现具体的商品搜索、转链、订单查询逻辑</p>
- *
- * @author CPS System
+ * 淘宝联盟官方搜索和指定会场同步。淘口令生成不能代替带归因的转链。
  */
-@Slf4j
 @Component
-public class TaobaoOfficialVendorClient extends AbstractOfficialVendorClient {
+public class TaobaoOfficialVendorClient extends AbstractOfficialVendorClient implements CpsThirdPartyActivityVendorClient {
+    private static final String SEARCH_API = "/taobao.tbk.dg.material.optional.upgrade";
+    private static final String RESPONSE_KEY = "tbk_dg_material_optional_upgrade_response";
+    private static final String DEFAULT_GATEWAY = "https://eco.taobao.com/router/rest";
+    private static final String ACTIVITY_API = "/taobao.tbk.activity.info.get";
+    private static final Set<String> FATAL_ACTIVITY_ERROR_CODES = Set.of(
+            "4", "11", "TOP_CREDENTIALS_REQUIRED", "TOP_GATEWAY_INVALID", "TOP_CONFIG_INVALID", "TOP_INTERRUPTED");
+    private static final int MAX_WARNING_SAMPLE_IDS = 3;
+    private HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
     @Override
     public String getPlatformCode() {
-        return CpsPlatformCodeEnum.TAOBAO.getCode();
+        return "taobao";
+    }
+
+    @Override
+    public Set<CpsVendorCapability> getCapabilities() {
+        return Set.of(CpsVendorCapability.GOODS_SEARCH, CpsVendorCapability.CONNECTION_TEST,
+                CpsVendorCapability.ACTIVITY_PULL);
+    }
+
+    @Override
+    public CpsThirdPartyPage<CpsThirdPartyActivity> fetchActivities(CpsThirdPartyActivityRequest request,
+                                                                 CpsVendorConfig config) {
+        List<String> ids = request.getActivityMaterialIds() == null ? List.of()
+                : request.getActivityMaterialIds().stream().filter(StringUtils::hasText).map(String::trim).distinct().toList();
+        if (ids.isEmpty() || ids.size() > 100 || ids.stream().anyMatch(id -> id.length() > 112)) {
+            throw activityFailure("ACTIVITY_IDS_REQUIRED",
+                    "未找到可用的淘宝官方会场ID（最多100个），请填写淘宝联盟后台官方会场ID或检查大淘客/好单库活动来源");
+        }
+        String adzoneId;
+        try {
+            adzoneId = numericAdzone(config == null ? null : config.getDefaultAdzoneId());
+        } catch (CpsVendorException error) {
+            throw activityFailure(error.getUpstreamCode(), error.getMessage());
+        }
+        int pageNo = request.getPageNo() == null ? 1 : Math.max(1, request.getPageNo());
+        int pageSize = request.getPageSize() == null ? 20 : Math.max(1, Math.min(100, request.getPageSize()));
+        int from = (int) Math.min((long) (pageNo - 1) * pageSize, ids.size());
+        List<CpsThirdPartyActivity> items = new ArrayList<>();
+        List<String> skippedIds = new ArrayList<>();
+        CpsVendorException firstFailure = null;
+        for (String id : ids.subList(from, Math.min(from + pageSize, ids.size()))) {
+            JsonNode root;
+            try {
+                root = executeRequest(ACTIVITY_API, Map.of("activity_material_id", id,
+                        "adzone_id", adzoneId), config);
+            } catch (CpsVendorException error) {
+                CpsVendorException mapped = mapActivityException(error);
+                if (isFatalActivityError(error)) {
+                    throw mapped;
+                }
+                if (firstFailure == null) {
+                    firstFailure = mapped;
+                }
+                skippedIds.add(id);
+                continue;
+            }
+            JsonNode data = root == null ? null : root.path("tbk_activity_info_get_response").path("data");
+            if (data == null || !data.isObject() || !StringUtils.hasText(text(data, "page_name"))
+                    || https(text(data, "click_url")) == null) {
+                if (firstFailure == null) {
+                    firstFailure = activityFailure("ACTIVITY_RESPONSE_INVALID", "淘宝官方未返回有效会场信息，请核对官方会场ID");
+                }
+                skippedIds.add(id);
+                continue;
+            }
+            LocalDateTime startTime;
+            LocalDateTime endTime;
+            try {
+                startTime = activityTime(text(data, "page_start_time"), false);
+                endTime = activityTime(text(data, "page_end_time"), true);
+            } catch (CpsVendorException error) {
+                if (firstFailure == null) {
+                    firstFailure = error;
+                }
+                skippedIds.add(id);
+                continue;
+            }
+            // Shared catalog links are not member-attributed links; promotion remains a separate capability.
+            Map<String, Object> metadata = Map.of("activityMaterialId", id, "supportsList", true,
+                    "supportsPromotionLink", false, "supportsOrders", false,
+                    "supportsMiniProgram", false, "supportsLocalLife", false);
+            items.add(CpsThirdPartyActivity.builder().platformCode(getPlatformCode()).sourceType(getVendorCode())
+                    .externalActivityId("taobao:official:" + id).promotionActivityId(id)
+                    .activityName(text(data, "page_name")).activityType("官方会场").tagText("淘宝官方")
+                    .billingType("CPS").jumpType("url").jumpUrl(https(text(data, "click_url")))
+                    .startTime(startTime)
+                    .endTime(endTime)
+                    .extraFields(metadata).build());
+        }
+        if (items.isEmpty() && firstFailure != null && !Boolean.TRUE.equals(request.getContinueOnItemFailure())) {
+            throw firstFailure;
+        }
+        Map<String, Object> pageExtraFields = null;
+        if (!skippedIds.isEmpty()) {
+            pageExtraFields = Map.of(
+                    "skippedCount", skippedIds.size(),
+                    "warnings", List.of(buildSkippedVenuesWarning(skippedIds)));
+        }
+        return CpsThirdPartyPage.<CpsThirdPartyActivity>builder().category(CpsThirdPartyApiCategory.ACTIVITY_PULL)
+                .list(items).total((long) ids.size()).pageNo(pageNo).pageSize(pageSize)
+                .extraFields(pageExtraFields).build();
+    }
+
+    private boolean isFatalActivityError(CpsVendorException error) {
+        return error != null && error.getUpstreamCode() != null
+                && FATAL_ACTIVITY_ERROR_CODES.contains(error.getUpstreamCode());
+    }
+
+    private CpsVendorException mapActivityException(CpsVendorException error) {
+        String code = error.getUpstreamCode();
+        if ("11".equals(code)) {
+            return activityFailure(code, "淘宝官方应用缺少活动接口权限，请检查 taobao.tbk.activity.info.get 权限");
+        }
+        if (isFatalActivityError(error)) {
+            return activityFailure(code, error.getMessage());
+        }
+        return activityFailure(code, "淘宝官方活动同步失败，请检查会场ID、凭证、推广位、权限和网络");
+    }
+
+    private String buildSkippedVenuesWarning(List<String> skippedIds) {
+        String sample = String.join("、", skippedIds.subList(0, Math.min(skippedIds.size(), MAX_WARNING_SAMPLE_IDS)));
+        String suffix = skippedIds.size() > MAX_WARNING_SAMPLE_IDS ? " 等" : "";
+        return "淘宝官方同步已跳过 " + skippedIds.size() + " 个失效或无效会场ID（" + sample + suffix + "）";
+    }
+
+    private LocalDateTime activityTime(String value, boolean end) {
+        if (!StringUtils.hasText(value)) return null;
+        try {
+            if (value.length() == 10) {
+                LocalDate date = LocalDate.parse(value);
+                return end ? date.atTime(23, 59, 59) : date.atStartOfDay();
+            }
+            return LocalDateTime.parse(value, DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+        } catch (java.time.format.DateTimeParseException error) {
+            throw activityFailure("ACTIVITY_TIME_INVALID", "淘宝官方活动时间格式无效，本次未更新该页会场");
+        }
+    }
+
+    private CpsVendorException activityFailure(String code, String message) {
+        return CpsVendorException.upstreamRejected(getVendorCode(), getPlatformCode(),
+                CpsVendorCapability.ACTIVITY_PULL, code, message);
+    }
+
+    @Override
+    public CpsVendorConfigSchema getConfigSchema() {
+        return new CpsVendorConfigSchema(List.of(
+                CpsVendorConfigField.required("appKey", true),
+                CpsVendorConfigField.required("appSecret", true),
+                CpsVendorConfigField.required("defaultAdzoneId", false),
+                CpsVendorConfigField.optional("apiBaseUrl", false),
+                CpsVendorConfigField.optional("authToken", true),
+                CpsVendorConfigField.optional("timeoutMs", false)));
     }
 
     @Override
     protected String getSearchApiPath() {
-        return "/taobao.tbk.dg.material.optional";
+        return SEARCH_API;
     }
 
     @Override
@@ -40,86 +196,221 @@ public class TaobaoOfficialVendorClient extends AbstractOfficialVendorClient {
         params.put("q", request.getKeyword());
         params.put("page_no", request.getPageNo());
         params.put("page_size", request.getPageSize());
-        if (config.getDefaultAdzoneId() != null) {
-            params.put("adzone_id", config.getDefaultAdzoneId());
+        params.put("adzone_id", numericAdzone(StringUtils.hasText(request.getAdzoneId())
+                ? request.getAdzoneId() : config.getDefaultAdzoneId()));
+        params.put("material_id", "80309");
+        params.put("biz_scene_id", "1");
+        if (request.getHasCoupon() != null) params.put("has_coupon", request.getHasCoupon() == 1);
+        if (request.getTmallOnly() != null) params.put("is_tmall", request.getTmallOnly());
+        if (request.getCategoryId() != null) params.put("cat", request.getCategoryId());
+        if (request.getPriceLowerLimit() != null) params.put("start_price", request.getPriceLowerLimit());
+        if (request.getPriceUpperLimit() != null) params.put("end_price", request.getPriceUpperLimit());
+        if (request.getSortType() != null) {
+            String sort = switch (request.getSortType()) {
+                case 1 -> "total_sales_des";
+                case 2 -> "final_promotion_price_asc";
+                case 3 -> "final_promotion_price_des";
+                case 4 -> "tk_rate_des";
+                default -> null;
+            };
+            if (sort != null) params.put("sort", sort);
         }
         return params;
     }
 
+    private String numericAdzone(String pid) {
+        if (!StringUtils.hasText(pid)) throw upstreamFailure("4");
+        String value = pid.trim();
+        if (value.matches("mm_[0-9]+_[0-9]+_[0-9]+")) {
+            value = value.substring(value.lastIndexOf('_') + 1);
+        }
+        if (!value.matches("[1-9][0-9]*")) throw upstreamFailure("4");
+        return value;
+    }
+
+    @Override
+    public CpsGoodsSearchResult searchGoods(CpsGoodsSearchRequest request, CpsVendorConfig config) {
+        // Keep upstream errors distinguishable from a successful search with no matches.
+        return parseSearchResponse(executeRequest(SEARCH_API, buildSearchParams(request, config), config), request);
+    }
+
     @Override
     protected CpsGoodsSearchResult parseSearchResponse(JsonNode response, CpsGoodsSearchRequest request) {
-        // TODO: 实现淘宝联盟官方API响应解析
-        log.warn("[淘宝联盟官方] 商品搜索响应解析待实现");
-        return buildEmptyResult(request);
+        if (!isSuccessResponse(response)) throw upstreamFailure("TOP_RESPONSE_INVALID");
+        JsonNode body = response.path(RESPONSE_KEY);
+        List<CpsGoodsItem> items = new ArrayList<>();
+        for (JsonNode row : body.path("result_list").path("map_data")) {
+            String id = text(row, "item_id");
+            if (!StringUtils.hasText(id)) continue; // Some permission scopes suppress item IDs.
+            JsonNode basic = row.path("item_basic_info");
+            JsonNode price = row.path("price_promotion_info");
+            JsonNode publish = row.path("publish_info");
+            var actualPrice = parseDecimal(price, "final_promotion_price");
+            if (actualPrice == null) actualPrice = parseDecimal(price, "zk_final_price");
+            items.add(CpsGoodsItem.builder()
+                    .goodsId(id).platformCode(getPlatformCode()).vendorCode(getVendorCode())
+                    .source("淘宝联盟官方").title(text(basic, "title"))
+                    .mainPic(https(text(basic, "pict_url")))
+                    .originalPrice(parseDecimal(price, "reserve_price")).actualPrice(actualPrice)
+                    .commissionRate(parseDecimal(publish, "income_rate"))
+                    .monthSales(basic.path("volume").canConvertToLong() ? basic.path("volume").asLong() : null)
+                    .shopName(text(basic, "shop_title"))
+                    .shopType(basic.path("user_type").canConvertToInt() ? basic.path("user_type").asInt() : null)
+                    .brandName(text(basic, "brand_name")).categoryName(text(basic, "category_name"))
+                    .itemLink(https(text(publish, "click_url"))).build());
+        }
+        return CpsGoodsSearchResult.builder().list(items).total(body.path("total_results").asLong())
+                .pageNo(request.getPageNo()).pageSize(request.getPageSize()).build();
     }
 
-    @Override
-    protected String getPromotionLinkApiPath() {
-        return "/taobao.tbk.tpwd.create";
+    private String text(JsonNode node, String name) {
+        return node.path(name).isValueNode() && !node.path(name).isNull() ? node.path(name).asText() : null;
     }
 
-    @Override
-    protected Map<String, Object> buildPromotionLinkParams(CpsPromotionLinkRequest request, CpsVendorConfig config) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("url", request.getItemLink() != null ? request.getItemLink()
-                : "https://item.taobao.com/item.htm?id=" + request.getGoodsId());
-        return params;
-    }
-
-    @Override
-    protected CpsPromotionLinkResult parsePromotionLinkResponse(JsonNode response) {
-        // TODO: 实现淘宝联盟官方API转链响应解析
-        log.warn("[淘宝联盟官方] 转链响应解析待实现");
-        return null;
-    }
-
-    @Override
-    protected String getOrderQueryApiPath() {
-        return "/taobao.tbk.order.details.get";
-    }
-
-    @Override
-    protected Map<String, Object> buildOrderQueryParams(CpsOrderQueryRequest request, CpsVendorConfig config) {
-        Map<String, Object> params = new LinkedHashMap<>();
-        params.put("start_time", request.getStartTime());
-        params.put("end_time", request.getEndTime());
-        params.put("page_no", request.getPageNo());
-        params.put("page_size", request.getPageSize());
-        return params;
-    }
-
-    @Override
-    protected List<CpsOrderDTO> parseOrderQueryResponse(JsonNode response) {
-        // TODO: 实现淘宝联盟官方API订单响应解析
-        log.warn("[淘宝联盟官方] 订单查询响应解析待实现");
-        return Collections.emptyList();
+    private String https(String url) {
+        if (!StringUtils.hasText(url)) return null;
+        if (url.startsWith("//")) return "https:" + url;
+        return url.startsWith("https://") || url.startsWith("http://") ? url : null;
     }
 
     @Override
     protected String getTestConnectionApiPath() {
-        return "/taobao.tbk.dg.material.optional";
+        return SEARCH_API;
     }
 
     @Override
     protected Map<String, Object> buildTestConnectionParams() {
-        Map<String, Object> params = new HashMap<>();
-        params.put("q", "手机");
-        params.put("page_no", 1);
-        params.put("page_size", 1);
-        return params;
+        return Map.of("q", "手机", "page_no", 1, "page_size", 1);
+    }
+
+    @Override
+    protected Map<String, Object> buildTestConnectionParams(CpsVendorConfig config) {
+        CpsGoodsSearchRequest request = new CpsGoodsSearchRequest();
+        request.setKeyword("手机");
+        request.setPageSize(1);
+        return buildSearchParams(request, config);
+    }
+
+    @Override
+    public boolean testConnection(CpsVendorConfig config) {
+        JsonNode root = executeRequest(SEARCH_API, buildTestConnectionParams(config), config);
+        if (!isSuccessResponse(root)) throw upstreamFailure("TOP_RESPONSE_INVALID");
+        return true;
     }
 
     @Override
     protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig config) {
-        // TODO: 实现淘宝联盟 TOP 签名 + OAuth2 token 注入 + HTTP 调用
-        log.warn("[淘宝联盟官方] HTTP请求执行待实现: path={}", path);
-        return null;
+        if (config == null || !StringUtils.hasText(config.getAppKey()) || !StringUtils.hasText(config.getAppSecret())) {
+            throw upstreamFailure("TOP_CREDENTIALS_REQUIRED");
+        }
+        String gateway = StringUtils.hasText(config.getApiBaseUrl()) ? config.getApiBaseUrl() : DEFAULT_GATEWAY;
+        URI uri;
+        try {
+            uri = URI.create(gateway);
+            if (!"https".equals(uri.getScheme()) || uri.getUserInfo() != null
+                    || !Set.of("eco.taobao.com", "gw.api.taobao.com").contains(uri.getHost())
+                    || !"/router/rest".equals(uri.getPath()) || uri.getQuery() != null || uri.getFragment() != null) {
+                throw upstreamFailure("TOP_GATEWAY_INVALID");
+            }
+        } catch (IllegalArgumentException exception) {
+            throw upstreamFailure("TOP_GATEWAY_INVALID");
+        }
+        Map<String, String> business = new LinkedHashMap<>();
+        params.forEach((key, value) -> { if (value != null) business.put(key, String.valueOf(value)); });
+        if (StringUtils.hasText(config.getAuthToken())) business.put("session", config.getAuthToken());
+        business.put("timestamp", ZonedDateTime.now(ZoneId.of("Asia/Shanghai"))
+                .format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss")));
+        var signed = TaobaoTopSigner.buildSignedParams(path.substring(1), config.getAppKey(), config.getAppSecret(), business);
+        long timeout = 5000;
+        try {
+            if (config.getExtraConfig() != null && config.getExtraConfig().containsKey("timeoutMs")) {
+                timeout = Long.parseLong(config.getExtraConfig().get("timeoutMs"));
+            }
+            if (timeout < 1 || timeout > 30000) throw new IllegalArgumentException();
+        } catch (IllegalArgumentException exception) {
+            throw upstreamFailure("TOP_CONFIG_INVALID");
+        }
+        HttpRequest httpRequest = HttpRequest.newBuilder(uri)
+                .header("Content-Type", "application/x-www-form-urlencoded;charset=utf-8")
+                .header("Accept", "application/json").timeout(Duration.ofMillis(timeout))
+                .POST(HttpRequest.BodyPublishers.ofString(TaobaoTopSigner.buildFormUrlEncoded(signed), StandardCharsets.UTF_8))
+                .build();
+        try {
+            HttpResponse<String> response = httpClient.send(httpRequest, HttpResponse.BodyHandlers.ofString(StandardCharsets.UTF_8));
+            if (response.statusCode() != 200) throw upstreamFailure("TOP_HTTP_ERROR");
+            JsonNode root = objectMapper.readTree(response.body());
+            if (root != null && root.has("error_response")) {
+                JsonNode error = root.path("error_response");
+                String code = "4".equals(error.path("sub_code").asText()) ? "4"
+                        : error.path("code").asInt() == 11 ? "11" : "TOP_REJECTED";
+                throw upstreamFailure(code);
+            }
+            return root;
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            throw upstreamFailure("TOP_INTERRUPTED");
+        } catch (CpsVendorException exception) {
+            throw exception;
+        } catch (Exception exception) {
+            // Never expose the form, response body, token, URI or transport exception text.
+            throw upstreamFailure("TOP_NETWORK_ERROR");
+        }
+    }
+
+    private CpsVendorException upstreamFailure(String code) {
+        String message = switch (code) {
+            case "4" -> "淘宝官方推广位无效或不属于当前 AppKey，请填写该应用所属账号的 PID/adzoneId";
+            case "11" -> "淘宝官方应用缺少搜索接口权限，请在淘宝联盟开放平台申请对应权限";
+            case "TOP_CREDENTIALS_REQUIRED" -> "淘宝官方配置缺少 AppKey 或 AppSecret";
+            case "TOP_GATEWAY_INVALID" -> "淘宝官方网关地址应为 https://eco.taobao.com/router/rest";
+            default -> "淘宝官方搜索检测失败，请检查凭证、推广位、权限和网络后重试";
+        };
+        return CpsVendorException.upstreamRejected(getVendorCode(), getPlatformCode(),
+                CpsVendorCapability.GOODS_SEARCH, code, message);
     }
 
     @Override
     protected boolean isSuccessResponse(JsonNode root) {
-        // 淘宝联盟API返回格式：无 error_response 即为成功
-        return root != null && root.path("error_response").isMissingNode();
+        if (root == null || root.has("error_response")) return false;
+        JsonNode body = root.path(RESPONSE_KEY);
+        JsonNode total = body.path("total_results");
+        if (!body.isObject() || (!total.isIntegralNumber() && !total.isTextual())
+                || !total.asText().matches("[0-9]+") || total.asLong(-1) < 0) return false;
+        JsonNode rows = body.path("result_list").path("map_data");
+        return rows.isArray() || (total.asLong() == 0 && rows.isMissingNode());
     }
 
+    @Override
+    public CpsPromotionLinkResult generatePromotionLink(CpsPromotionLinkRequest request, CpsVendorConfig config) {
+        throw CpsVendorException.capabilityUnsupported(getVendorCode(), getPlatformCode(), CpsVendorCapability.PROMOTION_LINK);
+    }
+
+    @Override
+    public List<CpsOrderDTO> queryOrders(CpsOrderQueryRequest request, CpsVendorConfig config) {
+        throw CpsVendorException.capabilityUnsupported(getVendorCode(), getPlatformCode(), CpsVendorCapability.ORDER_QUERY);
+    }
+
+    @Override
+    public CpsOrderPageResult queryOrderPage(CpsOrderQueryRequest request, CpsVendorConfig config) {
+        throw CpsVendorException.capabilityUnsupported(getVendorCode(), getPlatformCode(), CpsVendorCapability.ORDER_QUERY);
+    }
+
+    @Override
+    protected String getPromotionLinkApiPath() { throw unsupportedPromotion(); }
+    @Override
+    protected Map<String, Object> buildPromotionLinkParams(CpsPromotionLinkRequest request, CpsVendorConfig config) { throw unsupportedPromotion(); }
+    @Override
+    protected CpsPromotionLinkResult parsePromotionLinkResponse(JsonNode response) { throw unsupportedPromotion(); }
+    private CpsVendorException unsupportedPromotion() {
+        return CpsVendorException.capabilityUnsupported(getVendorCode(), getPlatformCode(), CpsVendorCapability.PROMOTION_LINK);
+    }
+    @Override
+    protected String getOrderQueryApiPath() { throw unsupportedOrders(); }
+    @Override
+    protected Map<String, Object> buildOrderQueryParams(CpsOrderQueryRequest request, CpsVendorConfig config) { throw unsupportedOrders(); }
+    @Override
+    protected List<CpsOrderDTO> parseOrderQueryResponse(JsonNode response) { throw unsupportedOrders(); }
+    private CpsVendorException unsupportedOrders() {
+        return CpsVendorException.capabilityUnsupported(getVendorCode(), getPlatformCode(), CpsVendorCapability.ORDER_QUERY);
+    }
 }

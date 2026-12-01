@@ -35,24 +35,58 @@ public class VipPlatformClientAdapter implements CpsPlatformClient {
 
     @Override
     public CpsGoodsSearchResult searchGoods(CpsGoodsSearchRequest request) {
+        String routeMode = (request != null && Boolean.TRUE.equals(request.getStrictVendor()))
+                || factory.isStrictVendorMode() ? "STRICT" : "AUTO";
         CpsApiVendorClient vendor = factory.getActiveVendorClient(getPlatformCode());
         CpsVendorConfig config = factory.getActiveVendorConfig(getPlatformCode());
         if (vendor == null || config == null) {
             log.warn("[唯品会适配器] 未找到激活的供应商或配置");
-            return buildEmptyResult(request);
+            CpsGoodsSearchResult empty = buildEmptyResult(request);
+            empty.setRouteMode(routeMode);
+            empty.setFallbackUsed(false);
+            empty.setFallbackReason("VENDOR_UNAVAILABLE");
+            return empty;
         }
-        return vendor.searchGoods(request, config);
+        String vendorCode = vendor.getVendorCode() != null && !vendor.getVendorCode().isBlank()
+                ? vendor.getVendorCode() : config.getVendorCode();
+        CpsGoodsSearchResult result = vendor.searchGoods(request, config);
+        if (result != null) {
+            result.setRequestedVendorCode(vendorCode);
+            result.setActualVendorCode(vendorCode);
+            result.setRouteMode(routeMode);
+            result.setFallbackUsed(false);
+            if (result.getList() != null && vendorCode != null && !vendorCode.isBlank()) {
+                for (CpsGoodsItem item : result.getList()) {
+                    if (item != null && (item.getVendorCode() == null || item.getVendorCode().isBlank())) {
+                        item.setVendorCode(vendorCode);
+                    }
+                }
+            }
+        }
+        return result;
     }
 
     @Override
     public CpsPromotionLinkResult generatePromotionLink(CpsPromotionLinkRequest request) {
+        String routeMode = (request != null && Boolean.TRUE.equals(request.getStrictVendor()))
+                || factory.isStrictVendorMode() ? "STRICT" : "AUTO";
         CpsApiVendorClient vendor = factory.getActiveVendorClient(getPlatformCode());
         CpsVendorConfig config = factory.getActiveVendorConfig(getPlatformCode());
         if (vendor == null || config == null) {
             log.warn("[唯品会适配器] 未找到激活的供应商或配置");
             return null;
         }
-        return vendor.generatePromotionLink(request, config);
+        String vendorCode = vendor.getVendorCode() != null && !vendor.getVendorCode().isBlank()
+                ? vendor.getVendorCode() : config.getVendorCode();
+        CpsPromotionLinkResult result = vendor.generatePromotionLink(request, config);
+        if (result != null) {
+            result.setRequestedVendorCode(vendorCode);
+            result.setActualVendorCode(vendorCode);
+            result.setActualAdzoneId(request == null ? null : request.getAdzoneId());
+            result.setRouteMode(routeMode);
+            result.setFallbackUsed(false);
+        }
+        return result;
     }
 
     @Override

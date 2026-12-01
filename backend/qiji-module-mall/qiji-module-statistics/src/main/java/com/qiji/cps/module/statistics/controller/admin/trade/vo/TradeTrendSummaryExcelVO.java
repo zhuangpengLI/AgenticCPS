@@ -1,9 +1,9 @@
 package com.qiji.cps.module.statistics.controller.admin.trade.vo;
 
 import com.qiji.cps.framework.excel.core.convert.MoneyConvert;
+import lombok.Data;
 import cn.idev.excel.annotation.ExcelProperty;
 import cn.idev.excel.annotation.format.DateTimeFormat;
-import lombok.Data;
 
 import java.time.LocalDate;
 

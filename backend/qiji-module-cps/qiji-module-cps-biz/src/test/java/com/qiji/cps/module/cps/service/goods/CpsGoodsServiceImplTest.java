@@ -54,9 +54,13 @@ class CpsGoodsServiceImplTest {
 
     @Mock
     private CpsGoodsAggregationExecutor goodsAggregationExecutor;
+    @Mock private CpsPromotionAttributionService promotionAttributionService;
 
     @BeforeEach
     void setUp() {
+        org.springframework.test.util.ReflectionTestUtils.setField(service,"promotionAttributionService",promotionAttributionService);
+        lenient().when(platformClientFactory.resolveActiveVendorCode("jd")).thenReturn("official");
+        lenient().when(promotionAttributionService.newToken()).thenReturn("c123456789abcd");
         lenient().when(platformClientFactory.withVendorCode(any(), any())).thenAnswer(invocation -> {
             java.util.function.Supplier<?> supplier = invocation.getArgument(1);
             return supplier.get();
@@ -214,8 +218,8 @@ class CpsGoodsServiceImplTest {
 
         ArgumentCaptor<CpsPromotionLinkRequest> captor = ArgumentCaptor.forClass(CpsPromotionLinkRequest.class);
         verify(platformClient).generatePromotionLink(captor.capture());
-        assertEquals("100", captor.getValue().getExternalId());
-        assertEquals("100", captor.getValue().getChannelId());
+        assertEquals("c123456789abcd", captor.getValue().getExternalId());
+        assertEquals("c123456789abcd", captor.getValue().getChannelId());
     }
 
     @Test
@@ -370,6 +374,52 @@ class CpsGoodsServiceImplTest {
                         .actualPrice(new BigDecimal("10.00"))
                         .build()))
                 .build();
+    }
+
+    @Test
+    @DisplayName("generatePromotionLink - 显式传入与会员专属位一致的淘宝 PID 时仍保留 specialId 归因上下文")
+    void generatePromotionLink_preservesTaobaoMemberSpecialIdWhenExplicitAdzoneMatchesMemberPid() {
+        mockEnabledPlatform("taobao", "mm_111_222_333");
+        when(platformClientFactory.getRequiredClient("taobao")).thenReturn(platformClient);
+        when(platformClient.generatePromotionLink(any())).thenReturn(CpsPromotionLinkResult.builder().build());
+        when(adzoneService.getMemberAdzone("taobao", 100L)).thenReturn(CpsAdzoneDO.builder()
+                .platformCode("taobao")
+                .adzoneType("member")
+                .adzoneId("mm_111_222_444")
+                .relationType("member")
+                .relationId(100L)
+                .externalSpecialId("3362084501")
+                .status(1)
+                .build());
+
+        service.generatePromotionLink("taobao", "goods-1", null, 100L, "mm_111_222_444");
+
+        ArgumentCaptor<CpsPromotionLinkRequest> captor = ArgumentCaptor.forClass(CpsPromotionLinkRequest.class);
+        verify(platformClient).generatePromotionLink(captor.capture());
+        assertEquals("mm_111_222_444", captor.getValue().getAdzoneId());
+        assertEquals("3362084501", captor.getValue().getSpecialId());
+        assertEquals(3, captor.getValue().getOrderScene());
+    }
+
+    @Test
+    @DisplayName("generatePromotionLink - 未传推广位且无会员专属位时优先使用激活供应商默认 PID")
+    void generatePromotionLink_prefersActiveVendorDefaultAdzoneOverPlatformDefault() {
+        mockEnabledPlatform("taobao", "mm_10343758606_3420100257_116286950253");
+        when(platformClientFactory.getRequiredClient("taobao")).thenReturn(platformClient);
+        when(platformClientFactory.getActiveVendorConfig("taobao")).thenReturn(
+                com.qiji.cps.module.cps.client.dto.CpsVendorConfig.builder()
+                        .vendorCode("dataoke")
+                        .platformCode("taobao")
+                        .defaultAdzoneId("mm_44480323_46012675_116291900443")
+                        .build());
+        when(platformClient.generatePromotionLink(any())).thenReturn(CpsPromotionLinkResult.builder().build());
+
+        service.generatePromotionLink("taobao", "K2grz5S3toVj65gQMTmVOFJtW-5n4WgaoHWdmBeR0mUZ",
+                null, null, null, "dataoke");
+
+        ArgumentCaptor<CpsPromotionLinkRequest> captor = ArgumentCaptor.forClass(CpsPromotionLinkRequest.class);
+        verify(platformClient).generatePromotionLink(captor.capture());
+        assertEquals("mm_44480323_46012675_116291900443", captor.getValue().getAdzoneId());
     }
 
     private void mockEnabledPlatform(String platformCode, String defaultAdzoneId) {

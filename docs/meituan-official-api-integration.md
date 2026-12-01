@@ -242,7 +242,7 @@ AgenticCPS 已完成美团官方平台的完整生产级适配：
 ## 八、 后台配置与启用指引
 
 ### 1. 数据库脚本与版本同步
-数据库版本已升至 **`v2.1.6`**，相关 SQL 脚本（[`cps-update.sql`](file:///backend/sql/module/cps-update.sql)、[`cps-all-in-one.sql`](file:///backend/sql/module/cps-all-in-one.sql)、[`ruoyi-vue-pro.sql`](file:///backend/sql/mysql/ruoyi-vue-pro.sql)）已内置平台与供应商元数据：
+数据库版本已升至 **`v2.1.6`**，相关 SQL 脚本（[`cps-update.sql`](file:///backend/sql/module/cps-update.sql)、[`cps-all.sql`](file:///backend/sql/module/cps-all.sql)、[`ruoyi-vue-pro.sql`](file:///backend/sql/mysql/ruoyi-vue-pro.sql)）已内置平台与供应商元数据：
 
 ```sql
 -- 注册美团联盟平台

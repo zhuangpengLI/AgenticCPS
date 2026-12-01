@@ -56,6 +56,9 @@ public class AiChatRoleServiceImpl implements AiChatRoleService {
     @Resource
     private AiToolService toolService;
     @Resource
+    @org.springframework.context.annotation.Lazy
+    private com.qiji.cps.module.ai.service.skill.AiSkillPackageService skillPackageService;
+    @Resource
     private AiCapabilitySnapshotService capabilitySnapshots;
 
     @Override
@@ -289,6 +292,13 @@ public class AiChatRoleServiceImpl implements AiChatRoleService {
                 .orderByAsc(AiChatRoleDO::getSort));
     }
 
+    @Override
+    public List<AiChatRoleDO> getChatRoleListByPackageSkillIds(java.util.Collection<Long> ids) {
+        if (CollUtil.isEmpty(ids)) return List.of();
+        return chatRoleMapper.selectList().stream().filter(role -> role.getPackageSkillIds() != null
+                && role.getPackageSkillIds().stream().anyMatch(ids::contains)).toList();
+    }
+
     private void applyCapabilityDefaults(AiChatRoleDO role) {
         if (StrUtil.isBlank(role.getRoleType())) {
             role.setRoleType("CUSTOM");
@@ -313,6 +323,7 @@ public class AiChatRoleServiceImpl implements AiChatRoleService {
     }
 
     private void validatePublishedCapabilities(AiChatRoleDO role) {
+        if (skillPackageService != null) skillPackageService.validateSkillListEnable(role.getPackageSkillIds());
         if ("PUBLISHED".equals(role.getPublishStatus()) && capabilitySnapshots != null) {
             capabilitySnapshots.validateRole(role);
         }
@@ -333,6 +344,7 @@ public class AiChatRoleServiceImpl implements AiChatRoleService {
         if (target.getToolIds() == null) target.setToolIds(source.getToolIds());
         if (target.getMcpClientNames() == null) target.setMcpClientNames(source.getMcpClientNames());
         if (target.getSkillIds() == null) target.setSkillIds(source.getSkillIds());
+        if (target.getPackageSkillIds() == null) target.setPackageSkillIds(source.getPackageSkillIds());
         if (target.getMcpPolicyId() == null) target.setMcpPolicyId(source.getMcpPolicyId());
         if (target.getRiskLevel() == null) target.setRiskLevel(source.getRiskLevel());
         if (target.getAllowMutation() == null) target.setAllowMutation(source.getAllowMutation());
@@ -353,6 +365,7 @@ public class AiChatRoleServiceImpl implements AiChatRoleService {
         snapshot.put("description", role.getDescription()); snapshot.put("systemMessage", role.getSystemMessage());
         snapshot.put("knowledgeIds", role.getKnowledgeIds()); snapshot.put("toolIds", role.getToolIds());
         snapshot.put("mcpClientNames", role.getMcpClientNames()); snapshot.put("skillIds", role.getSkillIds());
+        snapshot.put("packageSkillIds", role.getPackageSkillIds());
         snapshot.put("mcpPolicyId", role.getMcpPolicyId()); snapshot.put("riskLevel", role.getRiskLevel());
         snapshot.put("allowMutation", role.getAllowMutation()); snapshot.put("publicStatus", role.getPublicStatus());
         snapshot.put("memberEnabled", role.getMemberEnabled()); snapshot.put("status", role.getStatus());

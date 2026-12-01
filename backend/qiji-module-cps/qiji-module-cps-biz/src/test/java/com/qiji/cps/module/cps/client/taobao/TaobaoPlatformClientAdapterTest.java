@@ -112,4 +112,98 @@ class TaobaoPlatformClientAdapterTest {
         assertEquals("https://s.click.taobao.com/test", result.getShortUrl());
         verify(fallbackVendor).generatePromotionLink(request, fallbackConfig);
     }
+
+    @Test
+    void generatePromotionLink_fallsBackToDataokeWithVendorDefaultPidWhenOfficialUnsupported() {
+        CpsVendorConfig officialConfig = CpsVendorConfig.builder()
+                .vendorCode("official")
+                .platformCode("taobao")
+                .defaultAdzoneId("mm_10343758606_3420100257_116286950253")
+                .build();
+        CpsVendorConfig dataokeConfig = CpsVendorConfig.builder()
+                .vendorCode("dataoke")
+                .platformCode("taobao")
+                .defaultAdzoneId("mm_44480323_46012675_116291900443")
+                .build();
+        CpsPromotionLinkRequest request = new CpsPromotionLinkRequest();
+        request.setGoodsId("K2grz5S3toVj65gQMTmVOFJtW-5n4WgaoHWdmBeR0mUZ");
+        request.setAdzoneId("mm_10343758606_3420100257_116286950253");
+
+        CpsPromotionLinkResult dtkLinkResult = CpsPromotionLinkResult.builder()
+                .shortUrl("https://s.click.taobao.com/GEU1jOh")
+                .tpwd("￥Hjxu6hNc3Kq￥")
+                .build();
+
+        when(factory.getActiveVendorClient("taobao")).thenReturn(primaryVendor);
+        when(factory.getActiveVendorConfig("taobao")).thenReturn(officialConfig);
+        when(primaryVendor.getVendorCode()).thenReturn("official");
+        when(primaryVendor.generatePromotionLink(request, officialConfig))
+                .thenThrow(com.qiji.cps.module.cps.client.CpsVendorException.capabilityUnsupported(
+                        "official", "taobao", com.qiji.cps.module.cps.client.CpsVendorCapability.PROMOTION_LINK));
+
+        when(factory.getVendorClient("dataoke", "taobao")).thenReturn(fallbackVendor);
+        when(factory.getVendorConfig("dataoke", "taobao")).thenReturn(dataokeConfig);
+        when(fallbackVendor.generatePromotionLink(argThat(req ->
+                "mm_44480323_46012675_116291900443".equals(req.getAdzoneId())), eq(dataokeConfig)))
+                .thenReturn(dtkLinkResult);
+
+        CpsPromotionLinkResult result = adapter.generatePromotionLink(request);
+
+        assertNotNull(result);
+        assertEquals("https://s.click.taobao.com/GEU1jOh", result.getShortUrl());
+        assertEquals("official", result.getRequestedVendorCode());
+        assertEquals("dataoke", result.getActualVendorCode());
+        assertEquals("mm_44480323_46012675_116291900443", result.getActualAdzoneId());
+        assertEquals(Boolean.TRUE, result.getFallbackUsed());
+        assertEquals("AUTO", result.getRouteMode());
+    }
+
+    @Test
+    void searchGoods_strictModeDoesNotFallbackWhenPrimaryReturnsEmpty() {
+        CpsVendorConfig primaryConfig = CpsVendorConfig.builder().vendorCode("official").platformCode("taobao").build();
+        CpsGoodsSearchRequest request = new CpsGoodsSearchRequest();
+        request.setKeyword("不存在的商品");
+        request.setStrictVendor(true);
+
+        when(factory.getActiveVendorClient("taobao")).thenReturn(primaryVendor);
+        when(factory.getActiveVendorConfig("taobao")).thenReturn(primaryConfig);
+        when(primaryVendor.getVendorCode()).thenReturn("official");
+        when(primaryVendor.searchGoods(request, primaryConfig)).thenReturn(CpsGoodsSearchResult.builder()
+                .list(Collections.emptyList())
+                .total(0L)
+                .build());
+
+        CpsGoodsSearchResult result = adapter.searchGoods(request);
+
+        assertNotNull(result);
+        assertTrue(result.getList().isEmpty());
+        assertEquals("STRICT", result.getRouteMode());
+        assertEquals("official", result.getRequestedVendorCode());
+        assertEquals("official", result.getActualVendorCode());
+        assertEquals(Boolean.FALSE, result.getFallbackUsed());
+        verify(factory, never()).getVendorClient("dataoke", "taobao");
+        verify(factory, never()).getVendorClient("haodanku", "taobao");
+    }
+
+    @Test
+    void generatePromotionLink_strictModeDoesNotFallbackWhenOfficialLacksCapability() {
+        CpsVendorConfig officialConfig = CpsVendorConfig.builder().vendorCode("official").platformCode("taobao").build();
+        CpsPromotionLinkRequest request = new CpsPromotionLinkRequest();
+        request.setGoodsId("item-1");
+        request.setStrictVendor(true);
+
+        when(factory.getActiveVendorClient("taobao")).thenReturn(primaryVendor);
+        when(factory.getActiveVendorConfig("taobao")).thenReturn(officialConfig);
+        when(primaryVendor.getVendorCode()).thenReturn("official");
+        when(primaryVendor.getCapabilities()).thenReturn(java.util.Set.of(
+                com.qiji.cps.module.cps.client.CpsVendorCapability.GOODS_SEARCH,
+                com.qiji.cps.module.cps.client.CpsVendorCapability.CONNECTION_TEST));
+
+        CpsPromotionLinkResult result = adapter.generatePromotionLink(request);
+
+        assertNull(result);
+        verify(primaryVendor, never()).generatePromotionLink(any(), any());
+        verify(factory, never()).getVendorClient("dataoke", "taobao");
+        verify(factory, never()).getVendorClient("haodanku", "taobao");
+    }
 }

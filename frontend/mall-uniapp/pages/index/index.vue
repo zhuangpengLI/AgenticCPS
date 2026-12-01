@@ -72,7 +72,7 @@
   // })
   // }())
 
-  onLoad((options) => {
+  onLoad(async (options) => {
     // #ifdef MP
     // 小程序识别二维码
     if (options.scene) {
@@ -89,7 +89,7 @@
 
     // 解析分享信息
     if (options.spm) {
-      $share.decryptSpm(options.spm);
+      await $share.decryptSpm(options.spm);
     }
 
     // 进入指定页面(完整页面路径)

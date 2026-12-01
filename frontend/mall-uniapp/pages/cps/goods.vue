@@ -300,7 +300,7 @@
 <script setup>
   import { reactive } from 'vue';
   import { onLoad, onReachBottom } from '@dcloudio/uni-app';
-  import { concat } from 'lodash-es';
+  import { concat } from '@/sheep/helper/lodash';
   import sheep from '@/sheep';
   import { showAuthModal } from '@/sheep/hooks/useModal';
   import { resetPagination } from '@/sheep/helper/utils';
@@ -391,11 +391,13 @@
               platformCode: data.platformCode || state.platformCode || 'taobao',
               goodsId: data.goodsId,
               goodsSign: data.goodsSign,
+              vendorCode: data.vendorCode || undefined,
             });
             if (detailRes?.code === 0 && detailRes.data) {
               state.parseResult = {
                 ...detailRes.data,
                 ...state.parseResult,
+                vendorCode: state.parseResult.vendorCode || detailRes.data.vendorCode,
                 actualPrice: state.parseResult.actualPrice || detailRes.data.actualPrice,
                 originalPrice: state.parseResult.originalPrice || detailRes.data.originalPrice,
                 couponPrice: state.parseResult.couponPrice || detailRes.data.couponPrice,
@@ -414,22 +416,29 @@
     }
   }
 
-  async function searchGoods() {
-    if (!state.keyword.trim() || state.loadStatus === 'loading') return;
+  let searchSeq = 0;
+
+  async function searchGoods({ reset = false } = {}) {
+    const keyword = state.keyword.trim();
+    if (!keyword) return;
+    if (!reset && state.loadStatus === 'loading') return;
+    const seq = ++searchSeq;
+    const snapshot = {
+      keyword,
+      platformCode: state.platformCode,
+      pageNo: state.pagination.pageNo,
+      pageSize: state.pagination.pageSize,
+      sortType: state.sortType,
+      hasCoupon: state.hasCoupon,
+    };
     state.loadStatus = 'loading';
     state.errorMessage = '';
     try {
-      const { code, data } = await CpsGoodsApi.searchGoods({
-        keyword: state.keyword.trim(),
-        platformCode: state.platformCode,
-        pageNo: state.pagination.pageNo,
-        pageSize: state.pagination.pageSize,
-        sortType: state.sortType,
-        hasCoupon: state.hasCoupon,
-      });
+      const { code, data } = await CpsGoodsApi.searchGoods(snapshot);
+      if (seq !== searchSeq) return;
       if (code !== 0) {
         trackCpsEvent('cps_goods_search', {
-          platformCode: state.platformCode || 'all',
+          platformCode: snapshot.platformCode || 'all',
           result: 'failed',
         });
         state.errorMessage = '加载失败，请稍后重试';
@@ -437,19 +446,20 @@
         return;
       }
       const list = data?.list || [];
-      state.pagination.list = concat(state.pagination.list, list);
+      state.pagination.list = reset ? list : concat(state.pagination.list, list);
       state.pagination.total = data?.total ?? state.pagination.list.length;
       state.loadStatus = state.pagination.list.length >= state.pagination.total ? 'noMore' : 'more';
       trackCpsEvent('cps_goods_search', {
-        platformCode: state.platformCode || 'all',
+        platformCode: snapshot.platformCode || 'all',
         result: 'success',
         resultCount: list.length,
-        hasCoupon: state.hasCoupon === 1,
-        sortType: state.sortType,
+        hasCoupon: snapshot.hasCoupon === 1,
+        sortType: snapshot.sortType,
       });
     } catch (error) {
+      if (seq !== searchSeq) return;
       trackCpsEvent('cps_goods_search', {
-        platformCode: state.platformCode || 'all',
+        platformCode: snapshot.platformCode || 'all',
         result: 'network_error',
       });
       state.errorMessage = '网络异常，请重试';
@@ -468,11 +478,11 @@
     state.compareResult = null;
     rememberKeyword(keyword);
     resetPagination(state.pagination);
-    searchGoods();
+    searchGoods({ reset: true });
   }
   function retrySearch() {
     resetPagination(state.pagination);
-    searchGoods();
+    searchGoods({ reset: true });
   }
   function onPlatformChange(value) {
     state.platformCode = value;
@@ -519,6 +529,7 @@
         platformCode: item.platformCode || state.platformCode,
         goodsId: item.goodsId,
         goodsSign: item.goodsSign,
+        vendorCode: item.vendorCode || undefined,
         originalContent,
       });
       if (code !== 0 || !data) {
@@ -586,6 +597,7 @@
       platformCode: encodeURIComponent(item.platformCode || ''),
       goodsId: encodeURIComponent(item.goodsId || ''),
       goodsSign: encodeURIComponent(item.goodsSign || ''),
+      vendorCode: encodeURIComponent(item.vendorCode || ''),
     });
   }
   function loadMore() {

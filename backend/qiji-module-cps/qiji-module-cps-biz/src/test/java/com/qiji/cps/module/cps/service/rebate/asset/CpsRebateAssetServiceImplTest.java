@@ -35,6 +35,12 @@ import static org.mockito.Mockito.*;
 
 @ExtendWith(MockitoExtension.class)
 class CpsRebateAssetServiceImplTest {
+    @org.junit.jupiter.api.BeforeEach
+    void ledgerWritesMustBeAcknowledged() {
+        lenient().when(ledgerMapper.insert(any(CpsRebateAssetLedgerDO.class))).thenAnswer(i -> {
+            ((CpsRebateAssetLedgerDO)i.getArgument(0)).setId(901L); return 1;
+        });
+    }
 
     @InjectMocks
     private CpsRebateAssetServiceImpl service;
@@ -50,6 +56,196 @@ class CpsRebateAssetServiceImplTest {
     @Spy private CpsMoneyConverter moneyConverter = new CpsMoneyConverter();
 
     @Test
+    void splitCreditAndFreezeCannotBypassQuarantinedOrder() {
+        when(orderMapper.selectForUpdateById(22L)).thenReturn(CpsOrderDO.builder().id(22L)
+                .memberId(33L).attributionStatus("CONFLICT").build());
+        assertThrows(IllegalStateException.class,()->service.creditSplitRebate(44L,22L,"P22",
+                "SPLIT_L1","split-22",100L,"split-credit-blocked"));
+        assertThrows(IllegalStateException.class,()->service.createSplitRebateFreeze(44L,22L,"P22",
+                "SPLIT_L1","split-22",100L,15,"split-freeze-blocked"));
+        verifyNoInteractions(accountMapper,freezeRecordMapper,debtMapper);
+    }
+
+    @Test
+    void reverseOrderRebate_usesSelfAllocationEvenWhenParentIsReturnedFirst() {
+        CpsRebateRecordDO self=CpsRebateRecordDO.builder().id(11L).orderId(22L).memberId(33L)
+                .rebateType(CpsRebateTypeEnum.REBATE.getType()).splitRole("SELF").rebateAmount(new BigDecimal("10.00"))
+                .rebateStatus(CpsRebateStatusEnum.RECEIVED.getStatus()).build();
+        CpsRebateRecordDO parent=CpsRebateRecordDO.builder().id(12L).orderId(22L).memberId(44L)
+                .rebateType(CpsRebateTypeEnum.REBATE.getType()).splitRole("PARENT_L1").rebateAmount(new BigDecimal("2.00"))
+                .rebateStatus(CpsRebateStatusEnum.RECEIVED.getStatus()).build();
+        when(orderMapper.selectForUpdateById(22L)).thenReturn(CpsOrderDO.builder().id(22L).memberId(33L).build());
+        when(rebateRecordMapper.selectListByOrderId(22L)).thenReturn(List.of(parent,self));
+        when(accountMapper.selectForUpdateByMemberId(33L)).thenReturn(account(33L,1000,0,0));
+        when(accountMapper.selectForUpdateByMemberId(44L)).thenReturn(account(44L,200,0,0));
+        when(accountMapper.updateById(any(CpsRebateAccountDO.class))).thenReturn(1);
+        assertEquals(0L,service.reverseOrderRebate(22L,"refund-self-selection").availableBalanceCent());
+        verify(ledgerMapper).insert(argThat((CpsRebateAssetLedgerDO event)->
+                Long.valueOf(33L).equals(event.getMemberId()) && event.getAvailableChangeCent()==-1000L));
+        verify(ledgerMapper).insert(argThat((CpsRebateAssetLedgerDO event)->
+                Long.valueOf(44L).equals(event.getMemberId()) && event.getAvailableChangeCent()==-200L));
+        verify(rebateRecordMapper,never()).selectByOrderIdAndType(any(),any());
+    }
+
+    @Test
+    void reverseOrderRebate_refusesAllocationBelongingToAnotherMember() {
+        when(orderMapper.selectForUpdateById(22L)).thenReturn(CpsOrderDO.builder().id(22L).memberId(33L).build());
+        when(rebateRecordMapper.selectListByOrderId(22L)).thenReturn(List.of(CpsRebateRecordDO.builder()
+                .id(11L).orderId(22L).memberId(99L).rebateType(CpsRebateTypeEnum.REBATE.getType()).splitRole("SELF")
+                .rebateAmount(new BigDecimal("10.00")).build()));
+        assertThrows(IllegalStateException.class,()->service.reverseOrderRebate(22L,"mismatched-self"));
+        verifyNoInteractions(accountMapper,freezeRecordMapper,debtMapper);
+    }
+
+    @Test
+    void reconcileOrderRefund_cancellationRepaysDebtBeforeRestoringAvailableBalance() {
+        CpsRebateRecordDO original=CpsRebateRecordDO.builder().id(11L).orderId(22L).memberId(33L)
+                .commissionAmount(new BigDecimal("20.00")).rebateAmount(new BigDecimal("10.00"))
+                .rebateType(CpsRebateTypeEnum.REBATE.getType()).rebateStatus(CpsRebateStatusEnum.RECEIVED.getStatus()).build();
+        CpsRebateRecordDO earlier=CpsRebateRecordDO.builder().precedingRebateId(11L)
+                .rebateType(CpsRebateTypeEnum.REFUND.getType()).rebateAmount(new BigDecimal("-5.00")).build();
+        when(orderMapper.selectForUpdateById(22L)).thenReturn(CpsOrderDO.builder().id(22L).memberId(33L).build());
+        when(rebateRecordMapper.selectListByOrderId(22L)).thenReturn(List.of(original,earlier));
+        when(accountMapper.selectForUpdateByMemberId(33L)).thenReturn(account(33L,0,0,500));
+        when(accountMapper.updateById(any(CpsRebateAccountDO.class))).thenReturn(1);
+        when(debtMapper.selectOutstandingForUpdateByMemberId(33L)).thenReturn(List.of(CpsRebateDebtDO.builder()
+                .id(90L).memberId(33L).outstandingDebtCent(500L).repaidDebtCent(0L).build()));
+        when(debtMapper.updateById(any(CpsRebateDebtDO.class))).thenReturn(1);
+        service.reconcileOrderRefund(22L,500L,"cancel-partial-debt");
+        verify(ledgerMapper).insert(argThat((CpsRebateAssetLedgerDO event)->
+                event.getDebtChangeCent()==-250L && event.getAvailableChangeCent()==0L));
+        verify(debtMapper).updateById(argThat((CpsRebateDebtDO debt)->debt.getOutstandingDebtCent()==250L));
+    }
+
+    @Test
+    void reverseOrderRebate_afterPartialRefundOnlyDeductsRemainingRebate() {
+        when(orderMapper.selectForUpdateById(22L)).thenReturn(CpsOrderDO.builder().id(22L).memberId(33L).build());
+        CpsRebateRecordDO original=CpsRebateRecordDO.builder().id(11L).orderId(22L).memberId(33L)
+                .rebateType(CpsRebateTypeEnum.REBATE.getType()).rebateAmount(new BigDecimal("10.00"))
+                .rebateStatus(CpsRebateStatusEnum.RECEIVED.getStatus()).build();
+        CpsRebateRecordDO earlier=CpsRebateRecordDO.builder().id(12L).orderId(22L).memberId(33L)
+                .rebateType(CpsRebateTypeEnum.REFUND.getType()).precedingRebateId(11L)
+                .rebateAmount(new BigDecimal("-2.50")).build();
+        when(rebateRecordMapper.selectListByOrderId(22L)).thenReturn(List.of(original,earlier));
+        when(accountMapper.selectForUpdateByMemberId(33L)).thenReturn(account(33L,1000,0,0));
+        when(accountMapper.updateById(any(CpsRebateAccountDO.class))).thenReturn(1);
+        CpsRebateAssetResult result=service.reverseOrderRebate(22L,"full-after-partial");
+        assertEquals(250L,result.availableBalanceCent());
+        verify(rebateRecordMapper).insert(argThat((CpsRebateRecordDO refund)->
+                new BigDecimal("-7.50").compareTo(refund.getRebateAmount())==0 && refund.getSplitRole()==null));
+    }
+
+    @Test
+    void reconcileOrderRefund_reducesFrozenRemainderWithoutTouchingAvailableBalance() {
+        CpsRebateRecordDO original=CpsRebateRecordDO.builder().id(11L).orderId(22L).memberId(33L)
+                .platformOrderId("P22").commissionAmount(new BigDecimal("20.00"))
+                .rebateAmount(new BigDecimal("10.00")).rebateType(CpsRebateTypeEnum.REBATE.getType())
+                .rebateStatus(CpsRebateStatusEnum.PENDING.getStatus()).freezeRecordId(40L).build();
+        CpsRebateRecordDO earlier=CpsRebateRecordDO.builder().precedingRebateId(11L)
+                .rebateType(CpsRebateTypeEnum.REFUND.getType()).rebateAmount(new BigDecimal("-2.50")).build();
+        when(orderMapper.selectForUpdateById(22L)).thenReturn(CpsOrderDO.builder().id(22L).memberId(33L).build());
+        when(rebateRecordMapper.selectListByOrderId(22L)).thenReturn(List.of(original,earlier));
+        when(freezeRecordMapper.selectForUpdateById(40L)).thenReturn(CpsFreezeRecordDO.builder().id(40L)
+                .amountCent(750L).status(CpsFreezeStatusEnum.FROZEN.getStatus()).build());
+        when(freezeRecordMapper.updateById(any(CpsFreezeRecordDO.class))).thenReturn(1);
+        when(accountMapper.selectForUpdateByMemberId(33L)).thenReturn(account(33L,500,750,0));
+        when(accountMapper.updateById(any(CpsRebateAccountDO.class))).thenReturn(1);
+        service.reconcileOrderRefund(22L,1000L,"second-partial-frozen");
+        verify(ledgerMapper).insert(argThat((CpsRebateAssetLedgerDO event)->
+                event.getFrozenChangeCent()==-250L && event.getAvailableChangeCent()==0L));
+        verify(freezeRecordMapper).updateById(argThat((CpsFreezeRecordDO freeze)->freeze.getAmountCent()==500L));
+        verifyNoInteractions(debtMapper);
+    }
+
+    @Test
+    void reconcileOrderRefund_fullRefundCancellationRestoresOriginalFreeze() {
+        CpsRebateRecordDO original=CpsRebateRecordDO.builder().id(11L).orderId(22L).memberId(33L)
+                .commissionAmount(new BigDecimal("20.00")).rebateAmount(new BigDecimal("10.00"))
+                .rebateType(CpsRebateTypeEnum.REBATE.getType()).rebateStatus(CpsRebateStatusEnum.REFUNDED.getStatus())
+                .freezeRecordId(40L).build();
+        CpsRebateRecordDO earlier=CpsRebateRecordDO.builder().precedingRebateId(11L)
+                .rebateType(CpsRebateTypeEnum.REFUND.getType()).rebateAmount(new BigDecimal("-10.00")).build();
+        when(orderMapper.selectForUpdateById(22L)).thenReturn(CpsOrderDO.builder().id(22L).memberId(33L).build());
+        when(rebateRecordMapper.selectListByOrderId(22L)).thenReturn(List.of(original,earlier));
+        when(freezeRecordMapper.selectForUpdateById(40L)).thenReturn(CpsFreezeRecordDO.builder().id(40L)
+                .amountCent(0L).freezeAmount(BigDecimal.ZERO).status(CpsFreezeStatusEnum.DEDUCTED.getStatus()).build());
+        when(freezeRecordMapper.updateById(any(CpsFreezeRecordDO.class))).thenReturn(1);
+        when(accountMapper.selectForUpdateByMemberId(33L)).thenReturn(account(33L,0,0,0));
+        when(accountMapper.updateById(any(CpsRebateAccountDO.class))).thenReturn(1);
+        service.reconcileOrderRefund(22L,0L,"cancel-full");
+        verify(ledgerMapper).insert(argThat((CpsRebateAssetLedgerDO event)->
+                event.getFrozenChangeCent()==1000L && event.getAvailableChangeCent()==0L));
+        verify(freezeRecordMapper).updateById(argThat((CpsFreezeRecordDO freeze)->
+                freeze.getAmountCent()==1000L && CpsFreezeStatusEnum.FROZEN.getStatus().equals(freeze.getStatus())));
+    }
+
+    @Test
+    void releaseOrderRebate_blocksQuarantinedRefundBeforeReadingBalances() {
+        CpsFreezeRecordDO freeze = CpsFreezeRecordDO.builder().id(40L).orderId(22L).memberId(33L)
+                .businessType("ORDER_REBATE").status(CpsFreezeStatusEnum.FROZEN.getStatus())
+                .amountCent(1000L).unfreezeTime(java.time.LocalDateTime.now().minusDays(1)).build();
+        when(freezeRecordMapper.selectById(40L)).thenReturn(freeze);
+        when(freezeRecordMapper.selectForUpdateById(40L)).thenReturn(freeze);
+        when(orderMapper.selectForUpdateById(22L)).thenReturn(CpsOrderDO.builder().id(22L).memberId(33L)
+                .refundStatus("REVIEW_REQUIRED").build());
+        assertThrows(IllegalStateException.class, () -> service.releaseOrderRebate(40L,
+                CpsAssetOperatorContext.system("blocked-release", "test")));
+        verifyNoInteractions(accountMapper, debtMapper);
+    }
+
+    @Test
+    void reconcileOrderRefund_deductsOnlyIncrementSinceEarlierPartialRefund() {
+        CpsOrderDO order = CpsOrderDO.builder().id(22L).memberId(33L).build();
+        CpsRebateRecordDO original = CpsRebateRecordDO.builder().id(11L).orderId(22L).memberId(33L)
+                .platformOrderId("P22").commissionAmount(new BigDecimal("20.00"))
+                .rebateAmount(new BigDecimal("10.00")).rebateType(CpsRebateTypeEnum.REBATE.getType())
+                .rebateStatus(CpsRebateStatusEnum.RECEIVED.getStatus()).build();
+        CpsRebateRecordDO earlier = CpsRebateRecordDO.builder().precedingRebateId(11L)
+                .rebateType(CpsRebateTypeEnum.REFUND.getType()).rebateAmount(new BigDecimal("-2.50")).build();
+        when(orderMapper.selectForUpdateById(22L)).thenReturn(order);
+        when(rebateRecordMapper.selectListByOrderId(22L)).thenReturn(List.of(original, earlier));
+        when(accountMapper.selectForUpdateByMemberId(33L)).thenReturn(account(33L, 1000, 0, 0));
+        when(accountMapper.updateById(any(CpsRebateAccountDO.class))).thenReturn(1);
+        service.reconcileOrderRefund(22L, 1000L, "after-sale-event-2");
+        verify(ledgerMapper).insert(argThat((CpsRebateAssetLedgerDO ledger) ->
+                "ORDER_REFUND_RECONCILE".equals(ledger.getBusinessType()) && ledger.getAvailableChangeCent() == -250));
+        verify(rebateRecordMapper).insert(argThat((CpsRebateRecordDO refund) ->
+                new BigDecimal("-2.50").compareTo(refund.getRebateAmount()) == 0 && Long.valueOf(11L).equals(refund.getPrecedingRebateId())));
+    }
+
+    @Test
+    void reconcileOrderRefund_restoresOnlyCancelledPortion() {
+        CpsRebateRecordDO original = CpsRebateRecordDO.builder().id(11L).orderId(22L).memberId(33L)
+                .platformOrderId("P22").commissionAmount(new BigDecimal("20.00"))
+                .rebateAmount(new BigDecimal("10.00")).rebateType(CpsRebateTypeEnum.REBATE.getType())
+                .rebateStatus(CpsRebateStatusEnum.RECEIVED.getStatus()).build();
+        CpsRebateRecordDO earlier = CpsRebateRecordDO.builder().precedingRebateId(11L)
+                .rebateType(CpsRebateTypeEnum.REFUND.getType()).rebateAmount(new BigDecimal("-5.00")).build();
+        when(orderMapper.selectForUpdateById(22L)).thenReturn(CpsOrderDO.builder().id(22L).memberId(33L).build());
+        when(rebateRecordMapper.selectListByOrderId(22L)).thenReturn(List.of(original, earlier));
+        when(accountMapper.selectForUpdateByMemberId(33L)).thenReturn(account(33L, 500, 0, 0));
+        when(accountMapper.updateById(any(CpsRebateAccountDO.class))).thenReturn(1);
+        service.reconcileOrderRefund(22L, 500L, "after-sale-cancel-1");
+        verify(ledgerMapper).insert(argThat((CpsRebateAssetLedgerDO ledger) -> ledger.getAvailableChangeCent() == 250L));
+        verify(rebateRecordMapper).insert(argThat((CpsRebateRecordDO refund) ->
+                new BigDecimal("2.50").compareTo(refund.getRebateAmount()) == 0));
+    }
+
+    @Test
+    void reconcileOrderRefund_replayNeverMutatesBalances() {
+        CpsRebateRecordDO original = CpsRebateRecordDO.builder().id(11L).orderId(22L).memberId(33L)
+                .commissionAmount(new BigDecimal("20.00")).rebateAmount(new BigDecimal("10.00"))
+                .rebateType(CpsRebateTypeEnum.REBATE.getType()).rebateStatus(CpsRebateStatusEnum.RECEIVED.getStatus()).build();
+        when(orderMapper.selectForUpdateById(22L)).thenReturn(CpsOrderDO.builder().id(22L).memberId(33L).build());
+        when(rebateRecordMapper.selectListByOrderId(22L)).thenReturn(List.of(original));
+        when(ledgerMapper.selectByBusinessAndIdempotencyKey("ORDER_REFUND_RECONCILE", "replay:11"))
+                .thenReturn(CpsRebateAssetLedgerDO.builder().id(1L).build());
+        service.reconcileOrderRefund(22L, 500L, "replay");
+        verifyNoInteractions(accountMapper, freezeRecordMapper, debtMapper);
+        verify(rebateRecordMapper, never()).insert(any(CpsRebateRecordDO.class));
+    }
+
+    @Test
     void reverseOrderRebateStopsBeforeAnyMoneyReadWhenTenantPolicyIsReadOnly() {
         doThrow(new IllegalStateException("只读模式")).when(policyService).assertWritable();
 
@@ -60,13 +256,14 @@ class CpsRebateAssetServiceImplTest {
 
     @Test
     void reverseOrderRebateCreatesDebtWhenAvailableIsInsufficient() {
+        when(orderMapper.selectForUpdateById(22L)).thenReturn(CpsOrderDO.builder().id(22L).memberId(33L).build());
         CpsRebateRecordDO rebate = CpsRebateRecordDO.builder()
                 .id(11L).orderId(22L).memberId(33L).platformCode("taobao")
                 .platformOrderId("P22").rebateAmount(new BigDecimal("10.00"))
                 .rebateType(CpsRebateTypeEnum.REBATE.getType())
                 .rebateStatus(CpsRebateStatusEnum.RECEIVED.getStatus()).build();
         when(ledgerMapper.selectByBusinessAndIdempotencyKey("ORDER_REFUND", "refund-22")).thenReturn(null);
-        when(rebateRecordMapper.selectByOrderIdAndType(22L, CpsRebateTypeEnum.REBATE.getType())).thenReturn(rebate);
+        when(rebateRecordMapper.selectByOrderIdTypeAndRole(22L, CpsRebateTypeEnum.REBATE.getType(), "SELF")).thenReturn(rebate);
         when(freezeRecordMapper.selectForUpdateByBusinessId("ORDER_REBATE", "22")).thenReturn(null);
         when(accountMapper.selectForUpdateByMemberId(33L)).thenReturn(account(33L, 300, 0, 0));
         when(accountMapper.updateById(any(CpsRebateAccountDO.class))).thenReturn(1);
@@ -87,12 +284,12 @@ class CpsRebateAssetServiceImplTest {
         CpsOrderDO order = CpsOrderDO.builder().id(24L).memberId(33L).platformCode("taobao")
                 .platformOrderId("P24").orderStatus(CpsOrderStatusEnum.SETTLED.getStatus())
                 .settleTime(java.time.LocalDateTime.now()).build();
-        CpsRebateRecordDO rebate = CpsRebateRecordDO.builder().id(25L).orderId(24L)
+        CpsRebateRecordDO rebate = CpsRebateRecordDO.builder().id(25L).orderId(24L).memberId(33L)
                 .rebateAmount(new BigDecimal("10.00")).build();
         when(ledgerMapper.selectByBusinessAndIdempotencyKey("ORDER_REBATE", "order-rebate:24"))
                 .thenReturn(null);
-        when(orderMapper.selectById(24L)).thenReturn(order);
-        when(rebateRecordMapper.selectByOrderIdAndType(24L, CpsRebateTypeEnum.REBATE.getType()))
+        when(orderMapper.selectForUpdateById(24L)).thenReturn(order);
+        when(rebateRecordMapper.selectByOrderIdTypeAndRole(24L, CpsRebateTypeEnum.REBATE.getType(), "SELF"))
                 .thenReturn(rebate);
         when(moneyConverter.yuanToCent(new BigDecimal("10.00"))).thenReturn(1000L);
         when(freezeService.getActiveConfig("taobao", 1000L))
@@ -100,7 +297,7 @@ class CpsRebateAssetServiceImplTest {
                         .id(26L).unfreezeDays(15).build());
         when(accountMapper.selectForUpdateByMemberId(33L)).thenReturn(account(33L, 0, 0, 0));
         when(accountMapper.updateById(any(CpsRebateAccountDO.class))).thenReturn(1);
-        when(freezeRecordMapper.selectByBusinessId("ORDER_REBATE", "24")).thenReturn(null);
+        when(freezeRecordMapper.selectForUpdateByBusinessId("ORDER_REBATE", "24")).thenReturn(null);
 
         CpsFreezeRecordDO freeze = service.createOrderRebateFreeze(24L, "order-rebate:24");
 
@@ -119,7 +316,7 @@ class CpsRebateAssetServiceImplTest {
         when(ledgerMapper.selectByBusinessAndIdempotencyKey("ORDER_REBATE_CREDIT", "credit-24"))
                 .thenReturn(null);
         when(orderMapper.selectForUpdateById(24L)).thenReturn(order);
-        when(rebateRecordMapper.selectByOrderIdAndType(24L, CpsRebateTypeEnum.REBATE.getType()))
+        when(rebateRecordMapper.selectByOrderIdTypeAndRole(24L, CpsRebateTypeEnum.REBATE.getType(), "SELF"))
                 .thenReturn(rebate);
         when(accountMapper.selectForUpdateByMemberId(33L)).thenReturn(account(33L, 0, 0, 0));
         when(accountMapper.updateById(any(CpsRebateAccountDO.class))).thenReturn(1);
@@ -147,7 +344,7 @@ class CpsRebateAssetServiceImplTest {
                 .memberId(33L).rebateAmount(new BigDecimal("5.00"))
                 .rebateStatus(CpsRebateStatusEnum.PENDING.getStatus()).build();
         when(orderMapper.selectForUpdateById(24L)).thenReturn(order);
-        when(rebateRecordMapper.selectByOrderIdAndType(24L, CpsRebateTypeEnum.REBATE.getType()))
+        when(rebateRecordMapper.selectByOrderIdTypeAndRole(24L, CpsRebateTypeEnum.REBATE.getType(), "SELF"))
                 .thenReturn(rebate);
         when(accountMapper.selectForUpdateByMemberId(33L)).thenReturn(account(33L, 0, 0, 0));
         when(accountMapper.updateById(any(CpsRebateAccountDO.class))).thenReturn(1);
@@ -161,6 +358,7 @@ class CpsRebateAssetServiceImplTest {
 
     @Test
     void releaseOrderRebateRepaysOldestDebtBeforeCreditingAvailable() {
+        when(orderMapper.selectForUpdateById(22L)).thenReturn(CpsOrderDO.builder().id(22L).memberId(33L).orderStatus("settled").build());
         CpsFreezeRecordDO freeze = CpsFreezeRecordDO.builder()
                 .id(40L).memberId(33L).orderId(22L).businessType("ORDER_REBATE")
                 .businessId("22").amountCent(1000L).freezeAmount(new BigDecimal("10.00"))
@@ -170,6 +368,7 @@ class CpsRebateAssetServiceImplTest {
                 .id(50L).memberId(33L).originalDebtCent(700L).repaidDebtCent(0L)
                 .outstandingDebtCent(700L).status("OPEN").build();
         when(ledgerMapper.selectByBusinessAndIdempotencyKey("ORDER_REBATE_RELEASE", "release-40")).thenReturn(null);
+        when(freezeRecordMapper.selectById(40L)).thenReturn(freeze);
         when(freezeRecordMapper.selectForUpdateById(40L)).thenReturn(freeze);
         when(accountMapper.selectForUpdateByMemberId(33L)).thenReturn(account(33L, 0, 1000, 700));
         when(debtMapper.selectOutstandingForUpdateByMemberId(33L)).thenReturn(List.of(debt));
@@ -177,8 +376,6 @@ class CpsRebateAssetServiceImplTest {
         when(accountMapper.updateById(any(CpsRebateAccountDO.class))).thenReturn(1);
         when(freezeRecordMapper.updateById(any(CpsFreezeRecordDO.class))).thenReturn(1);
         when(orderMapper.markRebateReceived(eq(22L), any())).thenReturn(1);
-        when(rebateRecordMapper.selectByOrderIdAndType(22L, CpsRebateTypeEnum.REBATE.getType()))
-                .thenReturn(CpsRebateRecordDO.builder().id(44L).orderId(22L).rebateStatus("pending").build());
 
         CpsRebateAssetResult result = service.releaseOrderRebate(40L,
                 CpsAssetOperatorContext.system("release-40", "scheduled release"));
@@ -191,11 +388,17 @@ class CpsRebateAssetServiceImplTest {
         verify(ledgerMapper).insert(argThat((CpsRebateAssetLedgerDO ledger) -> ledger.getAvailableChangeCent() == 300L
                 && ledger.getFrozenChangeCent() == -1000L
                 && ledger.getDebtChangeCent() == -700L));
+        var locks=inOrder(freezeRecordMapper,orderMapper,accountMapper);
+        locks.verify(freezeRecordMapper).selectById(40L);
+        locks.verify(orderMapper).selectForUpdateById(22L);
+        locks.verify(freezeRecordMapper).selectForUpdateById(40L);
+        locks.verify(accountMapper).selectForUpdateByMemberId(33L);
         verify(orderMapper).markRebateReceived(eq(22L), any());
     }
 
     @Test
     void releaseOrderRebateFallsBackToLegacyYuanAmountWhenCentColumnIsZero() {
+        when(orderMapper.selectForUpdateById(23L)).thenReturn(CpsOrderDO.builder().id(23L).memberId(33L).orderStatus("settled").build());
         CpsFreezeRecordDO freeze = CpsFreezeRecordDO.builder()
                 .id(41L).memberId(33L).orderId(23L).businessType("ORDER_REBATE")
                 .businessId("23").amountCent(0L).freezeAmount(new BigDecimal("10.00"))
@@ -203,6 +406,7 @@ class CpsRebateAssetServiceImplTest {
                 .status(CpsFreezeStatusEnum.FROZEN.getStatus()).build();
         when(ledgerMapper.selectByBusinessAndIdempotencyKey("ORDER_REBATE_RELEASE", "release-legacy-41"))
                 .thenReturn(null);
+        when(freezeRecordMapper.selectById(41L)).thenReturn(freeze);
         when(freezeRecordMapper.selectForUpdateById(41L)).thenReturn(freeze);
         when(accountMapper.selectForUpdateByMemberId(33L)).thenReturn(account(33L, 0, 1000, 0));
         when(accountMapper.updateById(any(CpsRebateAccountDO.class))).thenReturn(1);

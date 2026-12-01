@@ -64,6 +64,21 @@ class CpsOrderControllerObservabilityTest {
     private CpsPlatformBillReconciliationService billReconciliationService;
     @Mock
     private CpsFundsTraceService fundsTraceService;
+    @Mock
+    private com.qiji.cps.module.cps.service.order.CpsOrderAutomationService automationService;
+
+    @Test
+    void disablingAStreamPreservesItsConfiguredQuotaAndFrequency() {
+        var policy = com.qiji.cps.module.cps.service.order.CpsOrderAutomationService.defaults("jd","official");
+        policy.setIntervalSeconds(1800); policy.setRateLimitPerMinute(2);
+        org.mockito.Mockito.lenient().when(automationService.getPolicy("jd","official")).thenReturn(policy);
+        var request = new com.qiji.cps.module.cps.controller.admin.order.vo.CpsOrderSyncPolicyReqVO();
+        request.setPlatformCode("jd"); request.setVendorCode("official"); request.setEnabled(false);
+        controller.saveSyncPolicy(request);
+        org.mockito.Mockito.verify(automationService).savePolicy(org.mockito.ArgumentMatchers.argThat(saved ->
+                Boolean.FALSE.equals(saved.getEnabled()) && saved.getIntervalSeconds()==1800
+                        && saved.getRateLimitPerMinute()==2));
+    }
 
     @Test
     void getAttributionLogPage_returnsResponseVoPage() {

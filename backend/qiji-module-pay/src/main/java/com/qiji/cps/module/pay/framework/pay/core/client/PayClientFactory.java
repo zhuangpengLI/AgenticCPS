@@ -3,7 +3,7 @@ package com.qiji.cps.module.pay.framework.pay.core.client;
 /**
  * 支付客户端的工厂接口
  *
- * @author AgenticCPS源码
+ * @author 芋道源码
  */
 public interface PayClientFactory {
 

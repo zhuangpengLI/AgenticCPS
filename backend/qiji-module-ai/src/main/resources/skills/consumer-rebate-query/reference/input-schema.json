@@ -1,0 +1,75 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://agenticcps.local/schemas/skills/consumer-rebate-query/input-schema.json",
+  "title": "消费者返利查询用户输入契约",
+  "description": "定义消费者只读查询订单、返利余额、兑换进度与规则解释的标准入参，禁止传入任何身份覆盖字段。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["queryType"],
+  "properties": {
+    "queryType": {
+      "type": "string",
+      "enum": ["overview", "orders", "balance", "exchange_status", "rule_explain"],
+      "description": "查询类型：overview=综合概览、orders=订单明细、balance=返利余额、exchange_status=兑换进度、rule_explain=规则说明"
+    },
+    "platformCode": {
+      "type": "string",
+      "enum": ["taobao", "jd", "pdd", "douyin"],
+      "description": "可选：按电商平台筛选订单"
+    },
+    "orderStatus": {
+      "type": "string",
+      "enum": ["ordered", "paid", "received", "settled", "rebate_received", "refunded", "invalid"],
+      "description": "可选：按订单状态筛选"
+    },
+    "pageNo": {
+      "type": "integer",
+      "minimum": 1,
+      "default": 1,
+      "description": "订单分页页码"
+    },
+    "pageSize": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "default": 10,
+      "description": "每页返回订单数量"
+    },
+    "recentCount": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 20,
+      "default": 5,
+      "description": "返回近期返利流水条数"
+    },
+    "exchangeOrderNo": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64,
+      "description": "返利兑换 Token 订单号（queryType 为 exchange_status 时必填）"
+    },
+    "question": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 300,
+      "description": "希望了解的返利或结算规则问题"
+    },
+    "outputFormat": {
+      "type": "string",
+      "enum": ["markdown", "json"],
+      "default": "markdown",
+      "description": "输出格式，默认中文 Markdown"
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": { "queryType": { "const": "exchange_status" } },
+        "required": ["queryType"]
+      },
+      "then": {
+        "required": ["exchangeOrderNo"]
+      }
+    }
+  ]
+}

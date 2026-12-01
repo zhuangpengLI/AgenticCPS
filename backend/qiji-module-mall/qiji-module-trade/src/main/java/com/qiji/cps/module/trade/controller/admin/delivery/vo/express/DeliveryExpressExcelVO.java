@@ -3,8 +3,8 @@ package com.qiji.cps.module.trade.controller.admin.delivery.vo.express;
 import com.qiji.cps.framework.excel.core.annotations.DictFormat;
 import com.qiji.cps.framework.excel.core.convert.DictConvert;
 import com.qiji.cps.module.system.enums.DictTypeConstants;
-import cn.idev.excel.annotation.ExcelProperty;
 import lombok.Data;
+import cn.idev.excel.annotation.ExcelProperty;
 
 import java.time.LocalDateTime;
 

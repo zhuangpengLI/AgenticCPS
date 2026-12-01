@@ -15,4 +15,12 @@ public interface AiWebSearchClient {
      */
     AiWebSearchResponse search(AiWebSearchRequest request);
 
+    /**
+     * 读取网页正文
+     *
+     * @param url 网页地址
+     * @return 网页内容
+     */
+    AiWebFetchResponse fetch(String url);
+
 }

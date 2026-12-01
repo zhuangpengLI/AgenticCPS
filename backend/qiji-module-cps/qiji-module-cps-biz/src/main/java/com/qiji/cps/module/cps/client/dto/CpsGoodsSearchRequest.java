@@ -188,6 +188,11 @@ public class CpsGoodsSearchRequest {
     private String activityTag;
 
     /**
+     * 是否严格限制只调用指定供应商，禁止隐式回退到其他供应商
+     */
+    private Boolean strictVendor;
+
+    /**
      * 为独立的平台查询复制当前搜索条件，并覆盖分页参数。
      *
      * <p>显式逐字段复制，避免并发平台调用共享和修改同一个请求对象。</p>
@@ -229,6 +234,7 @@ public class CpsGoodsSearchRequest {
         copy.setCommercialOnly(commercialOnly);
         copy.setPreSaleOnly(preSaleOnly);
         copy.setActivityTag(activityTag);
+        copy.setStrictVendor(strictVendor);
         return copy;
     }
 

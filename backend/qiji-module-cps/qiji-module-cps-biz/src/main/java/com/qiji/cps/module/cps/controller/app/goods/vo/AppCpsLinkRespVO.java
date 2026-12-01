@@ -68,4 +68,7 @@ public class AppCpsLinkRespVO {
     @Schema(description = "优惠券金额（元）")
     private BigDecimal couponPrice;
 
+    @Schema(description = "实际执行转链的供应商编码")
+    private String vendorCode;
+
 }

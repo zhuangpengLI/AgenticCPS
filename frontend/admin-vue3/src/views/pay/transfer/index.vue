@@ -32,24 +32,14 @@
           />
         </el-select>
       </el-form-item>
-      <el-form-item label="商户单号" prop="merchantTransferId">
+      <el-form-item label="商户单号" prop="merchantOrderId">
         <el-input
-          v-model="queryParams.merchantTransferId"
+          v-model="queryParams.merchantOrderId"
           placeholder="请输入商户单号"
           clearable
           @keyup.enter="handleQuery"
           class="!w-240px"
         />
-      </el-form-item>
-      <el-form-item label="类型" prop="type">
-        <el-select v-model="queryParams.type" placeholder="请选择类型" clearable class="!w-240px">
-          <el-option
-            v-for="dict in getStrDictOptions(DICT_TYPE.PAY_TRANSFER_TYPE)"
-            :key="dict.value"
-            :label="dict.label"
-            :value="dict.value"
-          />
-        </el-select>
       </el-form-item>
       <el-form-item label="转账状态" prop="status">
         <el-select
@@ -75,9 +65,9 @@
           class="!w-240px"
         />
       </el-form-item>
-      <el-form-item label="收款人账号" prop="accountNo">
+      <el-form-item label="收款人账号" prop="userAccount">
         <el-input
-          v-model="queryParams.accountNo"
+          v-model="queryParams.userAccount"
           placeholder="请输入收款人账号"
           clearable
           @keyup.enter="handleQuery"
@@ -163,7 +153,11 @@
       <el-table-column label="转账标题" align="center" prop="subject" width="120" />
       <el-table-column label="转账渠道" align="center" prop="channelCode">
         <template #default="scope">
-          <dict-tag :type="DICT_TYPE.PAY_CHANNEL_CODE" :value="scope.row.channelCode" />
+          <dict-tag
+            v-if="scope.row.channelCode"
+            :type="DICT_TYPE.PAY_CHANNEL_CODE"
+            :value="scope.row.channelCode"
+          />
         </template>
       </el-table-column>
       <el-table-column
@@ -203,23 +197,23 @@ const message = useMessage() // 消息弹窗
 
 const loading = ref(true) // 列表的加载中
 const total = ref(0) // 列表的总页数
-const list = ref([]) // 列表的数据
+const list = ref<TransferApi.TransferVO[]>([]) // 列表的数据
 const queryParams = reactive({
   pageNo: 1,
   pageSize: 10,
-  no: null,
-  appId: null,
-  channelId: null,
-  channelCode: null,
-  merchantTransferId: null,
-  type: null,
-  status: null,
-  successTime: [],
-  price: null,
-  subject: null,
-  userName: null,
-  userAccount: null,
-  createTime: []
+  no: null as string | null,
+  appId: null as number | null,
+  channelId: null as number | null,
+  channelCode: null as string | null,
+  merchantOrderId: null as string | null,
+  status: null as number | null,
+  successTime: [] as string[],
+  price: null as number | null,
+  subject: null as string | null,
+  userName: null as string | null,
+  userAccount: null as string | null,
+  channelTransferNo: null as string | null,
+  createTime: [] as string[]
 })
 const queryFormRef = ref() // 搜索的表单
 const exportLoading = ref(false) // 导出的加载中

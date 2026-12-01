@@ -1,0 +1,142 @@
+{
+  "validInputs": [
+    {
+      "keyword": "无糖黑芝麻糊",
+      "contentFormat": "short_video",
+      "targetAudience": "30-50 岁关注日常食补的家庭用户",
+      "supplyPlatforms": ["jd", "taobao"],
+      "priceMin": 20,
+      "priceMax": 80,
+      "minCommissionRate": 15,
+      "limit": 5,
+      "needPromotionLink": false,
+      "outputFormat": "markdown"
+    },
+    {
+      "keyword": "家用保温壶",
+      "contentFormat": "live_stream",
+      "needPromotionLink": true,
+      "selectedGoods": {
+        "platformCode": "jd",
+        "goodsId": "100077665544"
+      },
+      "outputFormat": "json"
+    }
+  ],
+  "invalidInputs": [
+    {
+      "contentFormat": "short_video",
+      "priceMax": 80
+    },
+    {
+      "keyword": "保温壶",
+      "supplyPlatforms": ["wechat_native_fake"]
+    },
+    {
+      "keyword": "保温壶",
+      "minCommissionRate": 150
+    },
+    {
+      "keyword": "保温壶",
+      "tenantId": 2
+    }
+  ],
+  "outputs": [
+    {
+      "skill": "wechat-video-commerce",
+      "version": "2.0.0",
+      "status": "OK",
+      "summary": "已从京东与淘宝货源筛选适合视频号熟人社交场景的无糖黑芝麻糊候选，并生成 1 套合规短视频口播脚本与私域承接方案。",
+      "data": {
+        "contentFormat": "short_video",
+        "candidates": [
+          {
+            "supplyPlatform": "jd",
+            "goodsId": "100055443322",
+            "title": "示例品牌配料表干净无蔗糖黑芝麻糊 500g",
+            "couponAfterPrice": 39.9,
+            "commissionRate": 18,
+            "estimatedRebate": 3.59,
+            "monthSales": 12000,
+            "fitReason": "配料透明、复购周期清晰，契合视频号家庭消费人群的实用决策偏好。"
+          }
+        ],
+        "scripts": [
+          {
+            "scene": "清晨厨房冲泡实拍（45 秒短视频）",
+            "hook": "家里长辈想吃黑芝麻糊又怕太甜？选这类早餐冲饮先看配料表前两位。",
+            "body": "这款是无额外添加蔗糖的配方，开水冲开后芝麻香比较自然，500 克罐装日常早饭能吃半个月左右，目前领券后 39.9 元。",
+            "cta": "想看具体配料和领券方式的，可以在评论区留言，或在主页社群查看本期整理清单。"
+          }
+        ],
+        "channelAdvice": [
+          "前 3 秒用配料表特写和热气冲泡画面建立信任感，避免快剪喊麦风格。",
+          "配合公众号图文或粉丝群沉淀复购提醒，注意遵守平台外链与社区规范。"
+        ],
+        "promotionLinks": []
+      },
+      "evidence": [
+        {
+          "sourceType": "PLATFORM_SEARCH",
+          "summary": "基于京东与淘宝实时商品检索返回的候选价格、佣金与销量快照。",
+          "observedAt": "2026-11-24T23:08:00+08:00",
+          "isSnapshotOnly": true
+        }
+      ],
+      "riskNotice": [
+        "候选商品数据源自京东与淘宝等已接入 CPS 货源平台快照，非微信小店原生实时接口数据。",
+        "口播内容请遵循平台审核规范，不使用绝对化或医疗保健功效宣称；价格与佣金以实际下单结算为准。"
+      ],
+      "pendingConfirmation": null,
+      "error": null
+    },
+    {
+      "skill": "wechat-video-commerce",
+      "version": "2.0.0",
+      "status": "PENDING_CONFIRMATION",
+      "summary": "为家用保温壶生成归因推广链接属于写入操作，请先确认目标货源平台与商品编号。",
+      "data": null,
+      "evidence": [
+        {
+          "sourceType": "PLATFORM_SEARCH",
+          "summary": "已核对待转链候选：京东商品 100077665544。",
+          "observedAt": "2026-11-24T23:09:00+08:00",
+          "isSnapshotOnly": true
+        }
+      ],
+      "riskNotice": [
+        "确认前尚未生成任何推广链接，确认后将按当前登录会话身份记录推广归因。"
+      ],
+      "pendingConfirmation": {
+        "actionType": "GENERATE_PROMOTION_LINK",
+        "riskLevel": "ATTRIBUTION_WRITE",
+        "targetSummary": "京东平台商品 100077665544（家用保温壶）",
+        "confirmationPrompt": "请确认是否为京东商品 100077665544 生成归因推广链接？",
+        "parametersPreview": {
+          "platformCode": "jd",
+          "goodsId": "100077665544",
+          "goodsSign": null,
+          "adzoneId": null
+        }
+      },
+      "error": null
+    },
+    {
+      "skill": "wechat-video-commerce",
+      "version": "2.0.0",
+      "status": "FAILED",
+      "summary": "当前实时商品检索服务暂不可用，无法返回视频号带货候选明细。",
+      "data": null,
+      "evidence": [],
+      "riskNotice": [
+        "系统未获取到真实货源商品数据，已拒绝编造价格、佣金或销量。"
+      ],
+      "pendingConfirmation": null,
+      "error": {
+        "code": "TOOL_UNAUTHORIZED_OR_UNAVAILABLE",
+        "message": "商品检索能力暂时不可用或当前角色未授权。",
+        "nextAction": "请稍后重试，或检查角色工具授权配置。"
+      }
+    }
+  ]
+}

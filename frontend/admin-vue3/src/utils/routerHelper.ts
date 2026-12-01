@@ -97,6 +97,11 @@ export const generateRoute = (routes: AppCustomRouteRecordRaw[]): AppRouteRecord
       redirect: route.redirect,
       meta: meta
     }
+    // Directory path names can equal a child component name (for example Express).
+    // Router 5 rejects that tree; stable menu IDs keep directories distinct from pages.
+    if (route.children?.length) {
+      data.name = `MenuDirectory_${route.id ?? route.path}`
+    }
     //处理顶级非目录路由
     if (!route.children && route.parentId == 0 && route.component) {
       data.component = Layout

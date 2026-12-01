@@ -22,6 +22,9 @@
       </el-form-item>
       <el-form-item label="密钥" prop="apiKey">
         <el-input v-model="formData.apiKey" placeholder="请输入密钥" />
+        <div v-if="formType === 'update'" class="text-xs text-gray-400 mt-4px leading-normal">
+          密钥已脱敏显示，保持不变则沿用原密钥，如需更换请直接输入新密钥
+        </div>
       </el-form-item>
       <el-form-item label="自定义 API URL" prop="url">
         <el-input v-model="formData.url" placeholder="请输入自定义 API URL" />

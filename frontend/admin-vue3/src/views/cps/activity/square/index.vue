@@ -10,15 +10,16 @@
       <div class="hero-actions">
         <div class="sync-field">
           <span class="sync-label">同步来源</span>
-            <el-select v-model="syncForm.vendorCode" class="sync-vendor" size="large">
-              <el-option label="全部" value="all" />
-              <el-option label="京东官方" value="jd_official" />
-              <el-option label="美团官方" value="official" />
-              <el-option label="穿山甲" value="csj" />
-              <el-option label="大淘客" value="dataoke" />
-              <el-option label="好单库" value="haodanku" />
-              <el-option label="聚推客" value="jutuike" />
-            </el-select>
+          <el-select v-model="syncForm.vendorCode" class="sync-vendor" size="large">
+            <el-option label="全部" value="all" />
+            <el-option label="淘宝官方" value="taobao_official" />
+            <el-option label="京东官方" value="jd_official" />
+            <el-option label="美团官方" value="official" />
+            <el-option label="穿山甲" value="csj" />
+            <el-option label="大淘客" value="dataoke" />
+            <el-option label="好单库" value="haodanku" />
+            <el-option label="聚推客" value="jutuike" />
+          </el-select>
         </div>
         <el-button
           type="primary"
@@ -28,9 +29,30 @@
         >
           <Icon icon="ep:refresh" class="mr-5px" /> 同步活动
         </el-button>
+        <el-button
+          v-hasPermi="['cps:rebate-activity:delete']"
+          type="danger"
+          class="hero-action"
+          :loading="cleanupLoading"
+          @click="handleDeleteExpired"
+        >
+          <Icon icon="ep:delete" class="mr-5px" /> 清理过期活动
+        </el-button>
         <el-button type="primary" class="hero-action" @click="openForm('create')">
           <Icon icon="ep:plus" class="mr-5px" /> 新增活动
         </el-button>
+        <div v-if="syncForm.vendorCode === 'taobao_official'" class="official-materials">
+          <el-input
+            v-model="officialMaterialIds"
+            type="textarea"
+            :rows="2"
+            placeholder="官方会场ID，多个用逗号或换行分隔"
+          />
+          <div class="sync-hint">
+            会场ID来自淘宝联盟「我要推广－活动推广」；留空自动从已同步会场、大淘客与好单库发现并同步，失效会场自动跳过。
+          </div>
+        </div>
+        <div class="sync-hint">同步不会自动删除过期活动，可使用「清理过期活动」手动清理。</div>
       </div>
     </section>
 
@@ -69,18 +91,18 @@
             />
           </el-select>
         </div>
-          <el-segmented
-            v-model="queryParams.billingType"
-            :options="billingSegmentOptions"
-            @change="handleQuery"
-          />
-          <el-switch
-            v-model="queryParams.localLifeOnly"
-            active-text="本地生活"
-            inactive-text="全部场景"
-            @change="handleQuery"
-          />
-          <el-segmented v-model="queryParams.sortMode" :options="sortOptions" @change="handleQuery" />
+        <el-segmented
+          v-model="queryParams.billingType"
+          :options="billingSegmentOptions"
+          @change="handleQuery"
+        />
+        <el-switch
+          v-model="queryParams.localLifeOnly"
+          active-text="本地生活"
+          inactive-text="全部场景"
+          @change="handleQuery"
+        />
+        <el-segmented v-model="queryParams.sortMode" :options="sortOptions" @change="handleQuery" />
         <div class="filter-search">
           <el-input
             v-model="queryParams.keyword"
@@ -351,6 +373,11 @@
     </el-dialog>
 
     <el-dialog v-model="promotionVisible" title="生成活动推广内容" width="720px">
+      <DefaultAttributionMemberBanner
+        compact
+        @loaded="handleDefaultMemberLoaded"
+        @updated="handleDefaultMemberUpdated"
+      />
       <el-form
         ref="promotionFormRef"
         :model="promotionForm"
@@ -375,7 +402,7 @@
             reserve-keyword
             clearable
             class="w-full"
-            placeholder="请输入会员昵称或手机号"
+            placeholder="留空默认使用管理端默认归因会员，也可搜索指定其他会员"
             :remote-method="searchMemberOptions"
             :loading="memberLoading"
             @visible-change="handleMemberDropdownVisible"
@@ -486,6 +513,8 @@
 import { useClipboard } from '@vueuse/core'
 import type { FormInstance, FormRules } from 'element-plus'
 import { CpsAdzoneApi, type CpsAdzoneVO } from '@/api/cps/adzone'
+import { getDefaultAttributionMember, type CpsDefaultAttributionMemberVO } from '@/api/cps/rebate'
+import DefaultAttributionMemberBanner from '@/views/cps/components/DefaultAttributionMemberBanner.vue'
 import { getUserPage, type UserVO } from '@/api/member/user/index'
 import {
   ACTIVITY_BILLING_TYPE_OPTIONS,
@@ -526,6 +555,8 @@ const queryParams = reactive({
   localLifeOnly: false
 })
 const syncLoading = ref(false)
+const cleanupLoading = ref(false)
+const officialMaterialIds = ref('')
 const syncForm = reactive<CpsRebateActivitySyncReqVO>({
   vendorCode: 'all',
   platformCode: 'taobao',
@@ -546,15 +577,28 @@ const promotionResult = ref<CpsRebateActivityPromotionRespVO>()
 const adzoneLoading = ref(false)
 const adzoneOptions = ref<CpsAdzoneVO[]>([])
 const memberLoading = ref(false)
-const memberOptions = ref<UserVO[]>([])
+type MemberOption = UserVO & { id: number }
+const memberOptions = ref<MemberOption[]>([])
+const defaultAttributionMember = ref<CpsDefaultAttributionMemberVO>()
 const promotionForm = reactive<CpsRebateActivityPromotionReqVO>({
   activityId: undefined as unknown as number,
-  memberId: undefined as unknown as number,
+  memberId: undefined,
   adzoneId: undefined,
   channelTag: ''
 })
 const promotionFormRules = reactive<FormRules>({
-  memberId: [{ required: true, message: '请选择会员', trigger: 'change' }]
+  memberId: [
+    {
+      validator: (_rule, value, callback) => {
+        if (value || defaultAttributionMember.value?.configured) {
+          callback()
+          return
+        }
+        callback(new Error('请选择会员或先配置默认归因会员'))
+      },
+      trigger: 'change'
+    }
+  ]
 })
 const sortOptions = [
   { label: '热门', value: 'hot' },
@@ -678,7 +722,8 @@ const visiblePlatformTabs = computed(() => normalizePlatformTabs(centerData.tabs
 const promotionRows = computed(() =>
   [
     {
-      label: promotionResult.value?.linkType === 'EXTERNAL_PROMOTION' ? '联盟活动链接' : '站内落地页',
+      label:
+        promotionResult.value?.linkType === 'EXTERNAL_PROMOTION' ? '联盟活动链接' : '站内落地页',
       value: promotionResult.value?.promotionUrl || ''
     },
     { label: '淘口令', value: promotionResult.value?.tpwd || '' },
@@ -775,14 +820,17 @@ const handleSyncActivities = async () => {
   try {
     let vendor = syncForm.vendorCode
     let currentPlatform = queryParams.platformCode === 'hot' ? undefined : queryParams.platformCode
-    if (vendor === 'jd_official') {
+    if (vendor === 'taobao_official') {
+      vendor = 'official'
+      currentPlatform = 'taobao'
+    } else if (vendor === 'jd_official') {
       vendor = 'official'
       currentPlatform = 'jd'
+    } else if (vendor === 'official') {
+      currentPlatform = 'meituan'
     } else if (queryParams.platformCode === 'hot') {
       if (vendor === 'dataoke') {
         currentPlatform = 'taobao'
-      } else if (vendor === 'official') {
-        currentPlatform = 'meituan'
       } else if (vendor === 'csj') {
         currentPlatform = 'douyin'
       }
@@ -791,11 +839,25 @@ const handleSyncActivities = async () => {
       ...syncForm,
       vendorCode: vendor,
       platformCode: currentPlatform,
-      keyword: queryParams.keyword || undefined
+      keyword: queryParams.keyword || undefined,
+      activityMaterialIds:
+        syncForm.vendorCode === 'taobao_official' && officialMaterialIds.value.trim()
+          ? [
+              ...new Set(
+                officialMaterialIds.value
+                  .trim()
+                  .split(/[,，\s]+/)
+                  .filter(Boolean)
+              )
+            ]
+          : undefined
     })
-    message.success(
-      `同步完成：新增 ${result.insertedCount || 0}，更新 ${result.updatedCount || 0}，跳过 ${result.skippedCount || 0}`
-    )
+    const summary = `同步完成：新增 ${result.insertedCount || 0}，更新 ${result.updatedCount || 0}，跳过 ${result.skippedCount || 0}`
+    if (result.warnings?.length) {
+      message.warning(`${summary}；${result.warnings.join('；')}`)
+    } else {
+      message.success(summary)
+    }
     await getCenter()
   } finally {
     syncLoading.value = false
@@ -807,6 +869,26 @@ const handleDelete = async (id: number) => {
   await CpsRebateActivityApi.deleteActivity(id)
   message.success('删除成功')
   await getCenter()
+}
+
+const handleDeleteExpired = async () => {
+  try {
+    await message.delConfirm(
+      '将逻辑删除当前租户全部平台、全部来源中结束时间早于当前时间的活动，无结束时间的长期活动保留。是否继续？',
+      '清理过期活动'
+    )
+  } catch {
+    return
+  }
+  cleanupLoading.value = true
+  try {
+    const count = await CpsRebateActivityApi.deleteExpiredActivities()
+    message.success(`已清理 ${count} 个过期活动`)
+    queryParams.pageNo = 1
+    await getCenter()
+  } finally {
+    cleanupLoading.value = false
+  }
 }
 
 const normalizePlatformCode = (platformCode?: string) => {
@@ -917,6 +999,35 @@ const promotionActionLabel = (item: CpsRebateActivityCenterCardVO) => {
   return '查看状态'
 }
 
+const applyDefaultAttributionMember = (info?: CpsDefaultAttributionMemberVO, forceOverwrite = false) => {
+  defaultAttributionMember.value = info
+  if (info?.configured && info.memberId) {
+    if (!memberOptions.value.some((option) => option.id === info.memberId)) {
+      memberOptions.value = [
+        {
+          id: info.memberId,
+          nickname: info.nickname,
+          mobile: info.mobile
+        } as MemberOption,
+        ...memberOptions.value
+      ]
+    }
+    if (forceOverwrite || !promotionForm.memberId) {
+      promotionForm.memberId = info.memberId
+    }
+  } else if (forceOverwrite) {
+    promotionForm.memberId = undefined
+  }
+}
+
+const handleDefaultMemberLoaded = (info: CpsDefaultAttributionMemberVO) => {
+  applyDefaultAttributionMember(info, false)
+}
+
+const handleDefaultMemberUpdated = (info: CpsDefaultAttributionMemberVO) => {
+  applyDefaultAttributionMember(info, true)
+}
+
 const openPromotionDialog = async (item: CpsRebateActivityCenterCardVO) => {
   selectedActivity.value = item
   promotionResult.value = undefined
@@ -927,7 +1038,12 @@ const openPromotionDialog = async (item: CpsRebateActivityCenterCardVO) => {
     channelTag: ''
   })
   promotionVisible.value = true
-  await loadAdzoneOptions(item.platformCode)
+  await Promise.all([
+    loadAdzoneOptions(item.platformCode),
+    getDefaultAttributionMember()
+      .then((info) => applyDefaultAttributionMember(info, false))
+      .catch(() => undefined)
+  ])
 }
 
 const handleGeneratePromotion = async () => {
@@ -1058,8 +1174,6 @@ const formatLocalDate = (date: Date) => {
   return `${year}-${month}-${day}`
 }
 
-
-
 const attributionStatusLabel = (status?: string) => {
   const map: Record<string, string> = {
     MEMBER_TRACKED: '会员可信归因',
@@ -1103,7 +1217,9 @@ const searchMemberOptions = async (keyword: string) => {
       mobile: /^\d+$/.test(queryText || '') ? queryText : undefined,
       nickname: queryText && !/^\d+$/.test(queryText) ? queryText : undefined
     })
-    memberOptions.value = data?.list || []
+    memberOptions.value = ((data?.list || []) as UserVO[]).filter(
+      (item): item is MemberOption => typeof item.id === 'number'
+    )
   } finally {
     memberLoading.value = false
   }
@@ -1182,9 +1298,10 @@ onMounted(getCenter)
   min-height: 180px;
   align-items: flex-start;
   justify-content: space-between;
-  padding: 34px 48px;
+  padding: 34px 48px 64px;
   color: #fff;
-  background: linear-gradient(115deg, rgba(37, 99, 235, 0.96), rgba(30, 64, 175, 0.88)),
+  background:
+    linear-gradient(115deg, rgba(37, 99, 235, 0.96), rgba(30, 64, 175, 0.88)),
     linear-gradient(
       45deg,
       transparent 0 48%,
@@ -1215,6 +1332,19 @@ onMounted(getCenter)
   justify-content: flex-end;
   gap: 10px;
   margin-top: 8px;
+  max-width: 720px;
+}
+
+.official-materials {
+  width: min(100%, 540px);
+}
+
+.sync-hint {
+  width: 100%;
+  margin-top: 4px;
+  color: rgba(255, 255, 255, 0.88);
+  font-size: 12px;
+  text-align: right;
 }
 
 .sync-field {
@@ -1529,7 +1659,7 @@ onMounted(getCenter)
     min-height: 160px;
     flex-direction: column;
     gap: 18px;
-    padding: 26px 22px;
+    padding: 26px 22px 64px;
   }
 
   .hero-title {

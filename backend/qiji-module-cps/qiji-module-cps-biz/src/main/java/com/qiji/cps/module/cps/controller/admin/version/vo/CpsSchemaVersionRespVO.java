@@ -24,7 +24,7 @@ public class CpsSchemaVersionRespVO {
     @Schema(description = "本环境执行应用时间", requiredMode = Schema.RequiredMode.REQUIRED)
     private LocalDateTime appliedTime;
 
-    @Schema(description = "来源脚本文件", example = "cps-all-in-one.sql")
+    @Schema(description = "来源脚本文件", example = "cps-all.sql")
     private String scriptSource;
 
     @Schema(description = "版本描述与主要改动说明")

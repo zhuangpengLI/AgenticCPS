@@ -150,7 +150,7 @@ class CpsGoodsToolboxServiceImplTest {
     void batchTransfer_preservesOrderAndContinuesAfterFailure() {
         CpsGoodsBatchTransferReqVO reqVO = new CpsGoodsBatchTransferReqVO();
         reqVO.setPlatformCode("taobao");
-        reqVO.setMemberId(100L);
+
         reqVO.setVendorCode("haodanku");
         reqVO.setAdzoneId("mm_1_2_3");
         reqVO.setOriginalContents(List.of(
@@ -181,7 +181,7 @@ class CpsGoodsToolboxServiceImplTest {
         verify(goodsRebateQueryService, org.mockito.Mockito.times(3)).queryRebate(captor.capture());
         assertEquals("haodanku", captor.getAllValues().get(0).getVendorCode());
         assertEquals("mm_1_2_3", captor.getAllValues().get(0).getAdzoneId());
-        assertEquals(100L, captor.getAllValues().get(2).getMemberId());
+        assertEquals(null, captor.getAllValues().get(2).getMemberId());
     }
 
     @Test
@@ -189,7 +189,7 @@ class CpsGoodsToolboxServiceImplTest {
     void batchTransfer_ignoresBlankLinesAndRejectsMoreThanTwentyItems() {
         CpsGoodsBatchTransferReqVO reqVO = new CpsGoodsBatchTransferReqVO();
         reqVO.setPlatformCode("jd");
-        reqVO.setMemberId(100L);
+
         reqVO.setOriginalContents(List.of(" ", "https://item.jd.com/1.html", ""));
         when(goodsRebateQueryService.queryRebate(any())).thenReturn(successResponse("1", 1L));
 
@@ -200,7 +200,7 @@ class CpsGoodsToolboxServiceImplTest {
 
         CpsGoodsBatchTransferReqVO tooManyReqVO = new CpsGoodsBatchTransferReqVO();
         tooManyReqVO.setPlatformCode("jd");
-        tooManyReqVO.setMemberId(100L);
+
         tooManyReqVO.setOriginalContents(java.util.stream.IntStream.range(0, 21)
                 .mapToObj(index -> "https://item.jd.com/" + index + ".html")
                 .toList());
@@ -408,7 +408,7 @@ class CpsGoodsToolboxServiceImplTest {
     void batchTransfer_autoDetectPlatformRoutesMixedPlatforms() {
         CpsGoodsBatchTransferReqVO reqVO = new CpsGoodsBatchTransferReqVO();
         reqVO.setPlatformCode("auto");
-        reqVO.setMemberId(100L);
+
         reqVO.setOriginalContents(List.of(
                 "https://item.taobao.com/item.htm?id=111",
                 "https://item.jd.com/222222.html",

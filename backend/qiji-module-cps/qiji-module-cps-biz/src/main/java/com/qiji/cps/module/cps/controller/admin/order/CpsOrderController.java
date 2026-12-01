@@ -32,6 +32,10 @@ import com.qiji.cps.module.cps.service.order.CpsOrderService;
 import com.qiji.cps.module.cps.service.order.CpsOrderSyncFailureRecoveryService;
 import com.qiji.cps.module.cps.service.order.CpsPlatformBillReconciliationService;
 import com.qiji.cps.module.cps.service.order.CpsOrderSyncBatchService;
+import com.qiji.cps.module.cps.service.order.CpsOrderAutomationService;
+import com.qiji.cps.module.cps.service.order.CpsOrderSyncMonitoringService;
+import com.qiji.cps.module.cps.dal.dataobject.order.CpsOrderSyncPolicyDO;
+import com.qiji.cps.module.cps.controller.admin.order.vo.CpsOrderSyncPolicyReqVO;
 import com.qiji.cps.module.cps.dal.dataobject.order.CpsOrderSyncBatchDO;
 import com.qiji.cps.module.cps.dal.dataobject.order.CpsOrderSyncWindowDO;
 import io.swagger.v3.oas.annotations.Operation;
@@ -81,6 +85,8 @@ public class CpsOrderController {
 
     @Resource
     private CpsOrderSyncBatchService syncBatchService;
+    @Resource private CpsOrderAutomationService automationService;
+    @Resource private CpsOrderSyncMonitoringService monitoringService;
 
     @GetMapping("/page")
     @Operation(summary = "获取订单分页")
@@ -247,7 +253,31 @@ public class CpsOrderController {
     @Operation(summary = "查询订单同步指标")
     @PreAuthorize("@ss.hasPermission('cps:order:query')")
     public CommonResult<Map<String, Object>> getSyncMetrics() {
-        return success(syncBatchService.metrics());
+        Map<String,Object> metrics = syncBatchService.metrics();
+        metrics.put("streams", monitoringService.streams());
+        return success(metrics);
+    }
+
+    @GetMapping("/sync/policy/get")
+    @PreAuthorize("@ss.hasPermission('cps:order:query')")
+    public CommonResult<CpsOrderSyncPolicyDO> getSyncPolicy(@RequestParam String platformCode, @RequestParam String vendorCode) {
+        return success(automationService.getPolicy(platformCode, vendorCode));
+    }
+
+    @PutMapping("/sync/policy/save")
+    @PreAuthorize("@ss.hasPermission('cps:order:sync')")
+    public CommonResult<Boolean> saveSyncPolicy(@Valid @RequestBody CpsOrderSyncPolicyReqVO req) {
+        CpsOrderSyncPolicyDO policy = automationService.getPolicy(req.getPlatformCode(), req.getVendorCode());
+        if (policy == null) policy = CpsOrderAutomationService.defaults(req.getPlatformCode(), req.getVendorCode());
+        org.springframework.beans.BeanWrapper source = new org.springframework.beans.BeanWrapperImpl(req);
+        org.springframework.beans.BeanWrapper target = new org.springframework.beans.BeanWrapperImpl(policy);
+        for (java.beans.PropertyDescriptor property : source.getPropertyDescriptors()) {
+            String name = property.getName();
+            if (target.isWritableProperty(name) && source.isReadableProperty(name) && source.getPropertyValue(name) != null)
+                target.setPropertyValue(name, source.getPropertyValue(name));
+        }
+        automationService.savePolicy(policy);
+        return success(true);
     }
 
     @PostMapping("/sync-failure/replay")

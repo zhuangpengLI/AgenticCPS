@@ -1,6 +1,7 @@
 package com.qiji.cps.module.infra.service.job;
 
 import cn.hutool.extra.spring.SpringUtil;
+import com.qiji.cps.framework.common.exception.ServiceException;
 import com.qiji.cps.framework.common.pojo.PageResult;
 import com.qiji.cps.framework.common.util.object.BeanUtils;
 import com.qiji.cps.framework.quartz.core.handler.JobHandler;
@@ -147,6 +148,13 @@ public class JobServiceImpl implements JobService {
         for (JobDO job : jobList) {
             // 2.1 先删除，再创建
             schedulerManager.deleteJob(job.getHandlerName());
+            try {
+                validateJobHandlerExists(job.getHandlerName());
+            } catch (ServiceException e) {
+                log.warn("[syncJob][id({}) handlerName({}) 处理器不可用，已移除 Quartz 调度并跳过：{}]",
+                        job.getId(), job.getHandlerName(), e.getMessage());
+                continue;
+            }
             schedulerManager.addJob(job.getId(), job.getHandlerName(), job.getHandlerParam(), job.getCronExpression(),
                     job.getRetryCount(), job.getRetryInterval());
             // 2.2 如果 status 为暂停，则需要暂停
