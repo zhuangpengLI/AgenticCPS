@@ -661,4 +661,62 @@ class AbstractHdkVendorClientTest {
         };
         assertFalse(unknownErrorClient.testConnection(CpsVendorConfig.builder().appKey("k").build()));
     }
+
+    @Test
+    @DisplayName("商品搜索失败时应透出根级 sub_msg 并执行脱敏和去重")
+    void searchGoodsFailureShouldIncludeSanitizedSubMsgWithoutDuplication() {
+        CpsGoodsSearchRequest request = new CpsGoodsSearchRequest();
+        request.setKeyword("手机");
+        request.setPageNo(1);
+        request.setPageSize(10);
+        CpsVendorConfig config = CpsVendorConfig.builder().appKey("k").build();
+
+        HdkJdVendorClient interceptedClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig cfg) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 0)
+                        .put("msg", "数据异常")
+                        .put("sub_msg", "请求异常被拦截（解决方案参考: https://open.jd.com/v2/#/doc/guide?listId=533）");
+            }
+        };
+        CpsGoodsSearchResult intercepted = interceptedClient.searchGoods(request, config);
+        assertEquals("[0] 数据异常：请求异常被拦截（解决方案参考: https://open.jd.com/v2/#/doc/guide?listId=533）",
+                intercepted.getFallbackReason());
+
+        HdkJdVendorClient sensitiveSubMsgClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig cfg) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 0)
+                        .put("msg", "数据异常")
+                        .put("sub_msg", "apikey=raw-secret-12345 校验失败");
+            }
+        };
+        CpsGoodsSearchResult sanitized = sensitiveSubMsgClient.searchGoods(request, config);
+        assertNotNull(sanitized.getFallbackReason());
+        assertFalse(sanitized.getFallbackReason().contains("raw-secret-12345"));
+        assertTrue(sanitized.getFallbackReason().contains("校验失败"));
+
+        HdkJdVendorClient duplicatedSubMsgClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig cfg) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 0)
+                        .put("msg", "数据异常")
+                        .put("sub_msg", "数据异常");
+            }
+        };
+        assertEquals("[0] 数据异常", duplicatedSubMsgClient.searchGoods(request, config).getFallbackReason());
+
+        HdkJdVendorClient subMsgOnlyClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig cfg) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 0)
+                        .put("subMsg", "仅返回子错误");
+            }
+        };
+        assertEquals("[0] 仅返回子错误", subMsgOnlyClient.searchGoods(request, config).getFallbackReason());
+    }
 }

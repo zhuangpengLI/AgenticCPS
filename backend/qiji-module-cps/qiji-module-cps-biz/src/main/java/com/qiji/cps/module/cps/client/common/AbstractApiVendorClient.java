@@ -357,7 +357,26 @@ public abstract class AbstractApiVendorClient implements CpsApiVendorClient {
                 response.at("/error_response/zh_desc"),
                 response.at("/error_response/sub_msg"),
                 response.at("/error_response/msg"));
-        return formatUpstreamFailureReason(code, message);
+        String subMessage = firstNonBlankText(
+                response.path("sub_msg"),
+                response.path("subMsg"),
+                response.at("/error_response/sub_msg"));
+        return formatUpstreamFailureReason(code, combineFailureMessages(message, subMessage));
+    }
+
+    private String combineFailureMessages(String message, String subMessage) {
+        if (message == null || message.isBlank()) {
+            return subMessage;
+        }
+        if (subMessage == null || subMessage.isBlank()) {
+            return message;
+        }
+        String trimmedMessage = message.trim();
+        String trimmedSub = subMessage.trim();
+        if (trimmedMessage.contains(trimmedSub)) {
+            return trimmedMessage;
+        }
+        return trimmedMessage + "：" + trimmedSub;
     }
 
     protected final String formatUpstreamFailureReason(String code, String message) {
