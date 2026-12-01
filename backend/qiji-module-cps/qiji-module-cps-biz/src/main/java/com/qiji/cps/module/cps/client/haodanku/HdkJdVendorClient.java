@@ -217,15 +217,14 @@ public class HdkJdVendorClient extends AbstractHdkVendorClient {
 
     @Override
     protected String getTestConnectionApiPath() {
-        return "/jd_goods_search";
+        // /jd_goods_search 公共池易触发京东开放平台风控拦截；/jd_hot_rank 同样校验 apikey 且连接探测更稳定。
+        return "/jd_hot_rank";
     }
 
     @Override
     protected Map<String, Object> buildTestConnectionParams() {
         Map<String, Object> params = new HashMap<>();
-        params.put("keyword", encodeKeywordOnce("手机"));
         params.put("min_id", 1);
-        params.put("back", 1);
         return params;
     }
 

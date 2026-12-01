@@ -598,4 +598,67 @@ class AbstractHdkVendorClientTest {
                 .apiBaseUrl("https://v2.api.haodanku.com")
                 .build()));
     }
+
+    @Test
+    @DisplayName("京东连接测试应使用稳定的 jd_hot_rank 接口并验证 apikey")
+    void testJdTestConnectionUsesStableHotRankEndpoint() {
+        HdkJdVendorClient jdClient = new HdkJdVendorClient();
+        assertEquals("/jd_hot_rank", jdClient.getTestConnectionApiPath());
+        Map<String, Object> params = jdClient.buildTestConnectionParams();
+        assertEquals(1, params.get("min_id"));
+        assertFalse(params.containsKey("keyword"));
+    }
+
+    @Test
+    @DisplayName("好单库连接测试失败时应识别常见上游错误码且不泄露原始响应")
+    void testConnectionShouldClassifyRecognizedHaodankuErrors() throws Exception {
+        HdkJdVendorClient invalidKeyClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig config) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 0)
+                        .put("msg", "网络超时")
+                        .put("sub_msg", "apikey验证失败，raw-secret-token");
+            }
+        };
+        CpsVendorException invalidKeyEx = assertThrows(CpsVendorException.class,
+                () -> invalidKeyClient.testConnection(CpsVendorConfig.builder().appKey("k").build()));
+        assertEquals("HDK_APIKEY_INVALID", invalidKeyEx.getUpstreamCode());
+        assertFalse(invalidKeyEx.getMessage().contains("raw-secret-token"));
+
+        HdkJdVendorClient interceptedClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig config) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 0)
+                        .put("msg", "数据异常")
+                        .put("sub_msg", "请求异常被拦截（解决方案参考: https://open.jd.com/v2/#/doc/guide?listId=533）");
+            }
+        };
+        CpsVendorException interceptedEx = assertThrows(CpsVendorException.class,
+                () -> interceptedClient.testConnection(CpsVendorConfig.builder().appKey("k").build()));
+        assertEquals("HDK_UPSTREAM_INTERCEPTED", interceptedEx.getUpstreamCode());
+
+        HdkJdVendorClient unauthorizedClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig config) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 500)
+                        .put("msg", "暂无权限, 请前往开通京东官方账号");
+            }
+        };
+        CpsVendorException unauthorizedEx = assertThrows(CpsVendorException.class,
+                () -> unauthorizedClient.testConnection(CpsVendorConfig.builder().appKey("k").build()));
+        assertEquals("HDK_PLATFORM_UNAUTHORIZED", unauthorizedEx.getUpstreamCode());
+
+        HdkJdVendorClient unknownErrorClient = new HdkJdVendorClient() {
+            @Override
+            protected JsonNode executeRequest(String path, Map<String, Object> params, CpsVendorConfig config) {
+                return OBJECT_MAPPER.createObjectNode()
+                        .put("code", 0)
+                        .put("msg", "其他未知错误");
+            }
+        };
+        assertFalse(unknownErrorClient.testConnection(CpsVendorConfig.builder().appKey("k").build()));
+    }
 }

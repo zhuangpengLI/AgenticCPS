@@ -1,6 +1,7 @@
 package com.qiji.cps.module.cps.client.haodanku;
 
 import com.qiji.cps.module.cps.client.common.AbstractAggregatorVendorClient;
+import com.qiji.cps.module.cps.client.CpsVendorCapability;
 import com.qiji.cps.module.cps.client.CpsVendorConfigField;
 import com.qiji.cps.module.cps.client.CpsVendorConfigSchema;
 import com.qiji.cps.module.cps.client.CpsVendorException;
@@ -304,5 +305,64 @@ public abstract class AbstractHdkVendorClient extends AbstractAggregatorVendorCl
     }
 
     protected String getPromotionLinkApiPath(CpsVendorConfig config) { return getPromotionLinkApiPath(); }
+
+    @Override
+    public boolean testConnection(CpsVendorConfig config) {
+        try {
+            String path = getTestConnectionApiPath();
+            Map<String, Object> params = buildTestConnectionParams(config);
+            JsonNode response = executeRequest(path, params, config);
+            if (response == null) {
+                return false;
+            }
+            if (isSuccessResponse(response)) {
+                return true;
+            }
+            String recognizedCode = classifyConnectionFailureCode(response);
+            int code = response.path("code").asInt(-1);
+            log.warn("[{}:{}] 连接测试失败: path={}, code={}, reason={}",
+                    getVendorCode(), getPlatformCode(), path, code,
+                    recognizedCode != null ? recognizedCode : "UPSTREAM_ERROR");
+            if (recognizedCode != null) {
+                throw CpsVendorException.upstreamRejected(getVendorCode(), getPlatformCode(),
+                        CpsVendorCapability.GOODS_SEARCH, recognizedCode,
+                        fixedConnectionFailureMessage(recognizedCode));
+            }
+            return false;
+        } catch (CpsVendorException e) {
+            throw e;
+        } catch (Exception e) {
+            log.warn("[{}:{}] 连接测试异常: type={}", getVendorCode(), getPlatformCode(),
+                    e.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    private String classifyConnectionFailureCode(JsonNode response) {
+        String msg = firstText(response, "msg", "message");
+        String subMsg = firstText(response, "sub_msg", "subMsg");
+        String combined = ((msg == null ? "" : msg) + " " + (subMsg == null ? "" : subMsg))
+                .toLowerCase(java.util.Locale.ROOT);
+        if (combined.contains("apikey")
+                && (combined.contains("失败") || combined.contains("无效") || combined.contains("错误") || combined.contains("不存在"))) {
+            return "HDK_APIKEY_INVALID";
+        }
+        if (combined.contains("暂无权限") || combined.contains("开通") || combined.contains("未授权")) {
+            return "HDK_PLATFORM_UNAUTHORIZED";
+        }
+        if (combined.contains("被拦截") || combined.contains("限流")) {
+            return "HDK_UPSTREAM_INTERCEPTED";
+        }
+        return null;
+    }
+
+    private String fixedConnectionFailureMessage(String recognizedCode) {
+        return switch (recognizedCode) {
+            case "HDK_APIKEY_INVALID" -> "好单库 APIKEY 无效或已失效";
+            case "HDK_PLATFORM_UNAUTHORIZED" -> "好单库尚未开通该平台官方授权";
+            case "HDK_UPSTREAM_INTERCEPTED" -> "好单库上游平台接口触发风控拦截";
+            default -> "好单库连接检测失败";
+        };
+    }
 
 }

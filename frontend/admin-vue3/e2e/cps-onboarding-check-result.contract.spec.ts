@@ -79,6 +79,22 @@ test('an overall failed result never recommends publishing, including an OK item
     items: [{ code: 'VENDOR_CONNECTION_OK', message: '单项已连接' }]
   })
   expect(html).toContain('检查失败')
+  expect(html).toContain('>成功<')
+  expect(html).not.toContain('已通过，可继续发布')
+  expect(html).toContain('请修正后重新检查')
+})
+
+test('a mixed failed result distinguishes passing and failing vendor rows without recommending publishing', async () => {
+  const html = await renderResult({
+    success: false,
+    items: [
+      { code: 'VENDOR_CONNECTION_FAILED', section: '好单库-京东（主供应商，haodanku）', message: '连接失败' },
+      { code: 'VENDOR_CONNECTION_OK', section: '官方API-京东（备用供应商，official）', message: '供应商连接检测通过' }
+    ]
+  })
+  expect(html).toContain('检查失败')
+  expect(html).toContain('>失败<')
+  expect(html).toContain('>成功<')
   expect(html).not.toContain('已通过，可继续发布')
   expect(html).toContain('请修正后重新检查')
 })

@@ -183,6 +183,15 @@ public class CpsPlatformOnboardingConnectionTester {
                 };
                 return new ConnectionCheck(false, message);
             }
+            if ("haodanku".equals(vendorCode)) {
+                String message = switch (failure.getUpstreamCode() == null ? "" : failure.getUpstreamCode()) {
+                    case "HDK_APIKEY_INVALID" -> "好单库 APIKEY 无效或已失效，请在好单库开放平台核对 APIKEY";
+                    case "HDK_PLATFORM_UNAUTHORIZED" -> "好单库尚未开通该平台官方授权，请前往好单库后台完成账号授权";
+                    case "HDK_UPSTREAM_INTERCEPTED" -> "好单库上游平台接口当前触发风控拦截，请稍后重试或改用官方授权/备用供应商";
+                    default -> connectionMessage(false, vendorCode, platformCode);
+                };
+                return new ConnectionCheck(false, message);
+            }
             return new ConnectionCheck(false, connectionMessage(false, vendorCode, platformCode));
         } catch (Exception ignored) {
             // Raw vendor exception messages may contain submitted credentials.
