@@ -145,8 +145,16 @@ export interface CpsGoodsPriceTrendVO {
   originalPrice?: number
   couponPrice?: number
   minPrice?: number
+  minPriceTime?: string
   maxPrice?: number
+  maxPriceTime?: string
   avgPrice?: number
+  maxCommissionRate?: number
+  maxCommissionRateTime?: string
+  maxCouponPrice?: number
+  maxCouponPriceTime?: string
+  maxMonthSales?: number
+  maxMonthSalesTime?: string
   priceChange?: number
   lastTrackTime?: string
   historyList: CpsGoodsPricePointVO[]

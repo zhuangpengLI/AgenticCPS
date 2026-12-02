@@ -562,6 +562,7 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
         request.setImageBase64(normalizeImageBase64(reqVO.getImageBase64()));
         request.setStrictVendor(StringUtils.hasText(reqVO.getVendorCode()));
         request.setPageNo(reqVO.getPageNo() == null ? 1 : reqVO.getPageNo());
+        request.setPageId(reqVO.getPageId());
         request.setPageSize(reqVO.getPageSize() == null ? 20 : reqVO.getPageSize());
         request.setPriceLowerLimit(reqVO.getPriceLowerLimit());
         request.setPriceUpperLimit(reqVO.getPriceUpperLimit());

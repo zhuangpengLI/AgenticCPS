@@ -32,6 +32,9 @@ import java.util.Map;
 @Slf4j
 public abstract class AbstractHdkVendorClient extends AbstractAggregatorVendorClient {
 
+    private static final int DEFAULT_BACK_SIZE = 20;
+    private static final int[] ALLOWED_BACK_SIZES = {1, 2, 5, 10, 20, 50, 100};
+
     @Override
     public String getVendorCode() {
         return CpsVendorCodeEnum.HAODANKU.getCode();
@@ -113,6 +116,38 @@ public abstract class AbstractHdkVendorClient extends AbstractAggregatorVendorCl
 
     protected String getExtraConfig(CpsVendorConfig config, String key) {
         return config != null && config.getExtraConfig() != null ? config.getExtraConfig().get(key) : null;
+    }
+
+    /**
+     * 解析好单库分页参数 min_id：优先使用上一页返回的游标 pageId，缺失时回退为 pageNo（默认 1）。
+     */
+    protected Object resolveMinId(CpsGoodsSearchRequest request) {
+        if (request != null && request.getPageId() != null && !request.getPageId().isBlank()) {
+            return request.getPageId().trim();
+        }
+        return request == null || request.getPageNo() == null ? 1 : request.getPageNo();
+    }
+
+    /**
+     * 解析商品搜索请求条数，缺失或非法时回退默认值 20。
+     */
+    protected int resolveSearchPageSize(CpsGoodsSearchRequest request) {
+        return request == null || request.getPageSize() == null || request.getPageSize() <= 0
+                ? DEFAULT_BACK_SIZE
+                : request.getPageSize();
+    }
+
+    /**
+     * 规范化好单库 back 参数：上游仅接受 1, 2, 5, 10, 20, 50, 100，向上取最接近的合法档位。
+     */
+    protected int normalizeBackSize(Integer requestedPageSize) {
+        int target = requestedPageSize == null || requestedPageSize <= 0 ? DEFAULT_BACK_SIZE : requestedPageSize;
+        for (int allowed : ALLOWED_BACK_SIZES) {
+            if (target <= allowed) {
+                return allowed;
+            }
+        }
+        return ALLOWED_BACK_SIZES[ALLOWED_BACK_SIZES.length - 1];
     }
 
     protected String firstNonBlank(String... values) {

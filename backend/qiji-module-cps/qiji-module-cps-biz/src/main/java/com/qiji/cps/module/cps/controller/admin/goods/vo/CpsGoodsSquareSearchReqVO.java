@@ -33,6 +33,9 @@ public class CpsGoodsSquareSearchReqVO {
     @Min(value = 1, message = "页码最小值为 1")
     private Integer pageNo = 1;
 
+    @Schema(description = "下一页游标（如好单库 min_id）")
+    private String pageId;
+
     @Schema(description = "每页大小", example = "20")
     @Min(value = 1, message = "每页大小最小值为 1")
     @Max(value = 100, message = "每页大小最大值为 100")

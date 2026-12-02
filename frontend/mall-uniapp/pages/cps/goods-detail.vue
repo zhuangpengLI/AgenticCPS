@@ -72,6 +72,54 @@
           ><text>有效期至</text><text>{{ formatTime(state.goods.couponEndTime) }}</text></view
         >
       </view>
+
+      <view
+        v-if="state.priceTrend && state.priceTrend.historyList && state.priceTrend.historyList.length > 0"
+        class="price-history-panel"
+      >
+        <view class="history-header">
+          <view class="section-title">历史价格参考</view>
+          <text v-if="isLowestPrice" class="lowest-tag">当前历史低价</text>
+          <text v-else-if="toNumber(state.priceTrend.priceChange) < 0" class="drop-tag">
+            近期降 ¥{{ formatMoney(Math.abs(toNumber(state.priceTrend.priceChange))) }}
+          </text>
+        </view>
+        <view class="history-summary">
+          <view class="summary-item">
+            <text class="summary-label">历史最低</text>
+            <strong class="summary-value low">¥{{ formatMoney(state.priceTrend.minPrice) }}</strong>
+          </view>
+          <view class="summary-item">
+            <text class="summary-label">历史均价</text>
+            <strong class="summary-value">¥{{ formatMoney(state.priceTrend.avgPrice) }}</strong>
+          </view>
+          <view class="summary-item">
+            <text class="summary-label">历史最高</text>
+            <strong class="summary-value">¥{{ formatMoney(state.priceTrend.maxPrice) }}</strong>
+          </view>
+        </view>
+        <view class="history-bars">
+          <view
+            v-for="(item, idx) in recentPricePoints"
+            :key="`${item.snapshotTime || idx}`"
+            class="bar-col"
+          >
+            <text class="bar-price">¥{{ formatMoney(item.actualPrice) }}</text>
+            <view class="bar-track">
+              <view
+                class="bar-fill"
+                :class="{ 'is-min': item.isMin }"
+                :style="{ height: `${item.heightPercent}%` }"
+              />
+            </view>
+            <text class="bar-date">{{ item.shortDate }}</text>
+          </view>
+        </view>
+        <view class="history-tip">
+          数据来自平台自有价格快照，仅作购前比价参考，实际成交价以下单页为准。
+        </view>
+      </view>
+
       <view class="rebate-notice"
         >页面金额为预估，实际返利以订单最终结算为准。退款、失效或未正确归因的订单可能无法获得返利。</view
       >
@@ -140,7 +188,7 @@
 </template>
 
 <script setup>
-  import { reactive } from 'vue';
+  import { computed, reactive } from 'vue';
   import { onLoad } from '@dcloudio/uni-app';
   import sheep from '@/sheep';
   import { showAuthModal } from '@/sheep/hooks/useModal';
@@ -169,7 +217,55 @@
     actionError: false,
     favoriteLoading: false,
     favorited: false,
+    priceTrend: null,
   });
+
+  const isLowestPrice = computed(() => {
+    if (!state.priceTrend || state.priceTrend.minPrice == null) return false;
+    const current = toNumber(state.goods?.actualPrice ?? state.priceTrend.currentPrice);
+    const min = toNumber(state.priceTrend.minPrice);
+    return current > 0 && min > 0 && current <= min;
+  });
+
+  const recentPricePoints = computed(() => {
+    const list = state.priceTrend?.historyList || [];
+    if (!list.length) return [];
+    const sliced = list.slice(-7);
+    const values = sliced.map((item) => toNumber(item.actualPrice));
+    const minVal = Math.min(...values);
+    const maxVal = Math.max(...values);
+    const span = maxVal - minVal;
+    return sliced.map((item) => {
+      const price = toNumber(item.actualPrice);
+      const heightPercent = span > 0 ? Math.round(28 + ((price - minVal) / span) * 64) : 60;
+      const rawDate = String(item.snapshotTime || '');
+      const shortDate = rawDate.length >= 10 ? rawDate.slice(5, 10) : formatTime(rawDate).slice(5, 10);
+      return {
+        ...item,
+        shortDate: shortDate || '--',
+        heightPercent,
+        isMin: price <= minVal,
+      };
+    });
+  });
+
+  async function loadPriceTrend(goods) {
+    if (!goods?.platformCode || !goods?.goodsId) return;
+    try {
+      const { code, data } = await CpsGoodsApi.getPriceTrend({
+        platformCode: goods.platformCode,
+        goodsId: goods.goodsId,
+      });
+      if (code === 0 && data && Array.isArray(data.historyList) && data.historyList.length > 0) {
+        state.priceTrend = data;
+      } else {
+        state.priceTrend = null;
+      }
+    } catch (error) {
+      // 历史价格为辅助展示能力，失败时静默降级不阻断主流程。
+      state.priceTrend = null;
+    }
+  }
 
   function buildSnapshot(goods) {
     return {
@@ -217,6 +313,7 @@
       }
       state.goods = data;
       recordHistory(data);
+      loadPriceTrend(data);
       trackCpsEvent('cps_goods_detail', {
         platformCode: data.platformCode,
         result: 'success',
@@ -354,6 +451,7 @@
   .info-panel,
   .metric-panel,
   .coupon-panel,
+  .price-history-panel,
   .rebate-notice {
     margin: 20rpx;
     padding: 26rpx;
@@ -461,6 +559,105 @@
     background: #fff7f2;
     font-size: 22rpx;
     line-height: 1.65;
+  }
+  .history-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    margin-bottom: 16rpx;
+  }
+  .history-header .section-title {
+    margin-bottom: 0;
+  }
+  .lowest-tag {
+    padding: 4rpx 12rpx;
+    border-radius: 999rpx;
+    background: #ecfdf5;
+    color: #059669;
+    font-size: 21rpx;
+    font-weight: 600;
+  }
+  .drop-tag {
+    padding: 4rpx 12rpx;
+    border-radius: 999rpx;
+    background: #fff1f2;
+    color: #e11d48;
+    font-size: 21rpx;
+    font-weight: 600;
+  }
+  .history-summary {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 12rpx;
+    padding: 16rpx;
+    border-radius: 10rpx;
+    background: #f8fafc;
+  }
+  .summary-item {
+    text-align: center;
+  }
+  .summary-label {
+    display: block;
+    color: #888;
+    font-size: 21rpx;
+  }
+  .summary-value {
+    display: block;
+    margin-top: 8rpx;
+    color: #222;
+    font-size: 26rpx;
+    font-weight: 700;
+  }
+  .summary-value.low {
+    color: #059669;
+  }
+  .history-bars {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10rpx;
+    margin-top: 22rpx;
+    padding: 12rpx 8rpx 6rpx;
+  }
+  .bar-col {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    min-width: 0;
+  }
+  .bar-price {
+    color: #555;
+    font-size: 19rpx;
+    margin-bottom: 8rpx;
+  }
+  .bar-track {
+    width: 24rpx;
+    height: 110rpx;
+    border-radius: 999rpx;
+    background: #eef2ff;
+    display: flex;
+    align-items: flex-end;
+    overflow: hidden;
+  }
+  .bar-fill {
+    width: 100%;
+    border-radius: 999rpx;
+    background: linear-gradient(180deg, #4d75ff 0%, #8aa6ff 100%);
+  }
+  .bar-fill.is-min {
+    background: linear-gradient(180deg, #10b981 0%, #6ee7b7 100%);
+  }
+  .bar-date {
+    margin-top: 8rpx;
+    color: #999;
+    font-size: 19rpx;
+  }
+  .history-tip {
+    margin-top: 14rpx;
+    color: #999;
+    font-size: 20rpx;
+    line-height: 1.5;
   }
   .bottom-spacer {
     height: 130rpx;

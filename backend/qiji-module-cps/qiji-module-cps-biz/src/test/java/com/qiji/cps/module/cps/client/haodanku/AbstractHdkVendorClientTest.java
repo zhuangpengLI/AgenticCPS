@@ -227,6 +227,39 @@ class AbstractHdkVendorClientTest {
     }
 
     @Test
+    @DisplayName("京东搜索 back 参数应规范化到好单库合法档位并按请求条数裁剪结果")
+    void testJdSearchShouldNormalizeBackSizeAndTrimResults() throws Exception {
+        HdkJdVendorClient jdClient = new HdkJdVendorClient();
+        CpsGoodsSearchRequest request = new CpsGoodsSearchRequest();
+        request.setKeyword("美食");
+        request.setPageNo(1);
+        request.setPageSize(6);
+
+        Map<String, Object> params = jdClient.buildSearchParams(request, CpsVendorConfig.builder().build());
+        assertEquals(10, params.get("back"));
+
+        CpsGoodsSearchResult result = jdClient.parseSearchResponse(OBJECT_MAPPER.readTree("""
+                {
+                  "code": 200,
+                  "min_id": 2,
+                  "data": [
+                    {"itemid": "1", "goodsname": "商品1"},
+                    {"itemid": "2", "goodsname": "商品2"},
+                    {"itemid": "3", "goodsname": "商品3"},
+                    {"itemid": "4", "goodsname": "商品4"},
+                    {"itemid": "5", "goodsname": "商品5"},
+                    {"itemid": "6", "goodsname": "商品6"},
+                    {"itemid": "7", "goodsname": "商品7"}
+                  ]
+                }
+                """), request);
+
+        assertEquals(6, result.getList().size());
+        assertEquals("6", result.getList().get(5).getGoodsId());
+        assertEquals(6, result.getPageSize());
+    }
+
+    @Test
     @DisplayName("京东商品转链应使用 v2 get_jditems_link 并解析 data.short_url")
     void testJdPromotionLink() throws Exception {
         HdkJdVendorClient jdClient = new HdkJdVendorClient();
@@ -559,7 +592,7 @@ class AbstractHdkVendorClientTest {
         assertEquals("/supersearch", client.getSearchApiPath());
         assertEquals("3.7.12", params.get("v"));
         assertEquals(2, params.get("min_id"));
-        assertEquals(30, params.get("back"));
+        assertEquals(50, params.get("back"));
         assertEquals(new BigDecimal("10"), params.get("startprice"));
         assertEquals(new BigDecimal("99"), params.get("endprice"));
         assertEquals(1, params.get("is_coupon"));

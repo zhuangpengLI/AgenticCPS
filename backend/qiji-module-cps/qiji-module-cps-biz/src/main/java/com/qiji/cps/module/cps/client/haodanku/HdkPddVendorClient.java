@@ -55,7 +55,7 @@ public class HdkPddVendorClient extends AbstractHdkVendorClient {
     protected Map<String, Object> buildSearchParams(CpsGoodsSearchRequest request, CpsVendorConfig config) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("keyword", request.getKeyword());
-        params.put("min_id", request.getPageNo() == null ? 1 : request.getPageNo());
+        params.put("min_id", resolveMinId(request));
         params.put("limit", normalizeSearchLimit(resolveRequestedPageSize(request)));
         params.put("sort", convertSortType(request.getSortType()));
         params.put("is_coupon", request.getHasCoupon() == null ? 0 : request.getHasCoupon());

@@ -1483,7 +1483,15 @@ public class CpsSelectionThemeServiceImpl implements CpsSelectionThemeService {
 
         List<CpsGoodsPricePointVO> historyList = new ArrayList<>();
         BigDecimal minPrice = null;
+        LocalDateTime minPriceTime = null;
         BigDecimal maxPrice = null;
+        LocalDateTime maxPriceTime = null;
+        BigDecimal maxCommissionRate = null;
+        LocalDateTime maxCommissionRateTime = null;
+        BigDecimal maxCouponPrice = null;
+        LocalDateTime maxCouponPriceTime = null;
+        Long maxMonthSales = null;
+        LocalDateTime maxMonthSalesTime = null;
         BigDecimal sumPrice = BigDecimal.ZERO;
         int count = 0;
 
@@ -1492,20 +1500,36 @@ public class CpsSelectionThemeServiceImpl implements CpsSelectionThemeService {
             BigDecimal orig = toYuan(snap.getOriginalPrice());
             BigDecimal coup = toYuan(snap.getCouponPrice());
             BigDecimal comm = toYuan(snap.getCommissionAmount());
+            LocalDateTime snapTime = snap.getSnapshotTime();
+            LocalDateTime endTime = snap.getEndTime() != null ? snap.getEndTime() : snapTime;
 
             if (actual != null) {
                 if (minPrice == null || actual.compareTo(minPrice) < 0) {
                     minPrice = actual;
+                    minPriceTime = snapTime;
                 }
                 if (maxPrice == null || actual.compareTo(maxPrice) > 0) {
                     maxPrice = actual;
+                    maxPriceTime = snapTime;
                 }
                 sumPrice = sumPrice.add(actual);
                 count++;
             }
+            if (snap.getCommissionRate() != null
+                    && (maxCommissionRate == null || snap.getCommissionRate().compareTo(maxCommissionRate) > 0)) {
+                maxCommissionRate = snap.getCommissionRate();
+                maxCommissionRateTime = snapTime;
+            }
+            if (coup != null && (maxCouponPrice == null || coup.compareTo(maxCouponPrice) > 0)) {
+                maxCouponPrice = coup;
+                maxCouponPriceTime = snapTime;
+            }
+            if (snap.getMonthSales() != null
+                    && (maxMonthSales == null || snap.getMonthSales() > maxMonthSales)) {
+                maxMonthSales = snap.getMonthSales();
+                maxMonthSalesTime = snapTime;
+            }
 
-            LocalDateTime snapTime = snap.getSnapshotTime();
-            LocalDateTime endTime = snap.getEndTime() != null ? snap.getEndTime() : snapTime;
             historyList.add(CpsGoodsPricePointVO.builder()
                     .id(snap.getId())
                     .snapshotTime(snapTime)
@@ -1552,8 +1576,16 @@ public class CpsSelectionThemeServiceImpl implements CpsSelectionThemeService {
                 .originalPrice(originalPrice)
                 .couponPrice(couponPrice)
                 .minPrice(minPrice != null ? minPrice : currentPrice)
+                .minPriceTime(minPriceTime)
                 .maxPrice(maxPrice != null ? maxPrice : currentPrice)
+                .maxPriceTime(maxPriceTime)
                 .avgPrice(avgPrice != null ? avgPrice : currentPrice)
+                .maxCommissionRate(maxCommissionRate)
+                .maxCommissionRateTime(maxCommissionRateTime)
+                .maxCouponPrice(maxCouponPrice)
+                .maxCouponPriceTime(maxCouponPriceTime)
+                .maxMonthSales(maxMonthSales)
+                .maxMonthSalesTime(maxMonthSalesTime)
                 .priceChange(priceChange)
                 .lastTrackTime(lastTrackTime)
                 .historyList(historyList)

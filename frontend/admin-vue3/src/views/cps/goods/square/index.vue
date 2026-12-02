@@ -458,12 +458,28 @@
         </div>
       </div>
     </div>
-    <Pagination
-      v-model:limit="queryParams.pageSize"
-      v-model:page="queryParams.pageNo"
-      :total="total"
-      @pagination="getGoodsList"
-    />
+    <div
+      v-if="goodsList.length > 0"
+      ref="loadMoreTriggerRef"
+      class="load-more-bar"
+      data-testid="goods-square-load-more"
+    >
+      <template v-if="loadingMore">
+        <Icon icon="ep:loading" class="is-loading mr-6px" />
+        <span>正在加载下一页商品...</span>
+      </template>
+      <template v-else-if="loadMoreError">
+        <span class="load-more-error">加载下一页失败</span>
+        <el-button link type="primary" @click="loadNextPage">点击重试</el-button>
+      </template>
+      <template v-else-if="hasMore">
+        <span>下拉自动加载下一页</span>
+        <el-button link type="primary" @click="loadNextPage">加载更多</el-button>
+      </template>
+      <template v-else-if="!loading">
+        <span>已加载全部 {{ goodsList.length }} 个商品</span>
+      </template>
+    </div>
   </ContentWrap>
 
   <el-dialog v-model="linkVisible" title="生成推广内容" width="720px">
@@ -546,7 +562,8 @@ import {
   type CpsGoodsSquareLinkRespVO,
   type CpsGoodsSquareMetaItemVO,
   type CpsGoodsSquareMetaRespVO,
-  type CpsGoodsSquareSearchReqVO
+  type CpsGoodsSquareSearchReqVO,
+  type CpsGoodsSquareSearchRespVO
 } from '@/api/cps/goodsSquare'
 import { CpsSelectionThemeApi } from '@/api/cps/selectionTheme'
 import DefaultAttributionMemberBanner from '@/views/cps/components/DefaultAttributionMemberBanner.vue'
@@ -560,6 +577,12 @@ const router = useRouter()
 const goodsSquareDetailCacheKey = 'cps:goods-square:detail'
 
 const loading = ref(false)
+const loadingMore = ref(false)
+const hasMore = ref(false)
+const loadMoreError = ref(false)
+const nextPageId = ref<string | undefined>(undefined)
+const pagingMode = ref<'search' | 'theme' | 'vendor_goods' | 'image'>('search')
+const loadMoreTriggerRef = ref<HTMLElement | null>(null)
 const metaLoading = ref(false)
 const vendorLoading = ref(false)
 const adzoneLoading = ref(false)
@@ -750,9 +773,17 @@ const linkRows = computed(() => [
   { label: '推广文案', value: linkResult.value?.promotionContent || '' }
 ])
 const resultSummaryText = computed(() => {
-  if (loading.value) return '正在搜索商品'
+  if (loading.value && goodsList.value.length === 0) return '正在搜索商品'
+  if (goodsList.value.length > 0) {
+    if (total.value > goodsList.value.length) {
+      return `找到 ${total.value} 个商品（已加载 ${goodsList.value.length} 个）`
+    }
+    return hasMore.value
+      ? `已加载 ${goodsList.value.length} 个商品`
+      : `共 ${goodsList.value.length} 个商品`
+  }
   if (total.value > 0) return `找到 ${total.value} 个商品`
-  return goodsList.value.length > 0 ? `展示 ${goodsList.value.length} 个商品` : '暂无商品结果'
+  return '暂无商品结果'
 })
 const emptyReasonText = computed(() => {
   const reason = lastSearchMeta.value?.fallbackReason?.trim()
@@ -898,14 +929,76 @@ const clearTaobaoOnlyFilters = () => {
   queryParams.preSaleOnly = undefined
 }
 
-const getGoodsList = async (seqOverride?: number) => {
-  const seq = seqOverride ?? ++requestSeq
+const goodsItemKey = (item: CpsGoodsSquareGoodsVO) => `${item.platformCode}:${item.goodsId}`
+
+const normalizeNextPageId = (value?: string) => {
+  const trimmed = value?.trim()
+  if (!trimmed || trimmed === '0') {
+    return undefined
+  }
+  return trimmed
+}
+
+const resetPagingState = (mode: 'search' | 'theme' | 'vendor_goods' | 'image' = 'search') => {
+  pagingMode.value = mode
+  hasMore.value = false
+  loadingMore.value = false
+  loadMoreError.value = false
+  nextPageId.value = undefined
+}
+
+const computeHasMore = (
+  data: CpsGoodsSquareSearchRespVO,
+  incomingCount: number,
+  appendedCount: number,
+  loadedCount: number,
+  pageSize: number,
+  useTheme: boolean,
+  previousCursor?: string
+) => {
+  if (incomingCount === 0 || appendedCount === 0) {
+    return false
+  }
+  if (useTheme || data.routeMode === 'LOCAL_THEME') {
+    return loadedCount < (data.total || 0)
+  }
+  const totalCount = data.total ?? -1
+  const nextCursor = normalizeNextPageId(data.nextPageId)
+  const hasDistinctCursor = Boolean(nextCursor && nextCursor !== previousCursor)
+  if (totalCount > incomingCount) {
+    return loadedCount < totalCount
+  }
+  if (hasDistinctCursor) {
+    return true
+  }
+  if (totalCount > 0 && totalCount < pageSize) {
+    return false
+  }
+  return incomingCount >= pageSize
+}
+
+const getGoodsList = async (seqOverride?: number, options?: { append?: boolean }) => {
+  const append = Boolean(options?.append)
+  const useTheme = isSelectionThemeCode(queryParams.activityTag)
+  const seq = append ? (seqOverride ?? requestSeq) : (seqOverride ?? ++requestSeq)
+  const targetPageNo = append ? queryParams.pageNo + 1 : 1
+  const previousCursor = append ? nextPageId.value : undefined
   const snapshot: CpsGoodsSquareSearchReqVO = {
     ...queryParams,
+    pageNo: targetPageNo,
+    pageId: append ? previousCursor : undefined,
     vendorCode: queryParams.vendorCode || undefined
   }
-  const useTheme = isSelectionThemeCode(snapshot.activityTag)
-  loading.value = true
+
+  if (append) {
+    loadingMore.value = true
+    loadMoreError.value = false
+  } else {
+    queryParams.pageNo = 1
+    resetPagingState(useTheme ? 'theme' : 'search')
+    loading.value = true
+  }
+
   try {
     const data = useTheme
       ? await CpsGoodsSquareApi.getSelectionThemeGoods({
@@ -914,8 +1007,41 @@ const getGoodsList = async (seqOverride?: number) => {
         })
       : await CpsGoodsSquareApi.searchGoods(snapshot)
     if (seq !== requestSeq) return
-    goodsList.value = data.list || []
-    total.value = data.total || 0
+
+    const incoming = data.list || []
+    const existingKeys = append ? new Set(goodsList.value.map(goodsItemKey)) : new Set<string>()
+    const uniqueIncoming: CpsGoodsSquareGoodsVO[] = []
+    for (const item of incoming) {
+      const key = goodsItemKey(item)
+      if (!existingKeys.has(key)) {
+        existingKeys.add(key)
+        uniqueIncoming.push(item)
+      }
+    }
+
+    if (append) {
+      if (uniqueIncoming.length > 0) {
+        goodsList.value = [...goodsList.value, ...uniqueIncoming]
+      }
+      queryParams.pageNo = targetPageNo
+      if (data.total && data.total > total.value) {
+        total.value = data.total
+      }
+    } else {
+      goodsList.value = uniqueIncoming
+      total.value = data.total || 0
+    }
+
+    hasMore.value = computeHasMore(
+      data,
+      incoming.length,
+      uniqueIncoming.length,
+      goodsList.value.length,
+      snapshot.pageSize,
+      useTheme,
+      previousCursor
+    )
+    nextPageId.value = hasMore.value ? normalizeNextPageId(data.nextPageId) : undefined
     lastSearchMeta.value = {
       platformCode: snapshot.platformCode,
       requestedVendorCode: data.requestedVendorCode ?? snapshot.vendorCode,
@@ -924,11 +1050,36 @@ const getGoodsList = async (seqOverride?: number) => {
       fallbackUsed: data.fallbackUsed,
       fallbackReason: data.fallbackReason
     }
+  } catch (error) {
+    if (append) {
+      if (seq === requestSeq) {
+        loadMoreError.value = true
+      }
+      return
+    }
+    throw error
   } finally {
     if (seq === requestSeq) {
-      loading.value = false
+      if (append) {
+        loadingMore.value = false
+      } else {
+        loading.value = false
+      }
     }
   }
+}
+
+const loadNextPage = async () => {
+  if (
+    loading.value ||
+    loadingMore.value ||
+    !hasMore.value ||
+    goodsList.value.length === 0 ||
+    (pagingMode.value !== 'search' && pagingMode.value !== 'theme')
+  ) {
+    return
+  }
+  await getGoodsList(requestSeq, { append: true })
 }
 
 const loadMeta = async (seq?: number, platformCode?: string, vendorCode?: string) => {
@@ -996,6 +1147,7 @@ const handlePlatformChange = async () => {
   closeLinkDialogAndReset()
   goodsList.value = []
   total.value = 0
+  resetPagingState('search')
   hotKeywordPage.value = 0
   loading.value = true
 
@@ -1030,6 +1182,7 @@ const handleVendorChange = async () => {
   closeLinkDialogAndReset()
   goodsList.value = []
   total.value = 0
+  resetPagingState('search')
   hotKeywordPage.value = 0
   loading.value = true
 
@@ -1061,6 +1214,7 @@ const loadVendorGoods = async (sourceCode: string, label: string) => {
   const snapshotPlatform = queryParams.platformCode || 'taobao'
   const snapshotVendor = queryParams.vendorCode || undefined
   loading.value = true
+  resetPagingState('vendor_goods')
   goodsList.value = []
   total.value = 0
   try {
@@ -1333,6 +1487,7 @@ const handleImageFileChange = async (uploadFile: UploadFile) => {
   }
   const seq = ++requestSeq
   const snapshotVendor = queryParams.vendorCode || undefined
+  resetPagingState('image')
   imageSearchLoading.value = true
   try {
     const imageBase64 = await readFileAsDataUrl(raw)
@@ -1513,6 +1668,103 @@ const formatCount = (value?: number) => {
   return value >= 10000 ? `${(value / 10000).toFixed(1)}万` : `${value}`
 }
 
+let loadMoreObserver: IntersectionObserver | undefined
+let scrollContainerEl: HTMLElement | Window | null = null
+let scrollCheckRaf: number | undefined
+
+const findScrollContainer = (el: HTMLElement | null): HTMLElement | null => {
+  let current = el?.parentElement || null
+  while (current && current !== document.body && current !== document.documentElement) {
+    const style = window.getComputedStyle(current)
+    if (
+      /(auto|scroll|overlay)/.test(style.overflowY) &&
+      (current.classList.contains('el-scrollbar__wrap') ||
+        current.scrollHeight > current.clientHeight + 1)
+    ) {
+      return current
+    }
+    current = current.parentElement
+  }
+  return null
+}
+
+const maybeTriggerLoadMoreByPosition = () => {
+  if (
+    loading.value ||
+    loadingMore.value ||
+    !hasMore.value ||
+    loadMoreError.value ||
+    goodsList.value.length === 0
+  ) {
+    return
+  }
+  const triggerEl = loadMoreTriggerRef.value
+  if (!triggerEl) return
+  const triggerRect = triggerEl.getBoundingClientRect()
+  const containerBottom =
+    scrollContainerEl instanceof HTMLElement
+      ? scrollContainerEl.getBoundingClientRect().bottom
+      : window.innerHeight
+  if (triggerRect.top <= containerBottom + 240) {
+    void loadNextPage()
+  }
+}
+
+const handleScrollCheck = () => {
+  if (scrollCheckRaf !== undefined) return
+  scrollCheckRaf = window.requestAnimationFrame(() => {
+    scrollCheckRaf = undefined
+    maybeTriggerLoadMoreByPosition()
+  })
+}
+
+const teardownLoadMoreObserver = () => {
+  if (loadMoreObserver) {
+    loadMoreObserver.disconnect()
+    loadMoreObserver = undefined
+  }
+  if (scrollContainerEl) {
+    scrollContainerEl.removeEventListener('scroll', handleScrollCheck)
+    scrollContainerEl = null
+  }
+  if (scrollCheckRaf !== undefined) {
+    window.cancelAnimationFrame(scrollCheckRaf)
+    scrollCheckRaf = undefined
+  }
+}
+
+const setupLoadMoreObserver = () => {
+  teardownLoadMoreObserver()
+  const triggerEl = loadMoreTriggerRef.value
+  if (!triggerEl) return
+  const container = findScrollContainer(triggerEl)
+  scrollContainerEl = container || window
+  scrollContainerEl.addEventListener('scroll', handleScrollCheck, { passive: true })
+  if (typeof IntersectionObserver !== 'undefined') {
+    loadMoreObserver = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting) && !loadMoreError.value) {
+          void loadNextPage()
+        }
+      },
+      {
+        root: container,
+        rootMargin: '0px 0px 240px 0px',
+        threshold: 0
+      }
+    )
+    loadMoreObserver.observe(triggerEl)
+  }
+}
+
+watch(loadMoreTriggerRef, (el) => {
+  if (el) {
+    setupLoadMoreObserver()
+  } else {
+    teardownLoadMoreObserver()
+  }
+})
+
 onMounted(async () => {
   await loadPlatformOptions()
   await loadVendorOptions(queryParams.platformCode || 'taobao')
@@ -1523,6 +1775,21 @@ onMounted(async () => {
   }
   await loadHotKeywords()
   await getGoodsList()
+})
+
+onActivated(() => {
+  if (loadMoreTriggerRef.value) {
+    setupLoadMoreObserver()
+  }
+})
+
+onDeactivated(() => {
+  teardownLoadMoreObserver()
+})
+
+onBeforeUnmount(() => {
+  teardownLoadMoreObserver()
+  clearPendingSuggestions()
 })
 </script>
 
@@ -1630,10 +1897,27 @@ onMounted(async () => {
 .advanced-filter,
 .results-toolbar,
 .goods-grid,
-.el-pagination {
+.load-more-bar {
   max-width: 1500px;
   margin-right: auto;
   margin-left: auto;
+}
+
+.load-more-bar {
+  display: flex;
+  min-height: 52px;
+  margin-top: 20px;
+  font-size: 13px;
+  color: var(--el-text-color-secondary);
+  background: rgb(255 255 255 / 72%);
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.load-more-error {
+  color: var(--el-color-danger);
 }
 
 .search-platform-bar {

@@ -4,16 +4,20 @@ import com.qiji.cps.module.cps.client.dto.CpsGoodsItem;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSearchResult;
 import com.qiji.cps.module.cps.client.dto.CpsPromotionLinkResult;
 import com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsParseRespVO;
+import com.qiji.cps.module.cps.controller.admin.selection.vo.CpsGoodsPricePointVO;
+import com.qiji.cps.module.cps.controller.admin.selection.vo.CpsGoodsPriceTrendRespVO;
 import com.qiji.cps.module.cps.controller.app.CpsAppMemberContext;
 import com.qiji.cps.module.cps.controller.app.goods.vo.AppCpsGoodsCompareReqVO;
 import com.qiji.cps.module.cps.controller.app.goods.vo.AppCpsGoodsDetailReqVO;
 import com.qiji.cps.module.cps.controller.app.goods.vo.AppCpsGoodsParseReqVO;
+import com.qiji.cps.module.cps.controller.app.goods.vo.AppCpsGoodsPriceTrendRespVO;
 import com.qiji.cps.module.cps.controller.app.goods.vo.AppCpsGoodsSearchReqVO;
 import com.qiji.cps.module.cps.controller.app.goods.vo.AppCpsLinkReqVO;
 import com.qiji.cps.module.cps.dal.dataobject.transfer.CpsTransferRecordDO;
 import com.qiji.cps.module.cps.dal.mysql.transfer.CpsTransferRecordMapper;
 import com.qiji.cps.module.cps.service.goods.CpsGoodsService;
 import com.qiji.cps.module.cps.service.goods.CpsGoodsToolboxService;
+import com.qiji.cps.module.cps.service.selection.CpsSelectionThemeService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -47,6 +51,8 @@ class AppCpsGoodsControllerTest {
     private CpsGoodsToolboxService goodsToolboxService;
     @Mock
     private CpsTransferRecordMapper transferRecordMapper;
+    @Mock
+    private CpsSelectionThemeService selectionThemeService;
 
     @Test
     @DisplayName("searchGoods maps commission amount to estimated rebate response")
@@ -376,5 +382,67 @@ class AppCpsGoodsControllerTest {
         verify(transferRecordMapper).insert(captor.capture());
         assertEquals("dataoke", captor.getValue().getVendorCode());
         assertEquals("dtk-default-pid", captor.getValue().getAdzoneId());
+    }
+
+    @Test
+    @DisplayName("getPriceTrend returns sanitized local price snapshot history for app")
+    void getPriceTrend_returnsSanitizedLocalPriceTrend() {
+        java.time.LocalDateTime t1 = java.time.LocalDateTime.of(2026, 11, 20, 10, 0);
+        java.time.LocalDateTime t2 = java.time.LocalDateTime.of(2026, 12, 1, 10, 0);
+        when(selectionThemeService.getGoodsPriceTrend(null, "taobao", "690257841045"))
+                .thenReturn(CpsGoodsPriceTrendRespVO.builder()
+                        .goodsId("690257841045")
+                        .platformCode("taobao")
+                        .currentPrice(new BigDecimal("19.00"))
+                        .minPrice(new BigDecimal("18.50"))
+                        .minPriceTime(t1)
+                        .maxPrice(new BigDecimal("25.00"))
+                        .maxPriceTime(t2)
+                        .avgPrice(new BigDecimal("21.75"))
+                        .priceChange(new BigDecimal("-6.00"))
+                        .maxCommissionRate(new BigDecimal("30.00"))
+                        .historyList(List.of(
+                                CpsGoodsPricePointVO.builder()
+                                        .snapshotTime(t1)
+                                        .endTime(t1)
+                                        .actualPrice(new BigDecimal("18.50"))
+                                        .originalPrice(new BigDecimal("67.00"))
+                                        .couponPrice(new BigDecimal("48.50"))
+                                        .commissionRate(new BigDecimal("30.00"))
+                                        .build(),
+                                CpsGoodsPricePointVO.builder()
+                                        .snapshotTime(t2)
+                                        .endTime(t2)
+                                        .actualPrice(new BigDecimal("19.00"))
+                                        .originalPrice(new BigDecimal("67.00"))
+                                        .couponPrice(new BigDecimal("48.00"))
+                                        .commissionRate(new BigDecimal("25.00"))
+                                        .build()))
+                        .build());
+
+        var response = controller.getPriceTrend("taobao", "690257841045");
+
+        AppCpsGoodsPriceTrendRespVO data = response.getData();
+        assertNotNull(data);
+        assertEquals("690257841045", data.getGoodsId());
+        assertEquals(new BigDecimal("18.50"), data.getMinPrice());
+        assertEquals(t1, data.getMinPriceTime());
+        assertEquals(2, data.getHistoryList().size());
+        assertEquals(new BigDecimal("48.50"), data.getHistoryList().get(0).getCouponPrice());
+    }
+
+    @Test
+    @DisplayName("getPriceTrend returns null when local snapshot history is empty")
+    void getPriceTrend_returnsNullWhenNoHistory() {
+        when(selectionThemeService.getGoodsPriceTrend(null, "jd", "10001"))
+                .thenReturn(CpsGoodsPriceTrendRespVO.builder()
+                        .goodsId("10001")
+                        .platformCode("jd")
+                        .historyList(List.of())
+                        .build());
+
+        var response = controller.getPriceTrend("jd", "10001");
+
+        assertNull(response.getData());
     }
 }

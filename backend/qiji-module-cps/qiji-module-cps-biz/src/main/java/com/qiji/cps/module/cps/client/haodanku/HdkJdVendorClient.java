@@ -56,8 +56,8 @@ public class HdkJdVendorClient extends AbstractHdkVendorClient {
             params.put("jd_user_id", jdUserId);
         }
         params.put("keyword", encodeKeywordOnce(request.getKeyword()));
-        params.put("min_id", request.getPageNo());
-        params.put("back", request.getPageSize());
+        params.put("min_id", resolveMinId(request));
+        params.put("back", normalizeBackSize(resolveSearchPageSize(request)));
         params.put("has_coupon", request.getHasCoupon() == null ? 0 : request.getHasCoupon());
         params.put("sort", convertSortType(request.getSortType()));
         if (request.getPriceLowerLimit() != null) {
@@ -81,9 +81,13 @@ public class HdkJdVendorClient extends AbstractHdkVendorClient {
         //   shopname     → shopName
         //   itemsale     → monthSales
         JsonNode data = response.path("data");
+        int requestedPageSize = resolveSearchPageSize(request);
         List<CpsGoodsItem> goodsList = new ArrayList<>();
         if (data.isArray()) {
             for (JsonNode item : data) {
+                if (goodsList.size() >= requestedPageSize) {
+                    break;
+                }
                 BigDecimal price = parseDecimal(item, "itemprice");
                 BigDecimal endPrice = parseDecimal(item, "itemendprice");
                 // commissionshare 字段值为小数（如 0.01 = 1%），需转换为百分比
@@ -107,8 +111,9 @@ public class HdkJdVendorClient extends AbstractHdkVendorClient {
         return CpsGoodsSearchResult.builder()
                 .list(goodsList)
                 .total(total)
-                .pageNo(request.getPageNo())
-                .pageSize(request.getPageSize())
+                .nextPageId(firstText(response, "min_id"))
+                .pageNo(request.getPageNo() == null ? 1 : request.getPageNo())
+                .pageSize(requestedPageSize)
                 .build();
     }
 

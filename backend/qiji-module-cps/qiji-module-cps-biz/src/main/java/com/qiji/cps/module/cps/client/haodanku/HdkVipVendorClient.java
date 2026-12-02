@@ -62,7 +62,7 @@ public class HdkVipVendorClient extends AbstractHdkVendorClient {
             }
         }
         params.put("keyword", kw);
-        params.put("min_id", request.getPageNo() == null ? 1 : request.getPageNo());
+        params.put("min_id", resolveMinId(request));
         params.put("min_size", request.getPageSize() == null ? 20 : request.getPageSize());
         return params;
     }

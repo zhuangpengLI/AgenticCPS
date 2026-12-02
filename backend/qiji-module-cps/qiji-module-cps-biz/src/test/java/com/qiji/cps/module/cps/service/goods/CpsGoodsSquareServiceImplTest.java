@@ -784,6 +784,37 @@ class CpsGoodsSquareServiceImplTest {
         assertEquals("[2000] 已达接口调用上限，请0点后再试", result.getFallbackReason());
     }
 
+    @Test
+    @DisplayName("searchGoods - 下一页游标 pageId 应透传并回传 nextPageId")
+    void searchGoods_passesPageIdCursorAndReturnsNextPageId() {
+        CpsGoodsSquareSearchReqVO reqVO = new CpsGoodsSquareSearchReqVO();
+        reqVO.setPlatformCode("taobao");
+        reqVO.setVendorCode("haodanku");
+        reqVO.setKeyword("今日精选");
+        reqVO.setPageNo(2);
+        reqVO.setPageId("21");
+        reqVO.setPageSize(20);
+
+        when(goodsService.searchGoods(eq("taobao"), any(), eq("haodanku"))).thenReturn(CpsGoodsSearchResult.builder()
+                .list(List.of(CpsGoodsItem.builder().goodsId("tb-21").platformCode("taobao").title("第二页商品").build()))
+                .total(20L)
+                .nextPageId("41")
+                .pageNo(2)
+                .pageSize(20)
+                .actualVendorCode("haodanku")
+                .build());
+
+        var result = service.searchGoods(reqVO);
+
+        ArgumentCaptor<com.qiji.cps.module.cps.client.dto.CpsGoodsSearchRequest> captor =
+                ArgumentCaptor.forClass(com.qiji.cps.module.cps.client.dto.CpsGoodsSearchRequest.class);
+        verify(goodsService).searchGoods(eq("taobao"), captor.capture(), eq("haodanku"));
+        assertEquals("21", captor.getValue().getPageId());
+        assertEquals(2, captor.getValue().getPageNo());
+        assertEquals("41", result.getNextPageId());
+        assertEquals(1, result.getList().size());
+    }
+
     private static class TestSelectionVendorClient implements CpsApiVendorClient, CpsTaobaoSelectionVendorClient {
 
         private final CpsGoodsSelectionMeta meta;

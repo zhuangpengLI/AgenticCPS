@@ -10,6 +10,7 @@ export interface CpsGoodsSquareSearchReqVO {
   platformCode?: string
   vendorCode?: string
   pageNo: number
+  pageId?: string
   pageSize: number
   priceLowerLimit?: number
   priceUpperLimit?: number
@@ -145,6 +146,54 @@ export interface CpsGoodsSquareMetaRespVO {
   filterOptions: CpsGoodsSquareMetaItemVO[]
 }
 
+export interface CpsGoodsExternalHistoryTrendPointVO {
+  date: string
+  dailySales?: number
+  commissionRate?: number
+  actualPrice?: number
+  couponPrice?: number
+}
+
+export interface CpsGoodsExternalHistoryBestStatVO {
+  title: string
+  day?: string
+  actualPrice?: number
+  couponPrice?: number
+  commissionRate?: number
+  dailySales?: string
+  sourceCount?: number
+  tag?: string
+}
+
+export interface CpsGoodsExternalHistoryPromotionVO {
+  date?: string
+  week?: string
+  actualPrice?: number
+  couponPrice?: number
+  commissionRate?: number
+  commissionAmount?: number
+  dailySales?: number
+  monthSales?: number
+  content?: string
+  channelCounts?: Record<string, number>
+}
+
+export interface CpsGoodsExternalHistoryRespVO {
+  enabled: boolean
+  supported: boolean
+  available: boolean
+  providerCode?: string
+  providerName?: string
+  platformCode?: string
+  goodsId?: string
+  fromCache?: boolean
+  cachedAt?: string
+  degradedMessage?: string
+  trendList: CpsGoodsExternalHistoryTrendPointVO[]
+  bestStatList: CpsGoodsExternalHistoryBestStatVO[]
+  promotionList: CpsGoodsExternalHistoryPromotionVO[]
+}
+
 export const GOODS_SORT_TYPE_OPTIONS = [
   { label: '综合', value: 0 },
   { label: '月热销', value: 1 },
@@ -205,5 +254,8 @@ export const CpsGoodsSquareApi = {
     }),
 
   getPriceTrend: (params: { selectionItemId?: number; platformCode?: string; goodsId?: string }) =>
-    request.get<CpsGoodsPriceTrendVO>({ url: '/cps/goods-square/price-trend', params })
+    request.get<CpsGoodsPriceTrendVO>({ url: '/cps/goods-square/price-trend', params }),
+
+  getExternalHistory: (params: { platformCode: string; goodsId: string; forceRefresh?: boolean }) =>
+    request.get<CpsGoodsExternalHistoryRespVO>({ url: '/cps/goods-square/external-history', params })
 }

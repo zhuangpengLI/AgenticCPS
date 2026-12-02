@@ -61,6 +61,19 @@ const CpsGoodsApi = {
       },
     });
   },
+  getPriceTrend: ({ platformCode, goodsId }) => {
+    return request({
+      url: '/cps/goods/price-trend',
+      method: 'GET',
+      params: {
+        platformCode,
+        goodsId,
+      },
+      custom: {
+        showLoading: false,
+      },
+    });
+  },
   generateLink: ({ platformCode, goodsId, goodsSign, adzoneId, originalContent, vendorCode }) => {
     return request({
       url: '/cps/goods/link',

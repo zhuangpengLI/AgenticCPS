@@ -59,8 +59,8 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("v", "3.7.12");
         params.put("keyword", request.getKeyword());
-        params.put("min_id", request.getPageNo() == null ? 1 : request.getPageNo());
-        params.put("back", request.getPageSize() == null ? 20 : request.getPageSize());
+        params.put("min_id", resolveMinId(request));
+        params.put("back", normalizeBackSize(resolveSearchPageSize(request)));
         if (request.getSortType() != null) {
             // 好单库排序：0-综合，1-券后价升，2-券后价降，3-销量降，4-佣金比例降
             params.put("sort", convertSortType(request.getSortType()));
@@ -80,9 +80,13 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
     @Override
     protected CpsGoodsSearchResult parseSearchResponse(JsonNode response, CpsGoodsSearchRequest request) {
         JsonNode data = response.path("data");
+        int requestedPageSize = resolveSearchPageSize(request);
         List<CpsGoodsItem> goodsList = new ArrayList<>();
         if (data.isArray()) {
             for (JsonNode item : data) {
+                if (goodsList.size() >= requestedPageSize) {
+                    break;
+                }
                 goodsList.add(parseGoodsItem(item));
             }
         }
@@ -90,8 +94,9 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
         return CpsGoodsSearchResult.builder()
                 .list(goodsList)
                 .total(total)
-                .pageNo(request.getPageNo())
-                .pageSize(request.getPageSize())
+                .nextPageId(firstText(response, "min_id"))
+                .pageNo(request.getPageNo() == null ? 1 : request.getPageNo())
+                .pageSize(requestedPageSize)
                 .build();
     }
 
@@ -116,8 +121,8 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
     public Map<String, Object> buildColumnSearchParams(CpsGoodsSearchRequest request) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("type", convertChannelType(request.getChannelCode()));
-        params.put("back", request.getPageSize());
-        params.put("min_id", request.getPageNo());
+        params.put("back", normalizeBackSize(resolveSearchPageSize(request)));
+        params.put("min_id", resolveMinId(request));
         if (request.getSortType() != null) {
             params.put("sort", convertColumnSortType(request.getSortType()));
         }

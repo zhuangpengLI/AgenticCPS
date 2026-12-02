@@ -1,12 +1,14 @@
 package com.qiji.cps.module.cps.controller.admin.goods;
 
 import com.qiji.cps.framework.common.pojo.CommonResult;
+import com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsExternalHistoryRespVO;
 import com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsSquareLinkReqVO;
 import com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsSquareLinkRespVO;
 import com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsSquareMetaItemRespVO;
 import com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsSquareMetaRespVO;
 import com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsSquareSearchReqVO;
 import com.qiji.cps.module.cps.controller.admin.goods.vo.CpsGoodsSquareSearchRespVO;
+import com.qiji.cps.module.cps.service.goods.CpsGoodsExternalHistoryService;
 import com.qiji.cps.module.cps.service.goods.CpsGoodsSquareService;
 import com.qiji.cps.module.cps.service.selection.CpsSelectionThemeService;
 import com.qiji.cps.module.cps.controller.admin.selection.vo.CpsGoodsPriceTrendRespVO;
@@ -39,6 +41,9 @@ public class CpsGoodsSquareController {
 
     @Resource
     private CpsSelectionThemeService selectionThemeService;
+
+    @Resource
+    private CpsGoodsExternalHistoryService externalHistoryService;
 
     @GetMapping("/meta")
     @Operation(summary = "获取返利商品广场选品元数据")
@@ -123,6 +128,16 @@ public class CpsGoodsSquareController {
             @RequestParam(value = "platformCode", required = false) String platformCode,
             @RequestParam(value = "goodsId", required = false) String goodsId) {
         return success(selectionThemeService.getGoodsPriceTrend(selectionItemId, platformCode, goodsId));
+    }
+
+    @GetMapping("/external-history")
+    @Operation(summary = "获取商品外部历史参考（仅运营参考，带缓存与熔断降级）")
+    @PreAuthorize("@ss.hasPermission('cps:goods-square:query')")
+    public CommonResult<CpsGoodsExternalHistoryRespVO> getExternalHistory(
+            @RequestParam("platformCode") String platformCode,
+            @RequestParam("goodsId") String goodsId,
+            @RequestParam(value = "forceRefresh", required = false, defaultValue = "false") Boolean forceRefresh) {
+        return success(externalHistoryService.getExternalHistory(platformCode, goodsId, Boolean.TRUE.equals(forceRefresh)));
     }
 
 }

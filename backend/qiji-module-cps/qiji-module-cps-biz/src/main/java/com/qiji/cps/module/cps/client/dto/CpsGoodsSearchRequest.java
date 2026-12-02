@@ -38,6 +38,11 @@ public class CpsGoodsSearchRequest {
     private Integer pageNo = 1;
 
     /**
+     * 下一页游标（如好单库 min_id，可选）
+     */
+    private String pageId;
+
+    /**
      * 每页大小
      */
     private Integer pageSize = 20;

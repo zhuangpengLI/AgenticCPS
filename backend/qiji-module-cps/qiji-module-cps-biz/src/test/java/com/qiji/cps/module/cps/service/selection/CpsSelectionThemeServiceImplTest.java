@@ -994,6 +994,9 @@ class CpsSelectionThemeServiceImplTest {
                 .selectionItemId(300L)
                 .actualPrice(4000) // 40.00
                 .originalPrice(8000)
+                .couponPrice(1000) // 10.00
+                .commissionRate(new BigDecimal("18.50"))
+                .monthSales(1200L)
                 .snapshotTime(now.minusDays(2))
                 .build();
         CpsGoodsPriceSnapshotDO snap2 = CpsGoodsPriceSnapshotDO.builder()
@@ -1001,6 +1004,9 @@ class CpsSelectionThemeServiceImplTest {
                 .selectionItemId(300L)
                 .actualPrice(3000) // 30.00
                 .originalPrice(8000)
+                .couponPrice(2500) // 25.00
+                .commissionRate(new BigDecimal("26.00"))
+                .monthSales(3500L)
                 .snapshotTime(now.minusDays(1))
                 .build();
 
@@ -1011,8 +1017,16 @@ class CpsSelectionThemeServiceImplTest {
         assertEquals(1, trend.getTrackStatus());
         assertEquals(2, trend.getHistoryList().size());
         assertEquals(new BigDecimal("30.00"), trend.getMinPrice());
+        assertEquals(snap2.getSnapshotTime(), trend.getMinPriceTime());
         assertEquals(new BigDecimal("40.00"), trend.getMaxPrice());
+        assertEquals(snap1.getSnapshotTime(), trend.getMaxPriceTime());
         assertEquals(new BigDecimal("35.00"), trend.getAvgPrice());
+        assertEquals(new BigDecimal("26.00"), trend.getMaxCommissionRate());
+        assertEquals(snap2.getSnapshotTime(), trend.getMaxCommissionRateTime());
+        assertEquals(new BigDecimal("25.00"), trend.getMaxCouponPrice());
+        assertEquals(snap2.getSnapshotTime(), trend.getMaxCouponPriceTime());
+        assertEquals(3500L, trend.getMaxMonthSales());
+        assertEquals(snap2.getSnapshotTime(), trend.getMaxMonthSalesTime());
         assertEquals(new BigDecimal("-10.00"), trend.getPriceChange()); // 30 - 40 = -10
     }
 

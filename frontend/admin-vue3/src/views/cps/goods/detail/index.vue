@@ -88,119 +88,17 @@
         </div>
       </section>
 
-      <!-- 价格走势与跟踪面板 -->
-      <section class="price-trend-panel">
-        <div class="panel-header">
-          <div class="header-left">
-            <div class="section-title">价格走势与跟踪</div>
-            <span class="header-tip">开启后系统将定期抓取最新券后价，沉淀走势数据</span>
-          </div>
-          <div class="header-actions">
-            <el-switch
-              v-model="priceTrackSwitch"
-              :active-value="1"
-              :inactive-value="0"
-              :loading="priceTrackLoading"
-              active-text="价格跟踪开启"
-              inactive-text="未开启"
-              @change="handleTogglePriceTrack"
-            />
-            <el-button
-              size="small"
-              type="primary"
-              plain
-              :loading="pricePulling"
-              :disabled="priceTrackSwitch !== 1"
-              @click="handleManualPullPrice"
-            >
-              <Icon icon="ep:refresh" class="mr-4px" /> 立即抓取最新价格
-            </el-button>
-          </div>
-        </div>
-
-        <!-- 价格指标看板 -->
-        <div v-if="priceTrend" class="trend-metrics-grid">
-          <div class="metric-card">
-            <div class="metric-label">当前券后价</div>
-            <div class="metric-value current">{{ formatMoney(priceTrend.currentPrice) }}</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">历史最低券后价</div>
-            <div class="metric-value low">{{ formatMoney(priceTrend.minPrice) }}</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">历史最高券后价</div>
-            <div class="metric-value high">{{ formatMoney(priceTrend.maxPrice) }}</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">历史平均券后价</div>
-            <div class="metric-value avg">{{ formatMoney(priceTrend.avgPrice) }}</div>
-          </div>
-          <div class="metric-card">
-            <div class="metric-label">价格波动</div>
-            <div class="metric-value change" :class="priceChangeClass">
-              {{ priceChangeText }}
-            </div>
-          </div>
-        </div>
-
-        <!-- 折线图与历史列表 -->
-        <div v-if="priceTrend && priceTrend.historyList && priceTrend.historyList.length > 0" class="trend-body">
-          <div class="chart-wrapper">
-            <Echart :options="trendChartOptions" height="300px" />
-          </div>
-
-          <div class="history-table-wrapper">
-            <div class="history-header">
-              <span class="history-title">历史价格变动明细（共 {{ priceTrend.historyList.length }} 个价格区间）</span>
-              <span v-if="priceTrend.lastTrackTime" class="last-time">
-                最近抓取：{{ formatDateTime(priceTrend.lastTrackTime) }}
-              </span>
-            </div>
-            <el-table :data="priceTrend.historyList" size="small" border stripe max-height="220">
-              <el-table-column label="价格维持时间段" min-width="200">
-                <template #default="{ row }">
-                  <span>{{ formatDateTime(row.snapshotTime) }}</span>
-                  <span v-if="row.endTime && row.endTime !== row.snapshotTime" class="text-gray-400"> ~ {{ formatDateTime(row.endTime) }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="券后价" width="110">
-                <template #default="{ row }">
-                  <span class="text-red-500 font-bold">{{ formatMoney(row.actualPrice) }}</span>
-                </template>
-              </el-table-column>
-              <el-table-column label="原价" width="100">
-                <template #default="{ row }">
-                  {{ formatMoney(row.originalPrice) }}
-                </template>
-              </el-table-column>
-              <el-table-column label="优惠券" width="100">
-                <template #default="{ row }">
-                  {{ formatMoney(row.couponPrice) }}
-                </template>
-              </el-table-column>
-              <el-table-column label="佣金率" width="100">
-                <template #default="{ row }">
-                  {{ formatPercent(row.commissionRate) }}
-                </template>
-              </el-table-column>
-              <el-table-column label="月销量" prop="monthSales" width="90" />
-            </el-table>
-          </div>
-        </div>
-
-        <!-- 未开启或暂无走势数据 -->
-        <div v-else class="trend-empty">
-          <el-empty
-            :description="priceTrackSwitch === 1 ? '已开启价格跟踪，正在等待首次定时拉取或点击上方立即抓取' : '尚未开启价格趋势跟踪。开启后系统定时任务将定期抓取商品价格，沉淀走势图表。'"
-            :image-size="80"
-          >
-            <el-button v-if="priceTrackSwitch !== 1" type="primary" size="small" @click="handleTogglePriceTrack(1)">
-              立即开启价格趋势跟踪
-            </el-button>
-          </el-empty>
-        </div>
-      </section>
+      <!-- 价格走势与外部历史参考面板 -->
+      <GoodsHistoryTrendPanel
+        :platform-code="goods?.platformCode || routePlatformCode"
+        :goods-id="goods?.goodsId || routeGoodsId"
+        :price-trend="priceTrend"
+        :price-track-switch="priceTrackSwitch"
+        :price-track-loading="priceTrackLoading"
+        :price-pulling="pricePulling"
+        @toggle-track="handleTogglePriceTrack"
+        @pull-price="handleManualPullPrice"
+      />
 
       <section class="promotion-panel">
         <div class="section-title">推广模板</div>
@@ -344,15 +242,8 @@ import {
   type CpsGoodsSquareLinkRespVO
 } from '@/api/cps/goodsSquare'
 import { CpsPlatformApi, type CpsPlatformVO } from '@/api/cps/platform'
-import { Echart } from '@/components/Echart'
-import type { EChartsOption } from 'echarts'
-import {
-  CpsSelectionThemeApi,
-  type CpsGoodsPriceTrendVO,
-  type CpsGoodsPricePointVO
-} from '@/api/cps/selectionTheme'
-
-type DateTimeValue = string | number | Date | [number, number, number, number?, number?, number?]
+import { CpsSelectionThemeApi, type CpsGoodsPriceTrendVO } from '@/api/cps/selectionTheme'
+import GoodsHistoryTrendPanel from './components/GoodsHistoryTrendPanel.vue'
 
 defineOptions({ name: 'CpsGoodsSquareDetail' })
 
@@ -386,40 +277,6 @@ const routeSelectionItemId = computed(() => {
 const isFromSelectionTheme = computed(() =>
   Boolean(routeSelectionItemId.value || routeText(route.query.themeId))
 )
-
-const padDatePart = (value: number) => String(value).padStart(2, '0')
-
-const formatDateTime = (value?: DateTimeValue) => {
-  if (value == null || value === '') return '-'
-  if (Array.isArray(value)) {
-    const [year, month, day, hour = 0, minute = 0] = value
-    if (!year || !month || !day) return '-'
-    return `${year}-${padDatePart(month)}-${padDatePart(day)} ${padDatePart(hour)}:${padDatePart(minute)}`
-  }
-  if (value instanceof Date) {
-    if (Number.isNaN(value.getTime())) return '-'
-    return `${value.getFullYear()}-${padDatePart(value.getMonth() + 1)}-${padDatePart(value.getDate())} ${padDatePart(value.getHours())}:${padDatePart(value.getMinutes())}`
-  }
-  if (typeof value === 'number') {
-    const date = new Date(value)
-    return Number.isNaN(date.getTime()) ? '-' : formatDateTime(date)
-  }
-  return String(value).replace('T', ' ').slice(0, 16)
-}
-
-const priceChangeText = computed(() => {
-  const change = Number(priceTrend.value?.priceChange || 0)
-  if (change < 0) return `降 ¥${Math.abs(change).toFixed(2)}`
-  if (change > 0) return `涨 ¥${change.toFixed(2)}`
-  return '持平'
-})
-
-const priceChangeClass = computed(() => {
-  const change = Number(priceTrend.value?.priceChange || 0)
-  if (change < 0) return 'text-green-600'
-  if (change > 0) return 'text-red-500'
-  return 'text-gray-500'
-})
 
 const loadPriceTrend = async () => {
   const goodsId = routeGoodsId.value || goods.value?.goodsId
@@ -482,108 +339,6 @@ const handleManualPullPrice = async () => {
   }
 }
 
-const trendChartOptions = computed<EChartsOption>(() => {
-  if (!priceTrend.value || !priceTrend.value.historyList || priceTrend.value.historyList.length === 0) {
-    return {}
-  }
-  const chartPoints: Array<{ time: string; actualPrice: number; originalPrice: number; point: CpsGoodsPricePointVO }> = []
-  priceTrend.value.historyList.forEach((h) => {
-    chartPoints.push({
-      time: formatDateTime(h.snapshotTime),
-      actualPrice: h.actualPrice,
-      originalPrice: h.originalPrice || h.actualPrice,
-      point: h
-    })
-    if (h.endTime && h.endTime !== h.snapshotTime) {
-      chartPoints.push({
-        time: formatDateTime(h.endTime),
-        actualPrice: h.actualPrice,
-        originalPrice: h.originalPrice || h.actualPrice,
-        point: h
-      })
-    }
-  })
-  const dates = chartPoints.map((p) => p.time)
-  const actualPrices = chartPoints.map((p) => p.actualPrice)
-  const originalPrices = chartPoints.map((p) => p.originalPrice)
-
-  return {
-    tooltip: {
-      trigger: 'axis',
-      formatter: (params: any) => {
-        if (!Array.isArray(params) || params.length === 0) return ''
-        const date = params[0].name
-        const item = chartPoints[params[0].dataIndex]?.point
-        let header = `<div style="font-weight: 600; margin-bottom: 4px;">${date}</div>`
-        if (item?.endTime && item.endTime !== item.snapshotTime) {
-          header = `<div style="font-weight: 600; margin-bottom: 4px;">价格维持区间: ${formatDateTime(item.snapshotTime)} ~ ${formatDateTime(item.endTime)}</div>`
-        }
-        let html = header
-        params.forEach((p: any) => {
-          html += `<div>${p.marker} ${p.seriesName}: ¥${p.value}</div>`
-        })
-        if (item?.couponPrice) {
-          html += `<div style="color: #f56c6c;">优惠券: ¥${item.couponPrice}</div>`
-        }
-        if (item?.monthSales) {
-          html += `<div style="color: #909399;">月销: ${item.monthSales}</div>`
-        }
-        return html
-      }
-    },
-    legend: {
-      data: ['券后价', '原价']
-    },
-    grid: {
-      left: 16,
-      right: 24,
-      top: 36,
-      bottom: 20,
-      containLabel: true
-    },
-    xAxis: {
-      type: 'category',
-      boundaryGap: false,
-      data: dates
-    },
-    yAxis: {
-      type: 'value',
-      axisLabel: {
-        formatter: '¥{value}'
-      }
-    },
-    series: [
-      {
-        name: '券后价',
-        type: 'line',
-        smooth: true,
-        data: actualPrices,
-        itemStyle: { color: '#ff4d4f' },
-        areaStyle: {
-          color: {
-            type: 'linear',
-            x: 0,
-            y: 0,
-            x2: 0,
-            y2: 1,
-            colorStops: [
-              { offset: 0, color: 'rgba(255, 77, 79, 0.35)' },
-              { offset: 1, color: 'rgba(255, 77, 79, 0.02)' }
-            ]
-          }
-        }
-      },
-      {
-        name: '原价',
-        type: 'line',
-        smooth: true,
-        data: originalPrices,
-        itemStyle: { color: '#909399' },
-        lineStyle: { type: 'dashed' }
-      }
-    ]
-  }
-})
 const linkFormRef = ref<FormInstance>()
 const linkForm = reactive<CpsGoodsSquareLinkReqVO>({
   platformCode: '',
@@ -1112,118 +867,6 @@ onMounted(async () => {
   height: 100%;
   background: linear-gradient(90deg, #1d6dff 0%, #ff8a00 100%);
   border-radius: inherit;
-}
-
-
-.price-trend-panel {
-  padding: 18px 20px;
-  background: rgb(255 255 255 / 92%);
-  border: 1px solid var(--el-border-color-lighter);
-  border-radius: 8px;
-}
-
-.price-trend-panel .panel-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--el-border-color-lighter);
-}
-
-.price-trend-panel .header-left {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.price-trend-panel .header-tip {
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-}
-
-.price-trend-panel .header-actions {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-
-.trend-metrics-grid {
-  display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 12px;
-  margin-top: 14px;
-}
-
-.metric-card {
-  padding: 12px 14px;
-  background: #f8fafc;
-  border: 1px solid #edf2f7;
-  border-radius: 8px;
-  text-align: center;
-}
-
-.metric-card .metric-label {
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-}
-
-.metric-card .metric-value {
-  margin-top: 4px;
-  font-size: 20px;
-  font-weight: 700;
-}
-
-.metric-card .metric-value.current {
-  color: #ff4d39;
-}
-
-.metric-card .metric-value.low {
-  color: #10b981;
-}
-
-.metric-card .metric-value.high,
-.metric-card .metric-value.avg {
-  color: #1f2a44;
-}
-
-.trend-body {
-  margin-top: 16px;
-}
-
-.chart-wrapper {
-  padding: 10px 6px;
-  background: #fafcff;
-  border: 1px solid #edf2f7;
-  border-radius: 8px;
-}
-
-.history-table-wrapper {
-  margin-top: 14px;
-}
-
-.history-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 8px;
-}
-
-.history-title {
-  color: #475569;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.last-time {
-  color: var(--el-text-color-secondary);
-  font-size: 12px;
-}
-
-.trend-empty {
-  padding: 24px 0 16px;
 }
 
 .promotion-panel {

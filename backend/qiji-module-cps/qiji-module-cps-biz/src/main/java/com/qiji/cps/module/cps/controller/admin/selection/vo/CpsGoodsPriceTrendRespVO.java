@@ -47,11 +47,35 @@ public class CpsGoodsPriceTrendRespVO {
     @Schema(description = "历史最低券后价（元）", example = "24.90")
     private BigDecimal minPrice;
 
+    @Schema(description = "历史最低券后价时间")
+    private LocalDateTime minPriceTime;
+
     @Schema(description = "历史最高券后价（元）", example = "39.90")
     private BigDecimal maxPrice;
 
+    @Schema(description = "历史最高券后价时间")
+    private LocalDateTime maxPriceTime;
+
     @Schema(description = "历史平均券后价（元）", example = "31.50")
     private BigDecimal avgPrice;
+
+    @Schema(description = "历史最高佣金率（%）", example = "30.00")
+    private BigDecimal maxCommissionRate;
+
+    @Schema(description = "历史最高佣金率时间")
+    private LocalDateTime maxCommissionRateTime;
+
+    @Schema(description = "历史最大优惠券金额（元）", example = "48.00")
+    private BigDecimal maxCouponPrice;
+
+    @Schema(description = "历史最大优惠券时间")
+    private LocalDateTime maxCouponPriceTime;
+
+    @Schema(description = "历史最高月销量", example = "25000")
+    private Long maxMonthSales;
+
+    @Schema(description = "历史最高月销量时间")
+    private LocalDateTime maxMonthSalesTime;
 
     @Schema(description = "价格变动金额（元，最新相较最初；负为降价，正为涨价）", example = "-5.00")
     private BigDecimal priceChange;

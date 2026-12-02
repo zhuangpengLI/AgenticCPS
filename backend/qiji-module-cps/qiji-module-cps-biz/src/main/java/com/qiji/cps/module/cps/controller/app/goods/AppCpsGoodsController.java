@@ -11,8 +11,11 @@ import com.qiji.cps.module.cps.controller.app.CpsAppMemberContext;
 import com.qiji.cps.module.cps.controller.app.goods.vo.*;
 import com.qiji.cps.module.cps.dal.dataobject.transfer.CpsTransferRecordDO;
 import com.qiji.cps.module.cps.dal.mysql.transfer.CpsTransferRecordMapper;
+import com.qiji.cps.module.cps.controller.admin.selection.vo.CpsGoodsPricePointVO;
+import com.qiji.cps.module.cps.controller.admin.selection.vo.CpsGoodsPriceTrendRespVO;
 import com.qiji.cps.module.cps.service.goods.CpsGoodsService;
 import com.qiji.cps.module.cps.service.goods.CpsGoodsToolboxService;
+import com.qiji.cps.module.cps.service.selection.CpsSelectionThemeService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.security.PermitAll;
@@ -50,6 +53,8 @@ public class AppCpsGoodsController {
     private CpsGoodsToolboxService goodsToolboxService;
     @Resource
     private CpsTransferRecordMapper transferRecordMapper;
+    @Resource
+    private CpsSelectionThemeService selectionThemeService;
     @Resource
     private com.qiji.cps.module.cps.client.CpsPlatformClientFactory platformClientFactory;
 
@@ -144,6 +149,47 @@ public class AppCpsGoodsController {
             vo.setVendorCode(firstText(result.getActualVendorCode(), reqVO.getVendorCode()));
         }
         return success(vo);
+    }
+
+    @GetMapping("/price-trend")
+    @PermitAll
+    @Operation(summary = "查询商品历史价格参考（仅读自有快照）")
+    public CommonResult<AppCpsGoodsPriceTrendRespVO> getPriceTrend(
+            @RequestParam("platformCode") String platformCode,
+            @RequestParam("goodsId") String goodsId) {
+        if (!StringUtils.hasText(platformCode) || !StringUtils.hasText(goodsId)) {
+            return success(null);
+        }
+        CpsGoodsPriceTrendRespVO trend = selectionThemeService.getGoodsPriceTrend(null, platformCode, goodsId);
+        if (trend == null || trend.getHistoryList() == null || trend.getHistoryList().isEmpty()) {
+            return success(null);
+        }
+        List<AppCpsGoodsPriceTrendRespVO.PricePoint> points = trend.getHistoryList().stream()
+                .map(this::toAppPricePoint)
+                .collect(Collectors.toList());
+        return success(AppCpsGoodsPriceTrendRespVO.builder()
+                .goodsId(trend.getGoodsId())
+                .platformCode(trend.getPlatformCode())
+                .currentPrice(trend.getCurrentPrice())
+                .minPrice(trend.getMinPrice())
+                .minPriceTime(trend.getMinPriceTime())
+                .maxPrice(trend.getMaxPrice())
+                .maxPriceTime(trend.getMaxPriceTime())
+                .avgPrice(trend.getAvgPrice())
+                .priceChange(trend.getPriceChange())
+                .lastTrackTime(trend.getLastTrackTime())
+                .historyList(points)
+                .build());
+    }
+
+    private AppCpsGoodsPriceTrendRespVO.PricePoint toAppPricePoint(CpsGoodsPricePointVO point) {
+        return AppCpsGoodsPriceTrendRespVO.PricePoint.builder()
+                .snapshotTime(point.getSnapshotTime())
+                .endTime(point.getEndTime())
+                .actualPrice(point.getActualPrice())
+                .originalPrice(point.getOriginalPrice())
+                .couponPrice(point.getCouponPrice())
+                .build();
     }
 
     @PostMapping("/parse")
