@@ -123,12 +123,15 @@ public class AiWriteServiceImpl implements AiWriteService {
     }
 
     /**
-     * 校验模型：存在、启用，并且是对话模型
+     * 校验模型：指定模型编号时校验存在、启用且为对话模型；未指定时回退使用当前租户默认启用的对话模型
      *
-     * @param modelId 模型编号
+     * @param modelId 模型编号（为空时使用默认对话模型）
      * @return 模型
      */
     private AiModelDO validateChatModel(Long modelId) {
+        if (modelId == null) {
+            return modalService.getRequiredDefaultModel(AiModelTypeEnum.CHAT.getType());
+        }
         AiModelDO model = modalService.validateModel(modelId);
         if (ObjUtil.notEqual(model.getType(), AiModelTypeEnum.CHAT.getType())) {
             throw exception(MODEL_USE_TYPE_ERROR);

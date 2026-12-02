@@ -1,6 +1,6 @@
 import { fetchEventSource } from '@microsoft/fetch-event-source'
 
-import { getAccessToken } from '@/utils/auth'
+import { getAccessToken, getTenantId, getVisitTenantId } from '@/utils/auth'
 import { config } from '@/config/axios/config'
 import { AiWriteTypeEnum } from '@/views/ai/utils/constants'
 import request from '@/config/axios'
@@ -90,13 +90,43 @@ export const WriteApi = {
     ctrl: AbortController
   }) => {
     const token = getAccessToken()
+    const headers: Record<string, string> = {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`
+    }
+    if (import.meta.env.VITE_APP_TENANT_ENABLE === 'true') {
+      const tenantId = getTenantId()
+      if (tenantId) {
+        headers['tenant-id'] = String(tenantId)
+      }
+      const visitTenantId = getVisitTenantId()
+      if (token && visitTenantId) {
+        headers['visit-tenant-id'] = String(visitTenantId)
+      }
+    }
     return fetchEventSource(`${config.base_url}/ai/write/generate-stream`, {
       method: 'post',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`
-      },
+      headers,
       openWhenHidden: true,
+      onopen: async (response) => {
+        const contentType = response.headers.get('content-type') || ''
+        if (response.ok && contentType.includes('text/event-stream')) {
+          return
+        }
+        let errorMsg = `AI 写作请求失败（HTTP ${response.status}）`
+        try {
+          const text = await response.text()
+          if (text) {
+            const parsed = JSON.parse(text)
+            if (parsed?.msg) {
+              errorMsg = parsed.msg
+            }
+          }
+        } catch {
+          // ignore non-json error response
+        }
+        throw new Error(errorMsg)
+      },
       body: JSON.stringify(data),
       onmessage: onMessage,
       onerror: onError,

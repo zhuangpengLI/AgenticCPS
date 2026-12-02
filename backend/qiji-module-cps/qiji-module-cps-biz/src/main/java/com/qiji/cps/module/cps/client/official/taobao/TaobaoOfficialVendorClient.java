@@ -190,10 +190,50 @@ public class TaobaoOfficialVendorClient extends AbstractOfficialVendorClient imp
         return SEARCH_API;
     }
 
+    private static final String DEFAULT_SQUARE_KEYWORD = "今日精选";
+    private static final Map<String, String> GENERIC_CATEGORY_KEYWORDS = Map.ofEntries(
+            Map.entry("1", "女装"),
+            Map.entry("2", "男装"),
+            Map.entry("3", "内衣"),
+            Map.entry("4", "美妆"),
+            Map.entry("5", "配饰"),
+            Map.entry("6", "鞋"),
+            Map.entry("7", "箱包"),
+            Map.entry("8", "童装"),
+            Map.entry("9", "母婴"),
+            Map.entry("10", "居家日用"),
+            Map.entry("11", "美食"),
+            Map.entry("12", "数码家电"),
+            Map.entry("13", "家电"),
+            Map.entry("14", "日用百货"),
+            Map.entry("15", "车品"),
+            Map.entry("16", "文体"),
+            Map.entry("17", "宠物")
+    );
+
     @Override
     protected Map<String, Object> buildSearchParams(CpsGoodsSearchRequest request, CpsVendorConfig config) {
         Map<String, Object> params = new LinkedHashMap<>();
-        params.put("q", request.getKeyword());
+        String effectiveKeyword = request.getKeyword();
+        String officialCat = null;
+        if (StringUtils.hasText(request.getCategoryId())) {
+            String trimmedCategory = request.getCategoryId().trim();
+            if (!"0".equals(trimmedCategory) && !"全部".equals(trimmedCategory)) {
+                String mappedCategoryKeyword = GENERIC_CATEGORY_KEYWORDS.get(trimmedCategory);
+                if (mappedCategoryKeyword != null) {
+                    if (isDefaultOrBlankKeyword(effectiveKeyword)) {
+                        effectiveKeyword = mappedCategoryKeyword;
+                    }
+                } else if (isOfficialTaobaoCatList(trimmedCategory)) {
+                    officialCat = trimmedCategory;
+                } else if (isDefaultOrBlankKeyword(effectiveKeyword)) {
+                    effectiveKeyword = trimmedCategory;
+                }
+            }
+        }
+        if (StringUtils.hasText(effectiveKeyword)) {
+            params.put("q", effectiveKeyword.trim());
+        }
         params.put("page_no", request.getPageNo());
         params.put("page_size", request.getPageSize());
         params.put("adzone_id", numericAdzone(StringUtils.hasText(request.getAdzoneId())
@@ -202,7 +242,7 @@ public class TaobaoOfficialVendorClient extends AbstractOfficialVendorClient imp
         params.put("biz_scene_id", "1");
         if (request.getHasCoupon() != null) params.put("has_coupon", request.getHasCoupon() == 1);
         if (request.getTmallOnly() != null) params.put("is_tmall", request.getTmallOnly());
-        if (request.getCategoryId() != null) params.put("cat", request.getCategoryId());
+        if (officialCat != null) params.put("cat", officialCat);
         if (request.getPriceLowerLimit() != null) params.put("start_price", request.getPriceLowerLimit());
         if (request.getPriceUpperLimit() != null) params.put("end_price", request.getPriceUpperLimit());
         if (request.getSortType() != null) {
@@ -216,6 +256,24 @@ public class TaobaoOfficialVendorClient extends AbstractOfficialVendorClient imp
             if (sort != null) params.put("sort", sort);
         }
         return params;
+    }
+
+    private boolean isDefaultOrBlankKeyword(String keyword) {
+        return !StringUtils.hasText(keyword) || DEFAULT_SQUARE_KEYWORD.equals(keyword.trim());
+    }
+
+    private boolean isOfficialTaobaoCatList(String categoryId) {
+        String[] parts = categoryId.split(",");
+        if (parts.length == 0 || parts.length > 10) {
+            return false;
+        }
+        for (String part : parts) {
+            String segment = part.trim();
+            if (!segment.matches("[1-9][0-9]*") || GENERIC_CATEGORY_KEYWORDS.containsKey(segment)) {
+                return false;
+            }
+        }
+        return true;
     }
 
     private String numericAdzone(String pid) {

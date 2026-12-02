@@ -120,14 +120,18 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
 
     public Map<String, Object> buildColumnSearchParams(CpsGoodsSearchRequest request) {
         Map<String, Object> params = new LinkedHashMap<>();
-        params.put("type", convertChannelType(request.getChannelCode()));
+        Integer columnType = resolveColumnType(request);
+        if (columnType != null) {
+            params.put("type", columnType);
+        }
         params.put("back", normalizeBackSize(resolveSearchPageSize(request)));
         params.put("min_id", resolveMinId(request));
         if (request.getSortType() != null) {
             params.put("sort", convertColumnSortType(request.getSortType()));
         }
-        if (hasText(request.getCategoryId()) && !"0".equals(request.getCategoryId())) {
-            params.put("cid", parseInteger(request.getCategoryId()));
+        Integer cid = parseCategoryId(request.getCategoryId());
+        if (cid != null && cid > 0) {
+            params.put("cid", cid);
         }
         if (request.getPriceLowerLimit() != null) {
             params.put("price_min", request.getPriceLowerLimit());
@@ -359,23 +363,97 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
 
     private boolean hasColumnSearchCondition(CpsGoodsSearchRequest request) {
         return hasText(request.getChannelCode())
-                || (hasText(request.getCategoryId()) && !"0".equals(request.getCategoryId()))
+                || parseCategoryId(request.getCategoryId()) != null
                 || request.getCouponAmountMin() != null
                 || request.getMinMonthSales() != null
                 || Boolean.TRUE.equals(request.getTmallOnly())
                 || Boolean.TRUE.equals(request.getBrandOnly());
     }
 
+    private Integer resolveColumnType(CpsGoodsSearchRequest request) {
+        if (request == null) {
+            return null;
+        }
+        if (hasText(request.getChannelCode())) {
+            return convertChannelType(request.getChannelCode());
+        }
+        if (Boolean.TRUE.equals(request.getBrandOnly())) {
+            return 8;
+        }
+        if (Boolean.TRUE.equals(request.getTmallOnly())) {
+            return 9;
+        }
+        if (Boolean.TRUE.equals(request.getPreSaleOnly())) {
+            return 7;
+        }
+        if (Boolean.TRUE.equals(request.getJuhuasuanOnly())) {
+            return 4;
+        }
+        if (Boolean.TRUE.equals(request.getTaoqianggouOnly())) {
+            return 5;
+        }
+        if (Boolean.TRUE.equals(request.getTchaoshiOnly())) {
+            return 11;
+        }
+        if (Boolean.TRUE.equals(request.getHaitaoOnly())) {
+            return 14;
+        }
+        if (Boolean.TRUE.equals(request.getFreeshipRemoteDistrict())) {
+            return 12;
+        }
+        return null;
+    }
+
     private Integer convertChannelType(String channelCode) {
         if (!hasText(channelCode)) {
-            return 1;
+            return null;
         }
-        return switch (channelCode) {
-            case "brand" -> 8;
-            case "presale" -> 7;
+        return switch (channelCode.trim().toLowerCase(Locale.ROOT)) {
+            case "hot", "today_new" -> 1;
+            case "nine_nine" -> 2;
+            case "juhuasuan" -> 4;
             case "flash" -> 5;
+            case "presale" -> 7;
+            case "brand" -> 8;
             case "tmall" -> 9;
-            default -> 1;
+            case "tchaoshi" -> 11;
+            case "freeship_remote" -> 12;
+            case "haitao" -> 14;
+            default -> null;
+        };
+    }
+
+    private Integer parseCategoryId(String categoryId) {
+        if (!hasText(categoryId)) {
+            return null;
+        }
+        String trimmed = categoryId.trim();
+        if ("0".equals(trimmed) || "全部".equals(trimmed)) {
+            return null;
+        }
+        Integer numeric = parseInteger(trimmed);
+        if (numeric != null) {
+            return numeric > 0 ? numeric : null;
+        }
+        return switch (trimmed) {
+            case "女装" -> 1;
+            case "男装" -> 2;
+            case "内衣" -> 3;
+            case "美妆" -> 4;
+            case "配饰" -> 5;
+            case "鞋品" -> 6;
+            case "箱包" -> 7;
+            case "儿童", "童装" -> 8;
+            case "母婴" -> 9;
+            case "居家", "居家日用" -> 10;
+            case "美食" -> 11;
+            case "数码", "数码家电" -> 12;
+            case "家电" -> 13;
+            case "其他" -> 14;
+            case "车品" -> 15;
+            case "文体" -> 16;
+            case "宠物" -> 17;
+            default -> null;
         };
     }
 

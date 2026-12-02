@@ -29,8 +29,7 @@ public class AiWriteGenerateReqVO {
     @InEnum(value = AiWriteTypeEnum.class, message = "写作场景必须是 {value}")
     private Integer type;
 
-    @Schema(description = "模型编号，必须是启用的对话模型", requiredMode = Schema.RequiredMode.REQUIRED, example = "1")
-    @NotNull(message = "模型不能为空")
+    @Schema(description = "模型编号，必须是启用的对话模型；为空时默认使用当前租户启用的首个对话模型", example = "1")
     private Long modelId;
 
     @Schema(description = "写作主题 / 要求 / 回复要点 / 补充说明（按场景）", example = "田忌赛马")

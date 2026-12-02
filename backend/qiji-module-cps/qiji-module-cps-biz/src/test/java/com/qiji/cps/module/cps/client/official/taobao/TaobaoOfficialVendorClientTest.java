@@ -171,6 +171,50 @@ class TaobaoOfficialVendorClientTest {
     }
 
     @Test
+    void categoryAdaptationMapsGenericCategoryIdsWithoutLeakingInvalidOfficialCat() {
+        var allCategoryReq = new CpsGoodsSearchRequest();
+        allCategoryReq.setKeyword("今日精选");
+        allCategoryReq.setCategoryId("0");
+        var allParams = client.buildSearchParams(allCategoryReq, config("123"));
+        assertEquals("今日精选", allParams.get("q"));
+        assertFalse(allParams.containsKey("cat"));
+
+        var beautyDefaultReq = new CpsGoodsSearchRequest();
+        beautyDefaultReq.setKeyword("今日精选");
+        beautyDefaultReq.setCategoryId("4");
+        var beautyDefaultParams = client.buildSearchParams(beautyDefaultReq, config("123"));
+        assertEquals("美妆", beautyDefaultParams.get("q"));
+        assertFalse(beautyDefaultParams.containsKey("cat"));
+
+        var beautyBlankKeywordReq = new CpsGoodsSearchRequest();
+        beautyBlankKeywordReq.setCategoryId("4");
+        var beautyBlankParams = client.buildSearchParams(beautyBlankKeywordReq, config("123"));
+        assertEquals("美妆", beautyBlankParams.get("q"));
+        assertFalse(beautyBlankParams.containsKey("cat"));
+
+        var beautyCustomKeywordReq = new CpsGoodsSearchRequest();
+        beautyCustomKeywordReq.setKeyword("口红");
+        beautyCustomKeywordReq.setCategoryId("4");
+        var beautyCustomParams = client.buildSearchParams(beautyCustomKeywordReq, config("123"));
+        assertEquals("口红", beautyCustomParams.get("q"));
+        assertFalse(beautyCustomParams.containsKey("cat"));
+
+        var labelCategoryReq = new CpsGoodsSearchRequest();
+        labelCategoryReq.setKeyword("今日精选");
+        labelCategoryReq.setCategoryId("居家日用");
+        var labelParams = client.buildSearchParams(labelCategoryReq, config("123"));
+        assertEquals("居家日用", labelParams.get("q"));
+        assertFalse(labelParams.containsKey("cat"));
+
+        var officialCatReq = new CpsGoodsSearchRequest();
+        officialCatReq.setKeyword("精华");
+        officialCatReq.setCategoryId("1801,50010788");
+        var officialCatParams = client.buildSearchParams(officialCatReq, config("123"));
+        assertEquals("精华", officialCatParams.get("q"));
+        assertEquals("1801,50010788", officialCatParams.get("cat"));
+    }
+
+    @Test
     void mapsUpgradeResponseWithoutInventingMissingPricesOrCommission() throws Exception {
         var response = mapper.readTree("""
                 {"tbk_dg_material_optional_upgrade_response":{"total_results":2,"result_list":{"map_data":[

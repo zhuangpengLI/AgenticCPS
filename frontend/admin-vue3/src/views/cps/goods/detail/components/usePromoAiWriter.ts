@@ -1,12 +1,28 @@
+import { ModelApi } from '@/api/ai/model/model'
 import { WriteApi, type WriteVO } from '@/api/ai/write'
-import { AiWriteOptionEnum, AiWriteTypeEnum } from '@/views/ai/utils/constants'
+import { AiModelTypeEnum, AiWriteOptionEnum, AiWriteTypeEnum } from '@/views/ai/utils/constants'
 
 export interface PromoAiWriteOptions {
   type?: AiWriteTypeEnum
+  modelId?: number
   prompt: string
   originalContent?: string
   sceneParams?: WriteVO['sceneParams']
   onDelta?: (delta: string, fullText: string) => void
+}
+
+const DEFAULT_MODEL_ERROR_MESSAGE = 'AI 生成服务暂时不可用，请检查默认对话模型配置'
+
+const resolveChatModelId = async (explicitModelId?: number): Promise<number> => {
+  if (explicitModelId) {
+    return explicitModelId
+  }
+  const models = await ModelApi.getModelSimpleList(AiModelTypeEnum.CHAT)
+  const defaultModelId = models[0]?.id
+  if (!defaultModelId) {
+    throw new Error('未检测到已启用的对话模型，请先在「AI 大模型 → 模型管理」配置并启用对话模型')
+  }
+  return defaultModelId
 }
 
 /**
@@ -27,26 +43,33 @@ export const usePromoAiWriter = () => {
 
   const run = async (options: PromoAiWriteOptions): Promise<string> => {
     stop()
-    abortController = new AbortController()
+    const currentController = new AbortController()
+    abortController = currentController
     generating.value = true
     let fullText = ''
     let failedMessage = ''
 
-    const payload: WriteVO = {
-      type: options.type ?? AiWriteTypeEnum.GENERAL,
-      prompt: options.prompt,
-      originalContent: options.originalContent || '',
-      length: AiWriteOptionEnum.AUTO,
-      format: AiWriteOptionEnum.AUTO,
-      tone: AiWriteOptionEnum.AUTO,
-      language: AiWriteOptionEnum.AUTO,
-      sceneParams: options.sceneParams
-    }
-
     try {
+      const modelId = await resolveChatModelId(options.modelId)
+      if (currentController.signal.aborted) {
+        return ''
+      }
+
+      const payload: WriteVO = {
+        type: options.type ?? AiWriteTypeEnum.GENERAL,
+        modelId,
+        prompt: options.prompt,
+        originalContent: options.originalContent || '',
+        length: AiWriteOptionEnum.AUTO,
+        format: AiWriteOptionEnum.AUTO,
+        tone: AiWriteOptionEnum.AUTO,
+        language: AiWriteOptionEnum.AUTO,
+        sceneParams: options.sceneParams
+      }
+
       await WriteApi.writeStream({
         data: payload,
-        ctrl: abortController,
+        ctrl: currentController,
         onMessage: (res) => {
           if (!res?.data) return
           try {
@@ -70,18 +93,24 @@ export const usePromoAiWriter = () => {
           generating.value = false
         },
         onError: (err) => {
-          if (generating.value) {
-            failedMessage = 'AI 生成服务暂时不可用，请检查默认对话模型配置'
+          if (generating.value && !failedMessage) {
+            failedMessage =
+              err instanceof Error && err.message ? err.message : DEFAULT_MODEL_ERROR_MESSAGE
           }
           stop()
           throw err
         }
       })
-    } catch {
-      // handled below
+    } catch (err) {
+      if (!failedMessage && !currentController.signal.aborted) {
+        failedMessage =
+          err instanceof Error && err.message ? err.message : DEFAULT_MODEL_ERROR_MESSAGE
+      }
     } finally {
       generating.value = false
-      abortController = undefined
+      if (abortController === currentController) {
+        abortController = undefined
+      }
     }
 
     if (failedMessage) {

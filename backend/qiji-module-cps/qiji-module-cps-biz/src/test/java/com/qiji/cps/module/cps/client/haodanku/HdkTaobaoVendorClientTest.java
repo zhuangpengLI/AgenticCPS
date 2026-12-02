@@ -10,6 +10,8 @@ import org.junit.jupiter.api.Test;
 import java.util.Map;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 class HdkTaobaoVendorClientTest {
 
@@ -108,5 +110,52 @@ class HdkTaobaoVendorClientTest {
         assertEquals("6", result.getList().get(5).getGoodsId());
         assertEquals(6, result.getPageSize());
         assertEquals(1, result.getPageNo());
+    }
+
+    @Test
+    @DisplayName("纯大类筛选不应强行传递 type=1（今日上新），应拉取该类目全量栏目商品")
+    void categoryBrowseWithoutChannelShouldNotForceTodayNewType() {
+        HdkTaobaoVendorClient client = new HdkTaobaoVendorClient();
+
+        CpsGoodsSearchRequest request = new CpsGoodsSearchRequest();
+        request.setKeyword("今日精选");
+        request.setCategoryId("4");
+        request.setPageNo(1);
+        request.setPageSize(20);
+
+        Map<String, Object> params = client.buildColumnSearchParams(request);
+        assertEquals(4, params.get("cid"));
+        assertFalse(params.containsKey("type"));
+        assertNull(params.get("type"));
+
+        CpsGoodsSearchRequest labelRequest = new CpsGoodsSearchRequest();
+        labelRequest.setCategoryId("美妆");
+        labelRequest.setPageNo(1);
+        labelRequest.setPageSize(20);
+
+        Map<String, Object> labelParams = client.buildColumnSearchParams(labelRequest);
+        assertEquals(4, labelParams.get("cid"));
+        assertFalse(labelParams.containsKey("type"));
+    }
+
+    @Test
+    @DisplayName("显式指定频道或品牌筛选时仍应映射对应的好单库 type")
+    void explicitChannelOrBrandFilterShouldMapColumnType() {
+        HdkTaobaoVendorClient client = new HdkTaobaoVendorClient();
+
+        CpsGoodsSearchRequest hotRequest = new CpsGoodsSearchRequest();
+        hotRequest.setCategoryId("4");
+        hotRequest.setChannelCode("hot");
+        assertEquals(1, client.buildColumnSearchParams(hotRequest).get("type"));
+
+        CpsGoodsSearchRequest brandOnlyRequest = new CpsGoodsSearchRequest();
+        brandOnlyRequest.setCategoryId("4");
+        brandOnlyRequest.setBrandOnly(true);
+        assertEquals(8, client.buildColumnSearchParams(brandOnlyRequest).get("type"));
+
+        CpsGoodsSearchRequest unknownChannelRequest = new CpsGoodsSearchRequest();
+        unknownChannelRequest.setCategoryId("4");
+        unknownChannelRequest.setChannelCode("unknown_channel");
+        assertFalse(client.buildColumnSearchParams(unknownChannelRequest).containsKey("type"));
     }
 }

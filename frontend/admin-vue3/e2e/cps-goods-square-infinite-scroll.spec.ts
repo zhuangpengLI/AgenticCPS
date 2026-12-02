@@ -245,4 +245,100 @@ test.describe('CPS Goods Square infinite scroll', () => {
     await expect(page.getByTestId('goods-square-load-more')).toContainText('已加载全部 4 个商品')
     expect(searchRequests[2]).toEqual({ pageNo: '1', pageId: null, keyword: '洗衣液' })
   })
+
+  test('preserves previous page vendor route summary when append page returns empty list', async ({
+    page
+  }) => {
+    await mockAdminBootstrap(page)
+
+    await page.route('**/admin-api/cps/goods-square/**', (route) => {
+      const url = new URL(route.request().url())
+      const path = url.pathname
+      if (path.endsWith('/meta')) {
+        return route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify(
+            ok({
+              platformCode: 'taobao',
+              vendorCode: 'official',
+              metaSource: 'default',
+              usingVendorMeta: false,
+              taobaoSelectionSupported: false,
+              activities: [],
+              hotKeywords: [],
+              categories: [
+                { value: '0', label: '全部' },
+                { value: '4', label: '美妆' }
+              ],
+              sortOptions: [],
+              filterOptions: []
+            })
+          )
+        })
+      }
+      if (path.endsWith('/hot-keywords')) {
+        return route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify(ok([]))
+        })
+      }
+      if (path.endsWith('/search')) {
+        const pageNo = url.searchParams.get('pageNo')
+        if (pageNo === '1') {
+          return route.fulfill({
+            contentType: 'application/json',
+            body: JSON.stringify(
+              ok({
+                list: makeGoods(1, 19, 'MZ'),
+                total: 19,
+                nextPageId: '20',
+                pageNo: 1,
+                pageSize: 20,
+                requestedVendorCode: 'official',
+                actualVendorCode: 'haodanku',
+                routeMode: 'AUTO',
+                fallbackUsed: true
+              })
+            )
+          })
+        }
+        return route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify(
+            ok({
+              list: [],
+              total: 0,
+              pageNo: Number(pageNo),
+              pageSize: 20,
+              requestedVendorCode: 'official',
+              actualVendorCode: 'official',
+              routeMode: 'AUTO',
+              fallbackUsed: false
+            })
+          )
+        })
+      }
+      return route.fulfill({ contentType: 'application/json', body: JSON.stringify(ok([])) })
+    })
+
+    await page.setViewportSize({ width: 1280, height: 760 })
+    await page.goto('/cps-ops/goods/square')
+
+    const cards = page.locator('.goods-card')
+    await expect(cards).toHaveCount(19)
+    await expect(page.locator('.result-summary')).toContainText('实际执行：好单库（自动回退）')
+
+    await page.evaluate(() => {
+      const wrap = document.querySelector('.v-layout-content-scrollbar .el-scrollbar__wrap')
+      if (wrap) {
+        wrap.scrollTop = wrap.scrollHeight
+        wrap.dispatchEvent(new Event('scroll'))
+      } else {
+        window.scrollTo(0, document.body.scrollHeight)
+      }
+    })
+
+    await expect(page.getByTestId('goods-square-load-more')).toContainText('已加载全部 19 个商品')
+    await expect(page.locator('.result-summary')).toContainText('实际执行：好单库（自动回退）')
+  })
 })

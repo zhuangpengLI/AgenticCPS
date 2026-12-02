@@ -1042,13 +1042,15 @@ const getGoodsList = async (seqOverride?: number, options?: { append?: boolean }
       previousCursor
     )
     nextPageId.value = hasMore.value ? normalizeNextPageId(data.nextPageId) : undefined
-    lastSearchMeta.value = {
-      platformCode: snapshot.platformCode,
-      requestedVendorCode: data.requestedVendorCode ?? snapshot.vendorCode,
-      actualVendorCode: data.actualVendorCode,
-      routeMode: data.routeMode || (useTheme ? 'LOCAL_THEME' : snapshot.vendorCode ? 'STRICT' : 'AUTO'),
-      fallbackUsed: data.fallbackUsed,
-      fallbackReason: data.fallbackReason
+    if (!append || incoming.length > 0) {
+      lastSearchMeta.value = {
+        platformCode: snapshot.platformCode,
+        requestedVendorCode: data.requestedVendorCode ?? snapshot.vendorCode,
+        actualVendorCode: data.actualVendorCode,
+        routeMode: data.routeMode || (useTheme ? 'LOCAL_THEME' : snapshot.vendorCode ? 'STRICT' : 'AUTO'),
+        fallbackUsed: data.fallbackUsed,
+        fallbackReason: data.fallbackReason
+      }
     }
   } catch (error) {
     if (append) {
