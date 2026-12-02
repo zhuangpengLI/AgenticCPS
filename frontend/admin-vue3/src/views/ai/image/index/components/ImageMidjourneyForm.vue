@@ -583,5 +583,20 @@ const setValues = (image: ImageVO) => {
   }
 }
 
-defineExpose({ setValues })
+/** 接收来自 CPS 商品详情/推广工作台的图生图草稿 */
+const applyDraft = (draft: {
+  prompt?: string
+  negativePrompt?: string
+  referenceImageUrls?: string[]
+}) => {
+  const refs = (draft.referenceImageUrls || []).filter(Boolean)
+  mode.value = refs.length > 0 ? AiImageModeEnum.MIDJOURNEY_IMAGE : AiImageModeEnum.MIDJOURNEY_IMAGINE
+  const data = buildInitialFormData()
+  data.prompt = (draft.prompt || '').slice(0, PROMPT_MAX)
+  data.negativePrompt = (draft.negativePrompt || '').slice(0, NEGATIVE_PROMPT_MAX)
+  data.referenceImageUrls = refs.slice(0, 5)
+  formData.value = data
+}
+
+defineExpose({ setValues, applyDraft })
 </script>

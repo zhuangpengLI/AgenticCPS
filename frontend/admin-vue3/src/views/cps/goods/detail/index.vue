@@ -100,43 +100,74 @@
         @pull-price="handleManualPullPrice"
       />
 
-      <section class="promotion-panel">
-        <div class="section-title">推广模板</div>
-        <el-tabs v-model="activeTemplate">
-          <el-tab-pane label="社群推广" name="community">
-            <div class="template-box">{{ communityCopy }}</div>
-          </el-tab-pane>
-          <el-tab-pane label="朋友圈推广" name="moments">
-            <div class="template-box">{{ momentsCopy }}</div>
-          </el-tab-pane>
-          <el-tab-pane label="长图推广" name="poster">
-            <div class="template-box">{{ posterCopy }}</div>
-          </el-tab-pane>
-        </el-tabs>
-        <div class="template-actions">
-          <el-button @click="copyTemplate">
-            <Icon icon="ep:document-copy" class="mr-5px" /> 复制文案
-          </el-button>
-          <el-button type="primary" :disabled="!goods" @click="openLinkDialog">
-            <Icon icon="ep:connection" class="mr-5px" /> 生成推广内容
-          </el-button>
-        </div>
-      </section>
+      <GoodsPromoWorkbench
+        ref="promoWorkbenchRef"
+        :goods="goods"
+        :material-images="materialImages"
+        :external-promotions="externalPromotions"
+        :adzone-options="adzoneOptions"
+        :adzone-loading="adzoneLoading"
+        v-model:selected-adzone-id="selectedAdzoneId"
+        :link-result="linkResult"
+        :link-loading="linkLoading"
+        @request-link="handleWorkbenchRequestLink"
+        @open-link-dialog="openLinkDialog"
+        @add-material="handleAddMaterialImage"
+      />
 
       <section class="content-grid">
         <div class="material-panel">
-          <div class="section-title">图片素材</div>
-          <div class="material-grid">
-            <button
-              v-for="item in imageMaterials"
-              :key="item.label"
-              type="button"
-              class="material-item"
-              @click="previewImage(item.url)"
+          <div class="material-panel-head">
+            <div class="section-title">图片素材（支持 AI 详情优化）</div>
+            <el-button
+              v-if="goods?.mainPic"
+              size="small"
+              type="primary"
+              plain
+              @click="openMaterialAiOptimize(goods.mainPic, '商品主图')"
             >
-              <el-image v-if="item.url" :src="item.url" fit="cover" />
-              <span>{{ item.label }}</span>
-            </button>
+              <Icon icon="ep:magic-stick" class="mr-4px" /> AI 优化主图
+            </el-button>
+          </div>
+          <div class="material-grid">
+            <div v-for="item in materialImages" :key="item.id" class="material-card">
+              <div class="material-thumb-wrap" @click="previewImage(item.url)">
+                <el-image v-if="item.url" :src="item.url" fit="cover" class="material-thumb-img" />
+                <span class="material-source-badge" :class="item.source">
+                  {{ item.source === 'ai' ? 'AI 优化' : item.source === 'upload' ? '本地上传' : '商品原图' }}
+                </span>
+              </div>
+              <div class="material-card-body">
+                <div class="material-label" :title="item.label">{{ item.label }}</div>
+                <div class="material-card-actions">
+                  <el-button
+                    link
+                    type="primary"
+                    size="small"
+                    @click="openMaterialAiOptimize(item.url, item.label)"
+                  >
+                    AI 优化此图
+                  </el-button>
+                  <el-button
+                    link
+                    type="warning"
+                    size="small"
+                    @click="jumpMaterialToAiImage(item.url, item.label)"
+                  >
+                    工作台精修
+                  </el-button>
+                  <el-button
+                    v-if="item.source !== 'goods'"
+                    link
+                    type="danger"
+                    size="small"
+                    @click="removeMaterialImage(item.id)"
+                  >
+                    移除
+                  </el-button>
+                </div>
+              </div>
+            </div>
           </div>
         </div>
 
@@ -237,13 +268,22 @@ import DefaultAttributionMemberBanner from '@/views/cps/components/DefaultAttrib
 import { VENDOR_CODE_OPTIONS } from '@/api/cps/apiVendor'
 import {
   CpsGoodsSquareApi,
+  type CpsGoodsExternalHistoryPromotionVO,
   type CpsGoodsSquareGoodsVO,
   type CpsGoodsSquareLinkReqVO,
   type CpsGoodsSquareLinkRespVO
 } from '@/api/cps/goodsSquare'
 import { CpsPlatformApi, type CpsPlatformVO } from '@/api/cps/platform'
 import { CpsSelectionThemeApi, type CpsGoodsPriceTrendVO } from '@/api/cps/selectionTheme'
+import { saveAiHandoffDraft } from '@/utils/aiHandoffDraft'
 import GoodsHistoryTrendPanel from './components/GoodsHistoryTrendPanel.vue'
+import GoodsPromoWorkbench from './components/GoodsPromoWorkbench.vue'
+import {
+  IMAGE_OPTIMIZE_PRESETS,
+  loadGoodsAiMaterialImages,
+  saveGoodsAiMaterialImages,
+  type PromoMaterialImage
+} from './components/promoTemplates'
 
 defineOptions({ name: 'CpsGoodsSquareDetail' })
 
@@ -260,11 +300,14 @@ const linkVisible = ref(false)
 const linkLoading = ref(false)
 const previewVisible = ref(false)
 const previewUrl = ref('')
-const activeTemplate = ref('community')
+const promoWorkbenchRef = ref<InstanceType<typeof GoodsPromoWorkbench>>()
 const goods = ref<CpsGoodsSquareGoodsVO>()
 const similarGoods = ref<CpsGoodsSquareGoodsVO[]>([])
 const platformOptions = ref<CpsPlatformVO[]>([])
 const adzoneOptions = ref<CpsAdzoneVO[]>([])
+const selectedAdzoneId = ref<string>()
+const externalPromotions = ref<CpsGoodsExternalHistoryPromotionVO[]>([])
+const customMaterialImages = ref<PromoMaterialImage[]>([])
 const linkResult = ref<CpsGoodsSquareLinkRespVO>()
 const priceTrend = ref<CpsGoodsPriceTrendVO | null>(null)
 const priceTrackSwitch = ref(0)
@@ -377,34 +420,23 @@ const trendItems = computed(() => {
     { label: '券额力度', value: formatMoney(coupon), percent: `${Math.min(100, Math.max(8, coupon * 4))}%` }
   ]
 })
-const imageMaterials = computed(() => {
-  const imageUrl = goods.value?.mainPic || ''
-  return [
-    { label: '商品主图', url: imageUrl },
-    { label: '社群素材', url: imageUrl },
-    { label: '朋友圈素材', url: imageUrl },
-    { label: '长图封面', url: imageUrl }
-  ].filter((item) => item.url)
-})
-const communityCopy = computed(() => {
-  if (!goods.value) return ''
-  return `【${goods.value.title}】券后 ${formatMoney(goods.value.actualPrice)}，券 ${formatMoney(goods.value.couponPrice)}，预估佣金 ${formatMoney(goods.value.commissionAmount)}。${goods.value.sellingPoint || '适合社群快速推荐。'}`
-})
-const momentsCopy = computed(() => {
-  if (!goods.value) return ''
-  return `${goods.value.title}\n券后价 ${formatMoney(goods.value.actualPrice)}｜月销 ${formatCount(goods.value.monthSales)}｜${couponText.value}`
-})
-const posterCopy = computed(() => {
-  if (!goods.value) return ''
-  return `${goods.value.title}\n到手价 ${formatMoney(goods.value.actualPrice)}\n佣金率 ${formatPercent(goods.value.commissionRate)}`
-})
-const activeCopy = computed(() => {
-  const copyMap: Record<string, string> = {
-    community: communityCopy.value,
-    moments: momentsCopy.value,
-    poster: posterCopy.value
+const materialImages = computed<PromoMaterialImage[]>(() => {
+  const base: PromoMaterialImage[] = []
+  if (goods.value?.mainPic) {
+    base.push({
+      id: `goods_main_${goods.value.goodsId}`,
+      label: '商品主图',
+      url: goods.value.mainPic,
+      source: 'goods'
+    })
   }
-  return copyMap[activeTemplate.value] || communityCopy.value
+  const seen = new Set(base.map((item) => item.url))
+  const extras = customMaterialImages.value.filter((item) => {
+    if (!item.url || seen.has(item.url)) return false
+    seen.add(item.url)
+    return true
+  })
+  return [...base, ...extras]
 })
 const linkRows = computed(() => [
   { label: '短链', value: linkResult.value?.shortUrl || '' },
@@ -509,18 +541,19 @@ const switchGoods = async (item: CpsGoodsSquareGoodsVO) => {
 
 const openLinkDialog = async () => {
   if (!goods.value) return
-  linkResult.value = undefined
   Object.assign(linkForm, {
     platformCode: goods.value.platformCode,
     goodsId: goods.value.goodsId,
     goodsSign: goods.value.goodsSign,
-    adzoneId: undefined,
+    adzoneId: selectedAdzoneId.value,
     vendorCode: effectiveVendorCode.value,
     title: goods.value.title,
     originalContent: goods.value.itemLink || goods.value.goodsId
   })
   linkVisible.value = true
-  await loadAdzoneOptions(goods.value.platformCode)
+  if (adzoneOptions.value.length === 0) {
+    await loadAdzoneOptions(goods.value.platformCode)
+  }
   nextTick(() => linkFormRef.value?.clearValidate())
 }
 
@@ -528,12 +561,35 @@ const handleGenerateLink = async () => {
   await linkFormRef.value?.validate()
   linkLoading.value = true
   try {
+    selectedAdzoneId.value = linkForm.adzoneId
     linkResult.value = await CpsGoodsSquareApi.generateLink(linkForm)
     if (linkResult.value.linkStatus === 'SUCCESS') {
       message.success('转链成功')
     } else {
       message.warning(linkResult.value.linkMessage || '转链失败')
     }
+  } finally {
+    linkLoading.value = false
+  }
+}
+
+const handleWorkbenchRequestLink = async (callback?: (result?: CpsGoodsSquareLinkRespVO) => void) => {
+  if (!goods.value) return
+  linkLoading.value = true
+  try {
+    const req: CpsGoodsSquareLinkReqVO = {
+      platformCode: goods.value.platformCode,
+      goodsId: goods.value.goodsId,
+      goodsSign: goods.value.goodsSign,
+      adzoneId: selectedAdzoneId.value,
+      vendorCode: effectiveVendorCode.value,
+      title: goods.value.title,
+      originalContent: goods.value.itemLink || goods.value.goodsId
+    }
+    linkResult.value = await CpsGoodsSquareApi.generateLink(req)
+    callback?.(linkResult.value)
+  } catch {
+    callback?.(linkResult.value)
   } finally {
     linkLoading.value = false
   }
@@ -548,18 +604,95 @@ const loadPlatformOptions = async () => {
 }
 
 const loadAdzoneOptions = async (platformCode: string) => {
+  if (!platformCode) return
   adzoneLoading.value = true
   try {
     adzoneOptions.value = await CpsAdzoneApi.getAdzoneListByPlatform(platformCode)
+    if (!selectedAdzoneId.value) {
+      const def = adzoneOptions.value.find((item) => item.isDefault === 1) || adzoneOptions.value[0]
+      selectedAdzoneId.value = def?.adzoneId
+    }
+  } catch {
+    adzoneOptions.value = []
   } finally {
     adzoneLoading.value = false
   }
 }
 
-const copyTemplate = async () => {
-  if (!activeCopy.value) return
-  await copy(activeCopy.value)
-  message.success('复制成功')
+const loadExternalPromotions = async (seq: number) => {
+  const platform = goods.value?.platformCode || routePlatformCode.value
+  const goodsId = goods.value?.goodsId || routeGoodsId.value
+  if (!goodsId || !platform || !['taobao', 'tmall'].includes(platform.toLowerCase())) {
+    externalPromotions.value = []
+    return
+  }
+  try {
+    const resp = await CpsGoodsSquareApi.getExternalHistory({
+      platformCode: platform,
+      goodsId
+    })
+    if (seq !== detailLoadSeq) return
+    externalPromotions.value = resp?.promotionList || []
+  } catch {
+    if (seq === detailLoadSeq) {
+      externalPromotions.value = []
+    }
+  }
+}
+
+const handleAddMaterialImage = (payload: {
+  url: string
+  label: string
+  source: 'ai' | 'upload'
+  presetLabel?: string
+}) => {
+  if (!payload.url) return
+  if (customMaterialImages.value.some((item) => item.url === payload.url)) return
+  const next: PromoMaterialImage = {
+    id: `${payload.source}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+    label: payload.label,
+    url: payload.url,
+    source: payload.source,
+    presetLabel: payload.presetLabel,
+    createdAt: Date.now()
+  }
+  customMaterialImages.value = [next, ...customMaterialImages.value]
+  saveGoodsAiMaterialImages(
+    goods.value?.platformCode || routePlatformCode.value,
+    goods.value?.goodsId || routeGoodsId.value,
+    customMaterialImages.value
+  )
+}
+
+const removeMaterialImage = (id: string) => {
+  customMaterialImages.value = customMaterialImages.value.filter((item) => item.id !== id)
+  saveGoodsAiMaterialImages(
+    goods.value?.platformCode || routePlatformCode.value,
+    goods.value?.goodsId || routeGoodsId.value,
+    customMaterialImages.value
+  )
+}
+
+const openMaterialAiOptimize = (url: string, label: string) => {
+  promoWorkbenchRef.value?.openImageOptimizeDialog({ url, label })
+}
+
+const jumpMaterialToAiImage = (url: string, label: string) => {
+  const defaultPreset = IMAGE_OPTIMIZE_PRESETS[0]
+  const draftKey = saveAiHandoffDraft({
+    target: 'image',
+    scene: 'cps_image_optimize',
+    prompt: defaultPreset.buildPrompt(goods.value),
+    negativePrompt: defaultPreset.negativePrompt,
+    referenceImageUrls: url ? [url] : [],
+    presetCode: defaultPreset.code,
+    presetLabel: `${label} · ${defaultPreset.label}`,
+    goodsTitle: goods.value?.title
+  })
+  router.push({
+    path: '/ai/image',
+    query: { draftKey, scene: 'cps_image_optimize' }
+  })
 }
 
 const handleCopy = async (text?: string) => {
@@ -633,10 +766,21 @@ const reloadDetailPage = async () => {
   const seq = ++detailLoadSeq
   linkResult.value = undefined
   linkVisible.value = false
+  selectedAdzoneId.value = undefined
+  externalPromotions.value = []
   similarGoods.value = []
   await loadGoods(seq)
   if (seq !== detailLoadSeq) return
-  await Promise.allSettled([loadSimilarGoods(seq), loadPriceTrend()])
+  customMaterialImages.value = loadGoodsAiMaterialImages(
+    goods.value?.platformCode || routePlatformCode.value,
+    goods.value?.goodsId || routeGoodsId.value
+  )
+  await Promise.allSettled([
+    loadSimilarGoods(seq),
+    loadPriceTrend(),
+    loadAdzoneOptions(goods.value?.platformCode || routePlatformCode.value),
+    loadExternalPromotions(seq)
+  ])
 }
 
 watch(routeIdentityKey, (nextKey, prevKey) => {
@@ -902,38 +1046,85 @@ onMounted(async () => {
   padding: 16px 18px;
 }
 
+.material-panel-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
 .material-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(132px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(168px, 1fr));
   gap: 12px;
   margin-top: 14px;
 }
 
-.material-item,
 .similar-item,
 .detail-entry {
   cursor: pointer;
 }
 
-.material-item {
-  padding: 0;
+.material-card {
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
   background: #fff;
   border: 1px solid var(--el-border-color-light);
   border-radius: 8px;
-  text-align: left;
 }
 
-.material-item :deep(.el-image) {
+.material-thumb-wrap {
+  position: relative;
+  cursor: pointer;
+}
+
+.material-thumb-img {
+  display: block;
   width: 100%;
   aspect-ratio: 1 / 1;
 }
 
-.material-item span {
-  display: block;
+.material-source-badge {
+  position: absolute;
+  top: 6px;
+  left: 6px;
+  padding: 2px 7px;
+  color: #fff;
+  font-size: 10px;
+  font-weight: 700;
+  background: rgb(15 23 42 / 72%);
+  border-radius: 999px;
+}
+
+.material-source-badge.ai {
+  background: linear-gradient(135deg, #2563eb, #7c3aed);
+}
+
+.material-source-badge.upload {
+  background: #0d9488;
+}
+
+.material-card-body {
   padding: 8px 10px;
-  color: #475569;
+}
+
+.material-label {
+  overflow: hidden;
+  color: #334155;
   font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.material-card-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 6px;
 }
 
 .similar-list {

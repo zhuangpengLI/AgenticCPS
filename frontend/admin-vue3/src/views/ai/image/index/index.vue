@@ -14,6 +14,16 @@
         <div class="mt-4px text-12px text-[var(--el-text-color-secondary)]">
           选择模型后，表单按模型能力显示可用的参数
         </div>
+        <el-alert
+          v-if="incomingImageDraft"
+          type="info"
+          show-icon
+          closable
+          class="mt-10px"
+          :title="`已带入商品图优化草稿：${incomingImageDraft.presetLabel || '电商精修'}`"
+          :description="incomingImageDraft.goodsTitle || '已预填参考图与提示词，可直接调整参数后生成'"
+          @close="incomingImageDraft = null"
+        />
       </div>
       <el-form label-position="top">
         <el-form-item label="模型">
@@ -97,11 +107,17 @@ import {
 import ImageDrawForm from './components/ImageDrawForm.vue'
 import ImageMidjourneyForm from './components/ImageMidjourneyForm.vue'
 import ImageWorks from './components/ImageWorks.vue'
+import {
+  extractRouteQueryString,
+  readAiHandoffDraft,
+  type AiImageHandoffDraft
+} from '@/utils/aiHandoffDraft'
 
 /** AI 绘图：统一创作工作台 */
 defineOptions({ name: 'AiImage' })
 
 const message = useMessage() // 消息弹窗
+const route = useRoute()
 
 interface ModelItem {
   model: ModelVO
@@ -224,8 +240,76 @@ const loadModels = async () => {
   }
 }
 
+const incomingImageDraft = ref<AiImageHandoffDraft | null>(null)
+const appliedImageDraftKey = ref('')
+
+const applyIncomingImageDraft = async () => {
+  if (!modelsLoaded.value) return
+  const draftKey = extractRouteQueryString(route.query.draftKey)
+  const directImageUrl = extractRouteQueryString(route.query.imageUrl)
+  const directPrompt = extractRouteQueryString(route.query.prompt)
+  const directPreset = extractRouteQueryString(route.query.preset)
+  const dedupeKey =
+    draftKey || (directImageUrl || directPrompt ? `direct:${directImageUrl || ''}:${directPrompt || ''}` : '')
+  if (!dedupeKey || dedupeKey === appliedImageDraftKey.value) return
+
+  let draft: AiImageHandoffDraft | null = null
+  if (draftKey) {
+    draft = readAiHandoffDraft<AiImageHandoffDraft>(draftKey, 'image')
+  }
+  if (!draft && (directImageUrl || directPrompt)) {
+    draft = {
+      target: 'image',
+      scene: 'cps_image_optimize',
+      prompt: directPrompt || '',
+      referenceImageUrls: directImageUrl ? [directImageUrl] : [],
+      presetLabel: directPreset || '商品图优化'
+    }
+  }
+  if (!draft) return
+
+  appliedImageDraftKey.value = dedupeKey
+  incomingImageDraft.value = draft
+
+  if (draft.referenceImageUrls?.length) {
+    const refCapable =
+      models.value.find((item) => {
+        if (item.disabledReason) return false
+        if (item.model.platform === AiImagePlatformEnum.MIDJOURNEY) return false
+        const cap = getImageModelCapability(item.model.platform, item.model.model)
+        return Boolean(cap && cap.reference.max > 0)
+      }) ||
+      models.value.find(
+        (item) => !item.disabledReason && item.model.platform === AiImagePlatformEnum.MIDJOURNEY
+      )
+    if (refCapable) {
+      modelId.value = refCapable.model.id
+    }
+  }
+
+  await nextTick()
+  if (isMidjourney.value) {
+    midjourneyFormRef.value?.applyDraft(draft)
+  } else {
+    drawFormRef.value?.applyDraft(draft)
+  }
+  message.success('已带入商品参考图与优化提示词')
+}
+
 /** 初始化 */
-onMounted(() => {
-  loadModels()
+onMounted(async () => {
+  await loadModels()
+  await applyIncomingImageDraft()
 })
+
+onActivated(() => {
+  void applyIncomingImageDraft()
+})
+
+watch(
+  () => [route.query.draftKey, route.query.imageUrl, route.query.prompt],
+  () => {
+    void applyIncomingImageDraft()
+  }
+)
 </script>

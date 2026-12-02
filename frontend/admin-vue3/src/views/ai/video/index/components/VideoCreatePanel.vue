@@ -169,6 +169,7 @@ import {
   getVideoModelCapability,
   isVideoModelOfType
 } from '@/views/ai/utils/video'
+import type { AiVideoHandoffDraft } from '@/utils/aiHandoffDraft'
 import VideoModelSelect from './VideoModelSelect.vue'
 import VideoParamsForm from './VideoParamsForm.vue'
 
@@ -390,11 +391,72 @@ const applySame = (video: VideoVO) => {
   inputs.audio = ''
   inputs.video = ''
 }
-defineExpose({ applySame })
+const modelsReady = ref(false)
+const pendingDraft = ref<AiVideoHandoffDraft | null>(null)
+
+/** 接收来自 CPS 商品推广工作台的短视频草稿（提示词 + 参考图 + 9:16） */
+const applyDraft = (draft: AiVideoHandoffDraft) => {
+  if (!modelsReady.value) {
+    pendingDraft.value = draft
+    return
+  }
+  formData.type = AiVideoTypeEnum.GENERATE
+  const hasRefImage = Boolean(draft.referenceImageUrl)
+  const candidates = typeModels.value
+  let targetModel = candidates[0]
+  if (hasRefImage) {
+    const imgModel = candidates.find((item) => {
+      const cap = getVideoModelCapability(item.platform, item.model)
+      return (
+        cap.modes.includes(AiVideoModeEnum.IMAGE) ||
+        cap.modes.includes(AiVideoModeEnum.REFERENCE)
+      )
+    })
+    if (imgModel) {
+      targetModel = imgModel
+    }
+  }
+  if (targetModel) {
+    formData.modelId = targetModel.id
+    handleModelChange()
+  }
+
+  const modes = capability.value.modes
+  if (hasRefImage && modes.includes(AiVideoModeEnum.IMAGE)) {
+    formData.mode = AiVideoModeEnum.IMAGE
+    inputs.first_frame = draft.referenceImageUrl || ''
+    inputs.reference_image = []
+  } else if (hasRefImage && modes.includes(AiVideoModeEnum.REFERENCE)) {
+    formData.mode = AiVideoModeEnum.REFERENCE
+    inputs.reference_image = draft.referenceImageUrl ? [draft.referenceImageUrl] : []
+    inputs.first_frame = ''
+  } else if (modes.includes(AiVideoModeEnum.TEXT)) {
+    formData.mode = AiVideoModeEnum.TEXT
+  }
+
+  formData.prompt = (draft.prompt || '').slice(0, 2000)
+  handleModeChange()
+
+  if (draft.ratio && capability.value.ratios.includes(draft.ratio)) {
+    formData.ratio = draft.ratio
+  }
+  if (draft.duration && capability.value.durations.includes(draft.duration)) {
+    formData.duration = draft.duration
+  }
+  handleModeChange()
+}
+
+defineExpose({ applySame, applyDraft })
 
 /** 初始化：加载视频模型 */
 onMounted(async () => {
   allModels.value = await ModelApi.getModelSimpleList(AiModelTypeEnum.VIDEO)
+  modelsReady.value = true
   handleTypeChange()
+  if (pendingDraft.value) {
+    const draft = pendingDraft.value
+    pendingDraft.value = null
+    applyDraft(draft)
+  }
 })
 </script>

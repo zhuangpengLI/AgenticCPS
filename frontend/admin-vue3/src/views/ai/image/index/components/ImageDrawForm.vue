@@ -225,6 +225,7 @@ import {
   getSizeRatio,
   parseSize
 } from '../../constants/imageCapabilities'
+import type { AiImageHandoffDraft } from '@/utils/aiHandoffDraft'
 
 defineOptions({ name: 'AiImageDrawForm' })
 
@@ -392,5 +393,19 @@ const setValues = (image: ImageVO) => {
   formData.value = data
 }
 
-defineExpose({ setValues })
+/** 接收来自 CPS 商品详情/推广工作台的图生图优化草稿 */
+const applyDraft = (draft: AiImageHandoffDraft) => {
+  const capability = props.capability
+  const data = buildInitialFormData()
+  data.prompt = (draft.prompt || '').slice(0, capability.promptMax)
+  if (capability.negativePrompt && draft.negativePrompt) {
+    data.negativePrompt = draft.negativePrompt.slice(0, NEGATIVE_PROMPT_MAX)
+  }
+  if (capability.reference.max > 0 && draft.referenceImageUrls?.length) {
+    data.referenceImageUrls = draft.referenceImageUrls.slice(0, capability.reference.max)
+  }
+  formData.value = data
+}
+
+defineExpose({ setValues, applyDraft })
 </script>

@@ -99,6 +99,11 @@
 import { getIntDictOptions, DICT_TYPE } from '@/utils/dict'
 import { VideoApi, VideoVO } from '@/api/ai/video'
 import { isAiVideoRunning } from '@/views/ai/utils/constants'
+import {
+  extractRouteQueryString,
+  readAiHandoffDraft,
+  type AiVideoHandoffDraft
+} from '@/utils/aiHandoffDraft'
 import VideoCreatePanel from './components/VideoCreatePanel.vue'
 import VideoList from './components/VideoList.vue'
 import VideoDetailDialog from '../components/VideoDetailDialog.vue'
@@ -246,7 +251,43 @@ const stopPolling = () => {
   }
 }
 
-/** 初始化：加载我的作品；?id= 深链打开详情 */
+const appliedVideoDraftKey = ref('')
+
+const applyIncomingVideoDraft = () => {
+  const draftKey = extractRouteQueryString(route.query.draftKey)
+  const directPrompt = extractRouteQueryString(route.query.prompt)
+  const directRef = extractRouteQueryString(route.query.referenceImage)
+  const dedupeKey = draftKey || (directPrompt ? `direct:${directPrompt}:${directRef || ''}` : '')
+  if (!dedupeKey || dedupeKey === appliedVideoDraftKey.value) return
+
+  let draft: AiVideoHandoffDraft | null = null
+  if (draftKey) {
+    draft = readAiHandoffDraft<AiVideoHandoffDraft>(draftKey, 'video')
+  }
+  if (!draft && (directPrompt || directRef)) {
+    draft = {
+      target: 'video',
+      scene: 'cps_short_video',
+      prompt: directPrompt || '',
+      referenceImageUrl: directRef,
+      ratio: '9:16',
+      preferredMode: directRef ? 'image' : 'text'
+    }
+  }
+  if (!draft) return
+
+  appliedVideoDraftKey.value = dedupeKey
+  nextTick(() => {
+    createPanelRef.value?.applyDraft(draft)
+    message.success(
+      draft?.referenceImageUrl
+        ? '已预填短视频提示词与商品参考图，可直接点击开始生成'
+        : '已预填短视频提示词，可直接点击开始生成'
+    )
+  })
+}
+
+/** 初始化：加载我的作品；?id= 深链打开详情；?draftKey= 带入商品短视频提示词 */
 onMounted(() => {
   getMyList()
   startPolling()
@@ -254,8 +295,18 @@ onMounted(() => {
   if (id) {
     detailRef.value?.open(id)
   }
+  applyIncomingVideoDraft()
 })
-onActivated(startPolling)
+onActivated(() => {
+  startPolling()
+  applyIncomingVideoDraft()
+})
+watch(
+  () => [route.query.draftKey, route.query.prompt, route.query.referenceImage],
+  () => {
+    applyIncomingVideoDraft()
+  }
+)
 onDeactivated(stopPolling)
 onBeforeUnmount(stopPolling)
 </script>

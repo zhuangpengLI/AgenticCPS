@@ -190,6 +190,11 @@ import { ModelApi, ModelVO } from '@/api/ai/model/model'
 import { AiDramaStepEnum, AiDramaStyleEnum, AiModelTypeEnum } from '@/views/ai/utils/constants'
 import { DRAMA_ASPECT_RATIOS } from '@/views/ai/utils/drama'
 import ModelSelect from '@/views/ai/model/model/components/ModelSelect.vue'
+import {
+  extractRouteQueryString,
+  readAiHandoffDraft,
+  type AiDramaHandoffDraft
+} from '@/utils/aiHandoffDraft'
 import { readJsonField, useScriptCreate } from './useScriptCreate'
 
 /** AI 短剧：故事想法 */
@@ -198,6 +203,7 @@ defineOptions({ name: 'AiDramaIdeaStep' })
 const props = defineProps<{ detail?: DramaProjectDetailVO }>()
 const emit = defineEmits<{ refresh: []; next: [step: number]; created: [id: number] }>()
 const message = useMessage() // 消息弹窗
+const route = useRoute()
 
 const formRef = ref() // 表单 Ref
 const project = props.detail?.project
@@ -233,6 +239,17 @@ if (!project && createJob.value) {
   const { modelId, ...form } = createJob.value.form
   Object.assign(formData.value, form)
   chatModelId.value = modelId
+} else if (!project) {
+  const draftKey = extractRouteQueryString(route.query.draftKey)
+  const handoff = readAiHandoffDraft<AiDramaHandoffDraft>(draftKey, 'drama')
+  if (handoff) {
+    formData.value.name = handoff.name || formData.value.name
+    formData.value.description = handoff.description || formData.value.description
+    formData.value.idea = handoff.idea || formData.value.idea
+    if (handoff.composeAspectRatio && DRAMA_ASPECT_RATIOS.includes(handoff.composeAspectRatio)) {
+      formData.value.composeAspectRatio = handoff.composeAspectRatio
+    }
+  }
 }
 const saving = ref(false)
 const generating = ref(false)

@@ -204,6 +204,44 @@
           :disabled="conversationInProgress"
           @submit="handleToolActionSubmit"
         />
+        <!-- 来自 CPS 商品推广工作台的草稿上下文提示条 -->
+        <div
+          v-if="incomingPromoDraft"
+          class="mx-20px mt-8px flex flex-wrap items-center justify-between gap-8px rounded-8px border border-solid border-[#bfdbfe] bg-[#eff6ff] px-12px py-8px text-12px"
+        >
+          <div class="flex min-w-0 flex-1 items-center gap-8px">
+            <el-tag size="small" type="primary" effect="dark">{{ incomingPromoDraft.sceneLabel }}</el-tag>
+            <span class="truncate font-600 text-[#1e3a8a]">
+              {{ incomingPromoDraft.goodsSummary?.title || '已带入 CPS 推广精调提示词' }}
+            </span>
+            <span
+              v-if="incomingPromoDraft.goodsSummary?.actualPrice !== undefined"
+              class="shrink-0 text-[#dc2626] font-600"
+            >
+              券后 ¥{{ incomingPromoDraft.goodsSummary.actualPrice }}
+            </span>
+          </div>
+          <div class="flex shrink-0 items-center gap-6px">
+            <el-button
+              v-if="!activeConversation"
+              size="small"
+              type="primary"
+              @click="handleConversationCreate"
+            >
+              新建会话以开始精调
+            </el-button>
+            <el-button
+              v-else
+              size="small"
+              type="primary"
+              :disabled="conversationInProgress || !prompt?.trim()"
+              @click="handleSendByButton"
+            >
+              立即发送草稿
+            </el-button>
+            <el-button link size="small" @click="dismissIncomingPromoDraft">关闭提示</el-button>
+          </div>
+        </div>
         <!-- TODO @芋艿：这块要想办法迁移下！ -->
         <form
           class="mt-10px mx-20px mb-16px py-10px px-12px flex flex-col h-auto rounded-12px bg-[var(--el-bg-color)] border border-solid border-[var(--el-border-color)] shadow-sm focus-within:border-[var(--el-color-primary)] transition-all"
@@ -327,6 +365,12 @@ import {
   getReasoningLevels,
   resolveReasoningLevel
 } from '@/views/ai/utils/utils'
+import {
+  extractRouteQueryString,
+  readAiHandoffDraft,
+  removeAiHandoffDraft,
+  type AiChatHandoffDraft
+} from '@/utils/aiHandoffDraft'
 
 /** AI 聊天对话 列表 */
 defineOptions({ name: 'AiChat' })
@@ -548,10 +592,59 @@ const chooseChatRole = async () => {
     await conversationListRef.value?.createConversation()
   }
 }
+const incomingPromoDraft = ref<AiChatHandoffDraft | null>(null)
+const appliedPromoDraftKey = ref<string>('')
+
+const dismissIncomingPromoDraft = () => {
+  const key = extractRouteQueryString(route.query.draftKey)
+  if (key) {
+    removeAiHandoffDraft(key)
+  }
+  incomingPromoDraft.value = null
+}
+
+const applyIncomingPromoDraft = async () => {
+  const draftKey = extractRouteQueryString(route.query.draftKey)
+  const directPrompt = extractRouteQueryString(route.query.prompt)
+  const directScene = extractRouteQueryString(route.query.scene)
+  const dedupeKey = draftKey || (directPrompt ? `direct:${directScene || ''}:${directPrompt}` : '')
+  if (!dedupeKey || dedupeKey === appliedPromoDraftKey.value) return
+
+  let draft: AiChatHandoffDraft | null = null
+  if (draftKey) {
+    draft = readAiHandoffDraft<AiChatHandoffDraft>(draftKey, 'chat')
+  }
+  if (!draft && directPrompt) {
+    draft = {
+      target: 'chat',
+      scene: (directScene as AiChatHandoffDraft['scene']) || 'cps_community',
+      sceneLabel: '商品推广文案精调',
+      prompt: directPrompt
+    }
+  }
+  if (!draft) return
+
+  appliedPromoDraftKey.value = dedupeKey
+  incomingPromoDraft.value = draft
+  prompt.value = draft.prompt
+  if (draft.attachmentUrls?.length) {
+    uploadFiles.value = [...draft.attachmentUrls]
+  }
+  message.success(`已带入「${draft.sceneLabel}」上下文到输入框`)
+  if (draft.autoSend && activeConversationId.value && !conversationInProgress.value) {
+    await nextTick()
+    await doSendMessage(draft.prompt)
+  }
+}
+
 /** 处理聊天对话的创建成功 */
 const handleConversationCreateSuccess = async () => {
-  // 创建新的对话，清空输入框
-  prompt.value = ''
+  // 若存在来自商品推广工作台的待精调草稿，保留预填提示词方便直接发送
+  if (incomingPromoDraft.value) {
+    prompt.value = prompt.value?.trim() ? prompt.value : incomingPromoDraft.value.prompt
+  } else {
+    prompt.value = ''
+  }
   // 清空文件列表
   uploadFiles.value = []
   selectedToolAction.value = undefined
@@ -1562,5 +1655,17 @@ onMounted(async () => {
   // 获取列表数据
   activeMessageListLoading.value = true
   await getMessageList()
+  await applyIncomingPromoDraft()
 })
+
+onActivated(() => {
+  void applyIncomingPromoDraft()
+})
+
+watch(
+  () => [route.query.draftKey, route.query.prompt],
+  () => {
+    void applyIncomingPromoDraft()
+  }
+)
 </script>
