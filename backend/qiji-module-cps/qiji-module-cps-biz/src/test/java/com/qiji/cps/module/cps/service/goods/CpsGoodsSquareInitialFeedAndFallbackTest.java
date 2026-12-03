@@ -360,16 +360,21 @@ class CpsGoodsSquareInitialFeedAndFallbackTest {
     }
 
     @Test
-    @DisplayName("getInitialFeed - 大淘客淘宝无词单选一级类目直接透传 cids 拉取爆品榜，不误走错误好单库种子词")
-    void getInitialFeed_dataokeCategoryOnlyRoutesDirectlyToRankingWithCids() {
-        CpsVendorConfig config = CpsVendorConfig.builder().appKey("k").appSecret("s").build();
-        when(platformClientFactory.getVendorConfig("dataoke", "taobao")).thenReturn(config);
-        CpsGoodsSquareGoodsRespVO item = new CpsGoodsSquareGoodsRespVO();
-        item.setGoodsId("dtk-cat-4");
-        item.setPlatformCode("taobao");
-        item.setTitle("居家收纳盒");
-        when(dtkSelectionLibraryClient.fetchThemeGoods(any(CpsSelectionRule.class), eq(20), eq(config)))
-                .thenReturn(List.of(item));
+    @DisplayName("getInitialFeed - 大淘客淘宝 AUTO 模式选一级类目直接走大淘客搜索接口，不塞种子词且不走爆品小榜")
+    void getInitialFeed_dataokeCategoryRoutesDirectlyToDataokeSearchApi() {
+        when(platformClientFactory.getVendorClient("dataoke", "taobao")).thenReturn(new DtkTaobaoVendorClient());
+        when(goodsService.searchGoods(eq("taobao"), any(CpsGoodsSearchRequest.class), eq("dataoke")))
+                .thenReturn(CpsGoodsSearchResult.builder()
+                        .list(List.of(CpsGoodsItem.builder()
+                                .platformCode("taobao")
+                                .goodsId("dtk-cat-4")
+                                .title("居家收纳盒")
+                                .build()))
+                        .total(587L)
+                        .nextPageId("scroll-next-1")
+                        .actualVendorCode("dataoke")
+                        .routeMode("STRICT")
+                        .build());
 
         CpsGoodsSquareInitialFeedReqVO req = new CpsGoodsSquareInitialFeedReqVO();
         req.setPlatformCode("taobao");
@@ -382,10 +387,43 @@ class CpsGoodsSquareInitialFeedAndFallbackTest {
 
         var resp = service.getInitialFeed(req);
 
+        ArgumentCaptor<CpsGoodsSearchRequest> searchCaptor = ArgumentCaptor.forClass(CpsGoodsSearchRequest.class);
+        verify(goodsService).searchGoods(eq("taobao"), searchCaptor.capture(), eq("dataoke"));
+        assertEquals(null, searchCaptor.getValue().getKeyword());
+        assertEquals("4", searchCaptor.getValue().getCategoryId());
+        assertEquals("VENDOR_CHANNEL", resp.getSourceType());
+        assertEquals(587L, resp.getTotal());
+        assertEquals("scroll-next-1", resp.getNextPageId());
+        assertEquals(1, resp.getList().size());
+        assertEquals("dtk-cat-4", resp.getList().get(0).getGoodsId());
+    }
+
+    @Test
+    @DisplayName("getInitialFeed - 显式指定 VENDOR_FEED 的大淘客爆品清单不再传 PriceCid=1")
+    void getInitialFeed_explicitDataokeDailyExplosiveOmitsPriceCid() {
+        CpsVendorConfig config = CpsVendorConfig.builder().appKey("k").appSecret("s").build();
+        when(platformClientFactory.getVendorConfig("dataoke", "taobao")).thenReturn(config);
+        CpsGoodsSquareGoodsRespVO item = new CpsGoodsSquareGoodsRespVO();
+        item.setGoodsId("dtk-exp-1");
+        item.setPlatformCode("taobao");
+        item.setTitle("高价全区间爆品");
+        when(dtkSelectionLibraryClient.fetchThemeGoods(any(CpsSelectionRule.class), eq(20), eq(config)))
+                .thenReturn(List.of(item));
+
+        CpsGoodsSquareInitialFeedReqVO req = new CpsGoodsSquareInitialFeedReqVO();
+        req.setPlatformCode("taobao");
+        req.setVendorCode("dataoke");
+        req.setFeedStrategy("VENDOR_FEED");
+        req.setChannelCode("DAILY_EXPLOSIVE");
+        req.setPageNo(1);
+        req.setPageSize(20);
+
+        var resp = service.getInitialFeed(req);
+
         ArgumentCaptor<CpsSelectionRule> ruleCaptor = ArgumentCaptor.forClass(CpsSelectionRule.class);
         verify(dtkSelectionLibraryClient).fetchThemeGoods(ruleCaptor.capture(), eq(20), eq(config));
         assertEquals("/api/goods/explosive-goods-list", ruleCaptor.getValue().getGoodsListUrl());
-        assertEquals("4", ruleCaptor.getValue().getGoodsListParams().get("cids"));
+        assertFalse(ruleCaptor.getValue().getGoodsListParams().containsKey("PriceCid"));
         assertEquals("VENDOR_RANKING", resp.getSourceType());
         assertEquals(1, resp.getList().size());
     }

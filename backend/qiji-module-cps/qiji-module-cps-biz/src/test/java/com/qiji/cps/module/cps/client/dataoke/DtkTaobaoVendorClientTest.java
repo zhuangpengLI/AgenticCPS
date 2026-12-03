@@ -213,6 +213,49 @@ class DtkTaobaoVendorClientTest {
         assertEquals(401, params.get("subcid"));
     }
 
+    @Test
+    @DisplayName("searchGoods - 大淘客搜索接口支持无关键词按类目筛选，并解析 totalNum 与 pageId")
+    void searchGoods_supportsEmptyKeywordAndParsesTotalNumAndPageId() throws Exception {
+        TestDtkTaobaoVendorClient client = new TestDtkTaobaoVendorClient(OBJECT_MAPPER.readTree("""
+                {
+                  "code": 0,
+                  "msg": "请求成功",
+                  "data": {
+                    "totalNum": 587,
+                    "pageId": "8ff77f0f38ac7a3c",
+                    "list": [
+                      {
+                        "goodsId": "612345678901",
+                        "title": "赣南脐橙鲜果5斤装",
+                        "actualPrice": 15.9,
+                        "originalPrice": 25.9,
+                        "couponPrice": 10,
+                        "commissionRate": 20,
+                        "monthSales": 3200
+                      }
+                    ]
+                  }
+                }
+                """));
+        var req = new com.qiji.cps.module.cps.client.dto.CpsGoodsSearchRequest();
+        req.setCategoryId("6");
+        req.setPageNo(1);
+        req.setPageSize(20);
+
+        var result = client.searchGoods(req, CpsVendorConfig.builder().build());
+
+        assertEquals("/goods/get-dtk-search-goods", client.requestedPath);
+        assertEquals("v2.1.2", client.requestedParams.get("version"));
+        assertEquals("6", client.requestedParams.get("cids"));
+        assertEquals("1", client.requestedParams.get("pageId"));
+        assertEquals(20, client.requestedParams.get("pageSize"));
+        org.junit.jupiter.api.Assertions.assertFalse(client.requestedParams.containsKey("keyWords"));
+        assertEquals(587L, result.getTotal());
+        assertEquals("8ff77f0f38ac7a3c", result.getNextPageId());
+        assertEquals(1, result.getList().size());
+        assertEquals("612345678901", result.getList().get(0).getGoodsId());
+    }
+
     private static class TestDtkTaobaoVendorClient extends DtkTaobaoVendorClient {
 
         private final JsonNode response;

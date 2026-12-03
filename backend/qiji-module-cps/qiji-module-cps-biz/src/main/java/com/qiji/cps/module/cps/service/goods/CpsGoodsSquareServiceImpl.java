@@ -416,7 +416,8 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
                 recordSearchHistorySafe(reqVO, actualVendorCode, filteredList.size());
             }
 
-            long total = result != null && result.getTotal() != null ? result.getTotal() : filteredList.size();
+            long total = result != null && result.getTotal() != null && result.getTotal() >= 0
+                    ? result.getTotal() : filteredList.size();
             if (!audit.pageLocal().isEmpty() && filteredList.size() < rawList.size()) {
                 total = filteredList.size();
             }
@@ -935,18 +936,15 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
         String routeMode = StringUtils.hasText(requestedVendor) ? "STRICT" : "AUTO";
 
         try {
-            // 淘宝 + 大淘客：官方榜单货盘（支持单选一级类目直出榜单；若选了二级 subcid 或其他高级筛选则走搜索/种子词）
+            // 淘宝 + 大淘客：
+            // 1. 显式选择「官方/供应商榜单」或指定了榜单 channelCode 时走官方榜单货盘；
+            // 2. 其他无词初始流/分类筛选/高级筛选场景直接调用大淘客搜索接口 /goods/get-dtk-search-goods（支持 keyWords 留空）
             if (PLATFORM_TAOBAO.equals(platformCode) && DEFAULT_VENDOR_CODE.equals(effectiveVendor)) {
-                boolean hasSubCategory = StringUtils.hasText(reqVO.getSubCategoryId())
-                        && !"0".equals(reqVO.getSubCategoryId().trim());
-                boolean allowRanking = explicitVendorFeed
-                        || StringUtils.hasText(reqVO.getChannelCode())
-                        || (!hasSubCategory && !hasNonCategoryExtraInitialFilters(reqVO));
-                if (allowRanking) {
+                if (explicitVendorFeed || StringUtils.hasText(reqVO.getChannelCode())) {
                     String rankCode = firstText(channelCode, "DAILY_EXPLOSIVE");
                     return loadDataokeVendorRankingFeed(rankCode, platformCode, requestedVendor, effectiveVendor, reqVO);
                 }
-                return null;
+                return loadDataokeSearchFeed(platformCode, requestedVendor, effectiveVendor, reqVO);
             }
             // 淘宝 + 好单库：/column 精选频道（原生支持类目、排序、价格、销量、券额、天猫）
             if (PLATFORM_TAOBAO.equals(platformCode) && "haodanku".equals(effectiveVendor)) {
@@ -1274,6 +1272,73 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
                 .sourceDetail("京粉频道编码：" + firstText(sourceCode, "1"))
                 .emptyReasonCode(goods.isEmpty() ? classifyEmptyReason(result != null ? result.getFallbackReason() : null,
                         "jd", effectiveVendor) : null)
+                .build();
+    }
+
+    private CpsGoodsSquareSearchRespVO loadDataokeSearchFeed(
+            String platformCode,
+            String requestedVendor,
+            String effectiveVendor,
+            CpsGoodsSquareInitialFeedReqVO reqVO) {
+        int pageNo = reqVO.getPageNo() == null ? 1 : Math.max(1, reqVO.getPageNo());
+        int pageSize = reqVO.getPageSize() == null ? 20 : Math.max(1, Math.min(reqVO.getPageSize(), 100));
+        String routeMode = StringUtils.hasText(requestedVendor) ? "STRICT" : "AUTO";
+
+        CpsGoodsSearchRequest req = buildInitialSearchRequest(reqVO);
+        req.setKeyword(null);
+        CpsGoodsSearchResult result = goodsService.searchGoods(platformCode, req, requestedVendor);
+        List<CpsGoodsItem> rawList = result == null || result.getList() == null
+                ? Collections.emptyList() : result.getList();
+
+        CpsGoodsSquareSearchReqVO filterReq = toSearchReqFromInitial(reqVO);
+        CpsApiVendorClient vendorClient = platformClientFactory.getVendorClient(effectiveVendor, platformCode);
+        CpsVendorSearchCapabilityProfile capability = resolveCapabilityProfile(platformCode, effectiveVendor, vendorClient);
+        FilterAuditResult audit = auditRequestedFilters(filterReq, capability);
+        List<CpsGoodsItem> filteredList = applyPageLocalFilters(rawList, filterReq, audit.pageLocal());
+
+        String actualVendor = firstText(result != null ? result.getActualVendorCode() : null, effectiveVendor);
+        String fallbackReason = result != null ? result.getFallbackReason() : null;
+        if (filteredList.isEmpty()) {
+            if (hasNonTrivialInitialFilter(reqVO) || StringUtils.hasText(fallbackReason)) {
+                return buildEmptyFeedResult(platformCode, requestedVendor, actualVendor, pageNo, pageSize,
+                        "VENDOR_CHANNEL", "淘宝 · 大淘客搜索",
+                        StringUtils.hasText(fallbackReason) ? fallbackReason : "当前筛选条件下暂无匹配的大淘客商品",
+                        classifyEmptyReason(fallbackReason, platformCode, actualVendor));
+            }
+            return null;
+        }
+
+        long total = result != null && result.getTotal() != null && result.getTotal() >= 0
+                ? result.getTotal() : filteredList.size();
+        if (!audit.pageLocal().isEmpty() && filteredList.size() < rawList.size()) {
+            total = filteredList.size();
+        }
+        String categoryLabel = StringUtils.hasText(reqVO.getCategoryName()) && !"全部".equals(reqVO.getCategoryName().trim())
+                ? reqVO.getCategoryName().trim() : null;
+        String baseDetail = categoryLabel != null
+                ? "大淘客搜索接口实时拉取（分类：" + categoryLabel + "）"
+                : "大淘客搜索接口实时拉取";
+        String sourceDetail = audit.pageLocal().isEmpty()
+                ? baseDetail
+                : baseDetail + "（已应用当前页二次过滤：" + String.join("、", audit.pageLocal()) + "）";
+
+        return CpsGoodsSquareSearchRespVO.builder()
+                .list(toGoodsRespList(filteredList, actualVendor))
+                .total(total)
+                .nextPageId(result != null ? result.getNextPageId() : null)
+                .pageNo(pageNo)
+                .pageSize(pageSize)
+                .requestedVendorCode(requestedVendor)
+                .actualVendorCode(actualVendor)
+                .routeMode(firstText(result != null ? result.getRouteMode() : null, routeMode))
+                .fallbackUsed(result != null && Boolean.TRUE.equals(result.getFallbackUsed()))
+                .fallbackReason(fallbackReason)
+                .sourceType("VENDOR_CHANNEL")
+                .sourceLabel("淘宝 · 大淘客搜索")
+                .sourceDetail(sourceDetail)
+                .appliedFilters(audit.applied())
+                .ignoredFilters(audit.ignored())
+                .pageLocalAppliedFilters(audit.pageLocal().isEmpty() ? null : audit.pageLocal())
                 .build();
     }
 
@@ -1835,7 +1900,9 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
             case "TIP_OFF" -> params.put("platform", 0);
             case "NINE_NINE" -> params.put("nineCid", -1);
             case "FEATURE_GOODS" -> params.put("pallet_type", 1);
-            default -> params.put("PriceCid", 1);
+            default -> {
+                // 每日爆品推荐等接口不再硬编码 PriceCid，返回全价格区间商品
+            }
         }
         return params;
     }

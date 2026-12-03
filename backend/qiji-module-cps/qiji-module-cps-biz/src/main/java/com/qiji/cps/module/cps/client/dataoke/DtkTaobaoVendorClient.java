@@ -118,9 +118,14 @@ public class DtkTaobaoVendorClient extends AbstractDtkVendorClient
     @Override
     protected Map<String, Object> buildSearchParams(CpsGoodsSearchRequest request, CpsVendorConfig config) {
         Map<String, Object> params = new LinkedHashMap<>();
-        params.put("keyWords", request.getKeyword());
-        params.put("pageId", String.valueOf(request.getPageNo()));
-        params.put("pageSize", request.getPageSize());
+        if (hasText(request.getKeyword())) {
+            params.put("keyWords", request.getKeyword().trim());
+        }
+        String pageId = hasText(request.getPageId())
+                ? request.getPageId().trim()
+                : String.valueOf(request.getPageNo() == null ? 1 : request.getPageNo());
+        params.put("pageId", pageId);
+        params.put("pageSize", request.getPageSize() == null ? 20 : request.getPageSize());
         if (request.getSortType() != null && request.getSortType() > 0) {
             params.put("sort", convertSortType(request.getSortType()));
         } else if (hasText(request.getGoodsPerformance())) {
@@ -221,10 +226,13 @@ public class DtkTaobaoVendorClient extends AbstractDtkVendorClient
                 goodsList.add(parseTaobaoGoodsItem(item));
             }
         }
-        long totalCount = data.path("totalCount").asLong(-1);
+        Long parsedTotal = parseLong(data, "totalNum", "totalCount", "total");
+        long totalCount = parsedTotal != null ? parsedTotal : -1L;
+        String nextPageId = firstText(data, "pageId");
         return CpsGoodsSearchResult.builder()
                 .list(goodsList)
                 .total(totalCount)
+                .nextPageId(nextPageId)
                 .pageNo(request.getPageNo())
                 .pageSize(request.getPageSize())
                 .build();

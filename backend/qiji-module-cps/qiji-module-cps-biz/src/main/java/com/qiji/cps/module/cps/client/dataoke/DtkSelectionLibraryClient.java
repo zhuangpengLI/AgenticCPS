@@ -283,7 +283,7 @@ public class DtkSelectionLibraryClient {
         presets.put("HALF_PRICE_DAY", new DirectGoodsPreset("每日低价抢购", "/api/goods/get-half-price-day",
                 mapOf("version", "v1.0.0", "sessions", 1)));
         presets.put("DAILY_EXPLOSIVE", new DirectGoodsPreset("每日爆品推荐", "/api/goods/explosive-goods-list",
-                mapOf("version", "v1.0.0", "PriceCid", 1)));
+                mapOf("version", "v1.0.0")));
         presets.put("NINE_NINE", new DirectGoodsPreset("9.9包邮精选", "/api/goods/nine/op-goods-list",
                 mapOf("version", "v1.0.0", "nineCid", -1)));
         presets.put("DDQ", new DirectGoodsPreset("咚咚抢", "/api/category/ddq-goods-list",

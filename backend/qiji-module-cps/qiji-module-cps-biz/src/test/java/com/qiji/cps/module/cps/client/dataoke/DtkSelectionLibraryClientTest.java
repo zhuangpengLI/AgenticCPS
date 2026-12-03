@@ -507,4 +507,25 @@ class DtkSelectionLibraryClientTest {
         assertEquals(new BigDecimal("19.9"), goodsList.get(0).getActualPrice());
         assertEquals(new BigDecimal("20"), goodsList.get(0).getCouponPrice());
     }
+
+    @Test
+    @DisplayName("fetchThemes - 每日爆品推荐预设不硬编码 PriceCid")
+    void fetchThemes_dailyExplosivePresetOmitsPriceCid() {
+        TestDtkSelectionLibraryClient client = new TestDtkSelectionLibraryClient(null);
+        CpsSelectionThemeSyncReqVO syncReqVO = new CpsSelectionThemeSyncReqVO();
+        syncReqVO.setSourceCode("DAILY_EXPLOSIVE");
+
+        var page = client.fetchThemes(syncReqVO,
+                CpsThirdPartyActivityRequest.builder()
+                        .platformCode("taobao")
+                        .pageNo(1)
+                        .pageSize(20)
+                        .build(),
+                CpsVendorConfig.builder().build());
+
+        assertEquals(1, page.getList().size());
+        assertEquals("/api/goods/explosive-goods-list", page.getList().get(0).getExtraFields().get("goodsListUrl"));
+        Map<?, ?> goodsParams = (Map<?, ?>) page.getList().get(0).getExtraFields().get("goodsListParams");
+        org.junit.jupiter.api.Assertions.assertFalse(goodsParams.containsKey("PriceCid"));
+    }
 }
