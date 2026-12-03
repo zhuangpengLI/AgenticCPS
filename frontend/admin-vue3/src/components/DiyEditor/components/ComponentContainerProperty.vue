@@ -2,7 +2,7 @@
   <el-tabs stretch>
     <!-- 每个组件的自定义内容 -->
     <el-tab-pane label="内容" v-if="$slots.default">
-      <slot></slot>
+      <slot />
     </el-tab-pane>
 
     <!-- 每个组件的通用内容 -->
@@ -43,7 +43,7 @@
               </el-form-item>
             </template>
           </el-tree>
-          <slot name="style" :style="formData"></slot>
+          <slot name="style" :style="formData" />
         </el-form>
       </el-card>
     </el-tab-pane>

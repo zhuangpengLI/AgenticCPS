@@ -24,10 +24,36 @@ public class HdkJdVendorClient extends AbstractHdkVendorClient {
 
     private static final String V2_API_HOST = "v2.api.haodanku.com";
     private static final String V3_API_HOST = "v3.api.haodanku.com";
+    private static final String UNIFY_SEARCH_API_PATH = "/unify_jdgoods_search";
 
     @Override
     public String getPlatformCode() {
         return CpsPlatformCodeEnum.JD.getCode();
+    }
+
+    @Override
+    public CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.builder()
+                .supportedSearchModes(List.of("keyword", "goods_id"))
+                .supportedSortOptions(List.of(
+                        CpsGoodsSelectionOption.of("0", "综合"),
+                        CpsGoodsSelectionOption.of("1", "月热销"),
+                        CpsGoodsSelectionOption.of("2", "券后价升序"),
+                        CpsGoodsSelectionOption.of("3", "券后价降序"),
+                        CpsGoodsSelectionOption.of("4", "佣金比例")))
+                .supportedFilterKeys(List.of("priceLowerLimit", "priceUpperLimit", "hasCoupon"))
+                .pageLocalFilterKeys(List.of("minCommissionRate", "minCommissionAmount"))
+                .initialFeedStrategies(List.of(
+                        CpsGoodsSelectionOption.builder().value("hdk_jd_list").label("好单库京东精选").tag("精").description("京东高转化热销精选").build()))
+                .supportsNativeInitialFeed(true)
+                .supportsVendorRanking(false)
+                .supportsHotKeywordsApi(false)
+                .supportsSuggestionsApi(false)
+                .supportsCategoriesApi(false)
+                .supportsImageSearch(false)
+                .supportsSuperSearch(false)
+                .capabilityDesc("好单库京东支持关键词搜索、价格与有券筛选及排序；无词浏览自动尝试京东精选列表")
+                .build();
     }
 
     @Override
@@ -39,10 +65,42 @@ public class HdkJdVendorClient extends AbstractHdkVendorClient {
     @Override
     protected String resolveApiBaseUrl(String path, CpsVendorConfig config) {
         String baseUrl = super.resolveApiBaseUrl(path, config);
-        if (baseUrl != null && (getSearchApiPath().equals(path) || getOrderQueryApiPath().equals(path))) {
+        if (baseUrl != null && (getSearchApiPath().equals(path) || UNIFY_SEARCH_API_PATH.equals(path) || getOrderQueryApiPath().equals(path))) {
             return baseUrl.replace(V2_API_HOST, V3_API_HOST);
         }
         return baseUrl;
+    }
+
+    @Override
+    public CpsGoodsSearchResult searchGoods(CpsGoodsSearchRequest request, CpsVendorConfig config) {
+        if (request != null && ("haodanku_list".equalsIgnoreCase(request.getSearchMode())
+                || (request.getKeyword() == null || request.getKeyword().isBlank()))) {
+            try {
+                Map<String, Object> params = new LinkedHashMap<>();
+                params.put("min_id", resolveMinId(request));
+                params.put("back", normalizeBackSize(resolveSearchPageSize(request)));
+                params.put("sort", convertSortType(request.getSortType()));
+                if (request.getPriceLowerLimit() != null) {
+                    params.put("start_price", request.getPriceLowerLimit());
+                }
+                if (request.getPriceUpperLimit() != null) {
+                    params.put("end_price", request.getPriceUpperLimit());
+                }
+                JsonNode response = executeRequest(UNIFY_SEARCH_API_PATH, params, config);
+                if (response != null && isSuccessResponse(response)) {
+                    CpsGoodsSearchResult result = parseSearchResponse(response, request);
+                    if (result != null && result.getList() != null && !result.getList().isEmpty()) {
+                        return result;
+                    }
+                }
+            } catch (Exception e) {
+                log.debug("[haodanku:jd] unify_jdgoods_search unavailable, falling back: {}", e.getMessage());
+            }
+            if (request.getKeyword() == null || request.getKeyword().isBlank()) {
+                return buildEmptyResult(request);
+            }
+        }
+        return super.searchGoods(request, config);
     }
 
     @Override

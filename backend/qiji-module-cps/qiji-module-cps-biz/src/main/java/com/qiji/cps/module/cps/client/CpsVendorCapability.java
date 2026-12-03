@@ -13,6 +13,12 @@ public enum CpsVendorCapability {
     ACTIVITY_PULL("activity_pull"),
     IMAGE_SEARCH("image_search"),
     SELECTION_LIBRARY("selection_library"),
+    SEARCH_SUGGESTION("search_suggestion"),
+    HOT_KEYWORDS("hot_keywords"),
+    VENDOR_RANKING("vendor_ranking"),
+    SUPER_SEARCH("super_search"),
+    CATEGORY_META("category_meta"),
+    INITIAL_FEED("initial_feed"),
     CONNECTION_TEST("connection_test");
 
     private final String code;

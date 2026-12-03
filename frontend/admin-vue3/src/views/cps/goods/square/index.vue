@@ -1,463 +1,179 @@
 <template>
-  <ContentWrap class="qlist-shell">
-    <div class="qlist-hero">
-      <div class="brand-line">
-        <span class="brand-main">返利商品广场</span>
-        <span class="brand-sub">精选货源 · 主题选品 · 一键转链</span>
-      </div>
-      <div class="qlist-search">
-        <el-input
-          v-model="queryParams.keyword"
-          size="large"
-          :placeholder="searchPlaceholder"
-          clearable
-          @input="handleKeywordInput"
-          @keyup.enter="handleSearch"
-        >
-          <template #append>
-            <div class="search-actions">
-              <el-upload
-                class="image-search-upload"
-                :show-file-list="false"
-                :auto-upload="false"
-                :disabled="!canImageSearch"
-                :on-change="handleImageFileChange"
-                accept="image/png,image/jpeg,image/webp"
-              >
-                <el-tooltip
-                  :content="canImageSearch ? '图片搜商品' : '当前平台/供应商不支持图片搜商品（仅淘宝大淘客支持）'"
-                  placement="top"
-                >
-                  <el-button
-                    class="search-action-btn"
-                    :disabled="!canImageSearch"
-                    :loading="imageSearchLoading"
-                  >
-                    <Icon icon="ep:picture" />
-                  </el-button>
-                </el-tooltip>
-              </el-upload>
-              <span class="search-action-divider"></span>
-              <el-tooltip content="搜索" placement="top">
-                <el-button
-                  class="search-action-btn search-submit-btn"
-                  :loading="loading"
-                  @click="handleSearch"
-                >
-                  <Icon icon="ep:search" />
-                </el-button>
-              </el-tooltip>
-            </div>
+  <ContentWrap class="sq-shell">
+    <!-- L1: 平台切换 + 供应商路由胶囊 + 智能搜索框 + 聚焦下拉面板 -->
+    <SquareSearchHeader
+      v-model:keyword="keywordModel"
+      :platform-code="queryParams.platformCode || 'taobao'"
+      :vendor-code="queryParams.vendorCode"
+      :effective-field="effectiveSearchField"
+      :platform-options="platformOptions"
+      :vendor-options="vendorOptions"
+      :vendor-loading="vendorLoading"
+      :meta-info="metaInfo"
+      :loading="loading"
+      :image-search-loading="imageSearchLoading"
+      :supports-image-search="supportsImageSearch"
+      :search-history="searchHistory"
+      :ai-keywords="aiRecommendation?.recommendedKeywords || []"
+      :hot-keywords="visibleHotKeywords"
+      :suggestions="searchSuggestionOptions"
+      :suggestion-loading="suggestionLoading"
+      :platform-label="platformLabel"
+      :vendor-label="vendorLabel"
+      @update:platform-code="handlePlatformChange"
+      @update:vendor-code="handleVendorChange"
+      @override-field="handleOverrideSearchField"
+      @input-change="handleKeywordInput"
+      @search="handleSubmitSearch"
+      @clear-keyword="handleClearKeyword"
+      @image-search="handleImageFileChange"
+      @delete-history="handleDeleteHistory"
+      @clear-history="handleClearHistory"
+      @rotate-hot="rotateHotKeywords"
+    />
+
+    <!-- L2: AI 智能推荐条（轻量、非侵入、异步非阻塞、可折叠、支持撤销） -->
+    <SquareAiRecommendBar
+      class="mt-8px"
+      :recommendation="aiRecommendation"
+      :loading="aiLoading"
+      :can-undo="Boolean(previousFilterSnapshot)"
+      @apply-keyword="handleApplyAiKeyword"
+      @apply-preset="handleApplyAiPreset"
+      @undo-preset="handleUndoAiPreset"
+    />
+
+    <!-- L3: 清晰的分层筛选区（货源视图 + 单行分类 + 高频排序/有券/价格 + 已选 Chips） -->
+    <SquareFilterBar
+      class="mt-8px"
+      :has-active-keyword="hasActiveKeyword"
+      :feed-view="feedView"
+      :selected-theme-code="selectedThemeCode"
+      :selected-channel-code="selectedChannelCode"
+      :theme-options="goodsSquareThemeOptions"
+      :vendor-feed-items="vendorFeedItems"
+      :supports-vendor-ranking="supportsVendorRanking"
+      :categories="categoryOptions"
+      :category-id="queryParams.categoryId"
+      :sub-category-id="queryParams.subCategoryId"
+      :sort-options="supportedSortOptions"
+      :sort-type="queryParams.sortType"
+      :has-coupon="queryParams.hasCoupon"
+      :price-lower-limit="queryParams.priceLowerLimit"
+      :price-upper-limit="queryParams.priceUpperLimit"
+      :can-use-filter="canUseFilter"
+      :has-any-price-filter="hasAnyPriceFilter"
+      :has-any-advanced-filter="hasAnyAdvancedFilter"
+      :show-advanced="showAdvancedFilter"
+      :advanced-active-count="advancedActiveCount"
+      :active-chips="activeFilterChips"
+      @change-feed-view="handleFeedViewChange"
+      @select-theme="handleSelectTheme"
+      @select-channel="handleSelectChannel"
+      @select-category="handleSelectCategory"
+      @select-sub-category="handleSelectSubCategory"
+      @change-sort="handleSortChange"
+      @toggle-coupon="handleCouponToggle"
+      @update:price-lower-limit="(val) => (queryParams.priceLowerLimit = val)"
+      @update:price-upper-limit="(val) => (queryParams.priceUpperLimit = val)"
+      @apply-quick="triggerReload()"
+      @toggle-advanced="showAdvancedFilter = !showAdvancedFilter"
+      @remove-chip="handleRemoveChip"
+      @reset="handleResetAll"
+    />
+
+    <!-- 折叠分组高级筛选面板（完全受能力矩阵驱动） -->
+    <SquareAdvancedFilter
+      :visible="showAdvancedFilter && hasAnyAdvancedFilter"
+      :params="queryParams"
+      :can-use-filter="canUseFilter"
+      :is-page-local-filter="isPageLocalFilter"
+      :available-property-tags="availablePropertyTags"
+      @apply="triggerReload()"
+      @clear-advanced="handleClearAdvancedFilters"
+    />
+
+    <!-- L4: 结果工具栏与来源透明徽标 -->
+    <SquareSourceToolbar
+      class="mt-8px"
+      :source-type="lastSearchMeta?.sourceType"
+      :source-label="resolvedSourceLabel"
+      :source-detail="lastSearchMeta?.sourceDetail"
+      :total="total"
+      :route-summary-text="routeExecutionSummaryText"
+      :fallback-used="lastSearchMeta?.fallbackUsed"
+      :fallback-reason="lastSearchMeta?.fallbackReason"
+      :page-local-applied-filters="lastSearchMeta?.pageLocalAppliedFilters"
+      :supports-super-search="supportsSuperSearch"
+      :has-active-keyword="hasActiveKeyword"
+      :is-super-search="queryParams.searchMode === 'dataoke_super'"
+      :loading="loading"
+      @toggle-super-search="handleToggleSuperSearch"
+      @refresh="triggerReload()"
+    />
+
+    <!-- L5: 分级空态引导 或 商品网格 -->
+    <div v-if="!loading && goodsList.length === 0" class="sq-empty-box" data-testid="goods-square-empty">
+      <el-empty :description="emptyStateTitle">
+        <div v-if="emptyStateDesc" class="sq-empty-desc">{{ emptyStateDesc }}</div>
+        <div class="sq-empty-actions">
+          <template v-if="emptyReasonCode === 'VENDOR_NOT_CONFIGURED' || emptyReasonCode === 'PERMISSION_DENIED'">
+            <el-button v-if="queryParams.vendorCode" type="primary" size="small" @click="handleVendorChange(undefined)">
+              切回自动路由
+            </el-button>
+            <el-button v-if="goodsSquareThemeOptions.length > 0" size="small" @click="handleSwitchToSelectionTheme">
+              查看本地选品库主题
+            </el-button>
           </template>
-        </el-input>
-      </div>
-    </div>
-
-    <div class="search-platform-bar">
-      <el-radio-group
-        v-model="queryParams.platformCode"
-        class="search-platform-tabs"
-        @change="handlePlatformChange"
-      >
-        <el-radio-button
-          v-for="item in platformOptions"
-          :key="item.platformCode"
-          :label="item.platformCode"
-        >
-          {{ platformLabel(item.platformCode) }}
-        </el-radio-button>
-      </el-radio-group>
-      <div class="search-mode-group">
-        <el-radio-group v-model="queryParams.searchField" @change="handleSearchModeChange">
-          <el-radio-button
-            v-for="item in SEARCH_FIELD_OPTIONS"
-            :key="item.value"
-            :label="item.value"
-          >
-            {{ item.label }}
-          </el-radio-button>
-        </el-radio-group>
-        <el-select
-          v-model="queryParams.vendorCode"
-          class="vendor-select"
-          clearable
-          filterable
-          :loading="vendorLoading"
-          placeholder="自动路由（平台默认）"
-          @change="handleVendorChange"
-        >
-          <el-option label="自动路由（平台默认）" value="" />
-          <el-option
-            v-for="item in vendorOptions"
-            :key="item.vendorCode"
-            :label="item.vendorName || vendorLabel(item.vendorCode)"
-            :value="item.vendorCode"
-          />
-        </el-select>
-      </div>
-    </div>
-
-    <div v-if="searchSuggestionOptions.length > 0" class="suggestion-row">
-      <span class="suggestion-label">联想词</span>
-      <el-tag
-        v-for="item in searchSuggestionOptions"
-        :key="item.value"
-        class="clickable-tag"
-        effect="plain"
-        @click="selectKeyword(item.label)"
-      >
-        {{ item.label }}
-        <span v-if="item.description" class="suggestion-desc">{{ item.description }}</span>
-      </el-tag>
-    </div>
-
-    <div v-if="activeFilterChips.length > 0" class="active-filter-row">
-      <span class="active-filter-label">当前条件</span>
-      <el-tag
-        v-for="item in activeFilterChips"
-        :key="item.key"
-        closable
-        effect="plain"
-        @close="clearFilterChip(item.key)"
-      >
-        {{ item.label }}
-      </el-tag>
-    </div>
-
-    <div class="selection-panel" v-loading="metaLoading">
-      <div class="selection-card topic-card">
-        <span class="selection-label">
-          <Icon icon="ep:collection-tag" />
-          选品库主题
-        </span>
-        <el-select
-          v-model="selectedThemeCode"
-          class="topic-select"
-          placeholder="选择主题进行筛选"
-          clearable
-          filterable
-          @change="handleThemeSelect"
-        >
-          <el-option
-            v-for="item in goodsSquareThemeOptions"
-            :key="item.value"
-            :label="item.label"
-            :value="item.value"
-          />
-        </el-select>
-        <div v-if="goodsSquareThemeOptions.length > 0" class="topic-chips">
-          <el-tag
-            class="clickable-tag"
-            :type="!queryParams.activityTag ? 'primary' : 'info'"
-            :effect="!queryParams.activityTag ? 'dark' : 'plain'"
-            @click="clearThemeSelect"
-          >
-            全部
-          </el-tag>
-          <el-tag
-            v-for="item in visibleThemeOptions"
-            :key="item.value"
-            class="clickable-tag"
-            :type="queryParams.activityTag === item.value ? 'danger' : 'info'"
-            :effect="queryParams.activityTag === item.value ? 'dark' : 'plain'"
-            @click="selectTopic(item.value, item.label)"
-          >
-            {{ item.label }}
-          </el-tag>
-        </div>
-        <el-button
-          v-if="queryParams.activityTag && isSelectionThemeCode(queryParams.activityTag)"
-          size="small"
-          text
-          type="danger"
-          class="clear-theme-btn"
-          @click="clearThemeSelect"
-        >
-          <Icon icon="ep:circle-close" class="mr-3px" />
-          清除主题
-        </el-button>
-      </div>
-      <div class="selection-card category-card">
-        <span class="selection-label">热门分类</span>
-        <el-button
-          v-for="item in categorySegmentOptions"
-          :key="item.value"
-          :type="queryParams.categoryId === item.value ? 'primary' : 'default'"
-          size="small"
-          plain
-          @click="selectCategory(String(item.value))"
-        >
-          {{ item.label }}
-        </el-button>
-      </div>
-      <div class="selection-card ranking-card">
-        <span class="selection-label">{{ metaInfo?.supportsVendorRanking ? '榜单与筛选' : '快捷筛选' }}</span>
-        <el-tag
-          v-for="item in visibleRankingOptions"
-          :key="item.value"
-          class="clickable-tag"
-          :type="queryParams.activityTag === item.value || queryParams.activityTag === item.sourceCode ? 'warning' : 'info'"
-          effect="plain"
-          @click="selectRanking(item)"
-        >
-          {{ item.label }}
-        </el-tag>
-      </div>
-      <div v-if="displayHotKeywords.length > 0" class="selection-card keyword-card">
-        <span class="selection-label">热词</span>
-        <div class="keyword-tags">
-          <el-tag
-            v-for="item in visibleHotKeywords"
-            :key="item.value"
-            class="clickable-tag"
-            :type="queryParams.keyword === item.label ? 'success' : 'info'"
-            effect="plain"
-            @click="selectKeyword(item.label)"
-          >
-            {{ item.label }}
-          </el-tag>
-        </div>
-        <el-button text size="small" type="primary" class="rotate-hot-btn" @click="rotateHotKeywords">
-          <Icon icon="ep:refresh" class="mr-3px" />
-          换一批
-        </el-button>
-      </div>
-      <div class="selection-card sort-card">
-        <span class="selection-label">排序</span>
-        <el-radio-group v-model="queryParams.sortType" @change="handleSearch">
-          <el-radio-button
-            v-for="item in GOODS_SORT_TYPE_OPTIONS"
-            :key="item.value"
-            :label="item.value"
-          >
-            {{ item.label }}
-          </el-radio-button>
-        </el-radio-group>
-      </div>
-    </div>
-
-    <div class="advanced-toggle-row">
-      <el-button text type="primary" @click="showAdvancedFilter = !showAdvancedFilter">
-        <Icon :icon="showAdvancedFilter ? 'ep:arrow-up' : 'ep:arrow-down'" class="mr-5px" />
-        {{ showAdvancedFilter ? '收起筛选' : '高级筛选' }}
-      </el-button>
-      <span class="advanced-toggle-hint">价格区间、佣金比例、销量与多维条件组合筛选</span>
-    </div>
-
-    <el-collapse-transition>
-      <div v-show="showAdvancedFilter" class="advanced-filter">
-        <el-form :model="queryParams" label-width="96px">
-          <el-row :gutter="12">
-            <el-col :xs="24" :sm="12" :lg="4">
-              <el-form-item label="最低价">
-                <el-input-number v-model="queryParams.priceLowerLimit" :min="0" :precision="2" class="w-full" />
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="12" :lg="4">
-              <el-form-item label="最高价">
-                <el-input-number v-model="queryParams.priceUpperLimit" :min="0" :precision="2" class="w-full" />
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="12" :lg="4">
-              <el-form-item label="最低佣金率">
-                <el-input-number v-model="queryParams.minCommissionRate" :min="0" :precision="2" class="w-full" />
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="12" :lg="4">
-              <el-form-item label="最低销量">
-                <el-input-number v-model="queryParams.minMonthSales" :min="0" :precision="0" class="w-full" />
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="12" :lg="4">
-              <el-form-item label="最低券额">
-                <el-input-number v-model="queryParams.couponAmountMin" :min="0" :precision="2" class="w-full" />
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="12" :lg="4">
-              <el-form-item label="最高券额">
-                <el-input-number v-model="queryParams.couponPriceUpperLimit" :min="0" :precision="2" class="w-full" />
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="12" :lg="4">
-              <el-form-item label="热销排名≥">
-                <el-input-number v-model="queryParams.hotRankMin" :min="0" :precision="0" class="w-full" />
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="12" :lg="4">
-              <el-form-item label="券到期≤">
-                <el-input-number v-model="queryParams.couponExpireDays" :min="0" :precision="0" class="w-full" />
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="12" :lg="4">
-              <el-form-item label="店铺类型">
-                <el-select v-model="queryParams.shopType" clearable class="w-full" @change="handleShopTypeChange">
-                  <el-option label="淘宝" value="taobao" />
-                  <el-option label="天猫" value="tmall" />
-                  <el-option label="天猫超市" value="tchaoshi" />
-                  <el-option label="金牌卖家" value="gold" />
-                </el-select>
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="12" :lg="4">
-              <el-form-item label="商品表现">
-                <el-select
-                  v-model="queryParams.goodsPerformance"
-                  clearable
-                  class="w-full"
-                  @change="handleGoodsPerformanceChange"
-                >
-                  <el-option label="今日热销" value="daily" />
-                  <el-option label="近2小时热销" value="two_hours" />
-                  <el-option label="推广人数" value="promoter" />
-                  <el-option label="推广社群数" value="community" />
-                  <el-option label="领券量" value="coupon" />
-                  <el-option label="最新上架" value="new" />
-                </el-select>
-              </el-form-item>
-            </el-col>
-            <el-col :xs="24" :sm="24" :lg="24" class="property-filter-col">
-              <el-form-item label="商品属性">
-                <div class="switch-group property-switch-group">
-                  <el-switch v-model="queryParams.commercialOnly" active-text="商单" @change="handleSearch" />
-                  <el-switch v-model="queryParams.preSaleOnly" active-text="预告" @change="handleSearch" />
-                  <el-switch v-model="queryParams.tmallOnly" active-text="天猫" @change="handleSearch" />
-                  <el-switch v-model="queryParams.brandOnly" active-text="品牌" @change="handleSearch" />
-                  <el-switch v-model="queryParams.haitaoOnly" active-text="海淘" @change="handleSearch" />
-                  <el-switch v-model="queryParams.goldSellerOnly" active-text="金牌" @change="handleSearch" />
-                  <el-switch v-model="queryParams.tchaoshiOnly" active-text="天猫超市" @change="handleSearch" />
-                  <el-switch v-model="queryParams.juhuasuanOnly" active-text="聚划算" @change="handleSearch" />
-                  <el-switch v-model="queryParams.taoqianggouOnly" active-text="淘抢购" @change="handleSearch" />
-                  <el-switch v-model="queryParams.inspectedGoodsOnly" active-text="验货" @change="handleSearch" />
-                  <el-switch
-                    v-model="queryParams.freeshipRemoteDistrict"
-                    active-text="偏远包邮"
-                    @change="handleSearch"
-                  />
-                </div>
-              </el-form-item>
-            </el-col>
-          </el-row>
-          <div class="quick-filter-row">
-            <el-checkbox :model-value="queryParams.hasCoupon === 1" @change="handleCouponOnlyChange">
-              只看有券
-            </el-checkbox>
-            <el-button @click="loadTopKeywords">
-              <Icon icon="ep:refresh-right" class="mr-5px" /> 热搜
+          <template v-else-if="emptyReasonCode === 'UPSTREAM_ERROR'">
+            <el-button type="primary" size="small" @click="triggerReload()">重新尝试</el-button>
+            <el-button v-if="goodsSquareThemeOptions.length > 0" size="small" @click="handleSwitchToSelectionTheme">
+              查看选品库主题
             </el-button>
-            <el-button @click="handleReset">
-              <Icon icon="ep:refresh" class="mr-5px" /> 重置
+          </template>
+          <template v-else>
+            <el-button v-if="advancedActiveCount > 0" type="primary" size="small" @click="handleClearAdvancedFilters">
+              清除高级筛选
             </el-button>
-          </div>
-        </el-form>
-      </div>
-    </el-collapse-transition>
-
-    <div class="results-toolbar">
-      <div class="result-summary">
-        <b>{{ resultSummaryText }}</b>
-        <span>{{ routeExecutionSummaryText }}</span>
-      </div>
-      <div class="result-actions">
-        <el-button @click="loadTopKeywords">
-          <Icon icon="ep:refresh-right" class="mr-5px" /> 换一批热搜
-        </el-button>
-        <el-button @click="handleReset">
-          <Icon icon="ep:refresh" class="mr-5px" /> 重置
-        </el-button>
-      </div>
-    </div>
-
-    <el-alert
-      v-if="!loading && goodsList.length === 0 && emptyReasonText"
-      class="mb-12px"
-      type="warning"
-      :title="`上游接口未返回商品：${emptyReasonText}`"
-      show-icon
-      :closable="false"
-    />
-    <el-empty
-      v-if="!loading && goodsList.length === 0"
-      :description="emptyReasonText ? `暂无商品（${emptyReasonText}）` : '暂无商品'"
-    />
-    <div v-else v-loading="loading" class="goods-grid">
-      <div v-for="item in goodsList" :key="`${item.platformCode}:${item.goodsId}`" class="goods-card">
-        <button
-          type="button"
-          class="goods-image detail-entry"
-          @click="openGoodsDetail(item)"
-        >
-          <el-image v-if="item.mainPic" :src="item.mainPic" fit="cover" lazy />
-          <div v-else class="goods-image-placeholder">{{ platformLabel(item.platformCode) }}</div>
-          <div class="image-tags">
-            <el-tag size="small" type="danger" effect="dark">{{ platformLabel(item.platformCode) }}</el-tag>
-            <el-tag v-if="item.rankTag" size="small" type="warning" effect="dark">{{ item.rankTag }}</el-tag>
-          </div>
-        </button>
-        <div class="goods-body">
-          <div class="goods-title">{{ item.title || '-' }}</div>
-          <div v-if="item.sellingPoint" class="selling-point">{{ item.sellingPoint }}</div>
-          <div class="tag-row">
-            <el-tag v-if="item.activityTag" size="small" type="success" effect="plain">
-              {{ item.activityTag }}
-            </el-tag>
-            <el-tag v-if="item.categoryName" size="small" effect="plain">{{ item.categoryName }}</el-tag>
-            <el-tag v-if="item.source" size="small" effect="plain">{{ item.source }}</el-tag>
-          </div>
-          <div class="price-row">
-            <div>
-              <div class="meta-label">券后价</div>
-              <div class="price-main">{{ formatMoney(item.actualPrice) }}</div>
-            </div>
-            <div>
-              <div class="meta-label">预估佣金</div>
-              <div class="commission-main">{{ formatMoney(item.commissionAmount) }}</div>
-            </div>
-          </div>
-          <div class="metrics-grid">
-            <div>
-              <span>券</span>
-              <b>{{ formatMoney(item.couponPrice) }}</b>
-            </div>
-            <div>
-              <span>佣金率</span>
-              <b>{{ formatPercent(item.commissionRate) }}</b>
-            </div>
-            <div>
-              <span>销量</span>
-              <b>{{ formatCount(item.monthSales) }}</b>
-            </div>
-            <div>
-              <span>供应商</span>
-              <b>{{ vendorLabel(effectiveVendorCode(item)) }}</b>
-            </div>
-          </div>
-          <div class="shop-line">
-            <Icon icon="ep:shop" />
-            <span>{{ item.shopName || item.brandName || '未知店铺' }}</span>
-          </div>
-          <div v-if="item.couponEndTime" class="coupon-time">券有效期至 {{ item.couponEndTime }}</div>
-          <div class="card-actions">
-            <el-tooltip content="打开原始链接" placement="top">
-              <el-button :disabled="!item.itemLink" @click="openOriginalLink(item.itemLink)">
-                <Icon icon="ep:link" />
-              </el-button>
-            </el-tooltip>
-            <el-tooltip
-              :content="canGenerateLinkForCard ? '生成推广链接' : '当前指定供应商不支持直接转链，请切回自动路由或更换供应商'"
-              placement="top"
+            <el-button
+              v-if="hasStrictPriceOrCommission"
+              size="small"
+              @click="handleRelaxPriceAndCommission"
             >
-              <el-button
-                type="primary"
-                :disabled="!canGenerateLinkForCard"
-                @click="openLinkDialog(item)"
-              >
-                <Icon icon="ep:connection" class="mr-5px" /> 转链
-              </el-button>
-            </el-tooltip>
-          </div>
+              放宽价格与佣金条件
+            </el-button>
+            <el-button
+              v-if="supportsSuperSearch && hasActiveKeyword && queryParams.searchMode !== 'dataoke_super'"
+              type="warning"
+              size="small"
+              @click="handleToggleSuperSearch"
+            >
+              切换至大淘客超级搜索
+            </el-button>
+            <el-button v-if="hasActiveKeyword" size="small" @click="handleClearKeyword">
+              返回默认精选推荐
+            </el-button>
+          </template>
         </div>
-      </div>
+      </el-empty>
     </div>
+
+    <div v-else v-loading="loading" class="goods-grid">
+      <SquareGoodsCard
+        v-for="item in goodsList"
+        :key="`${item.platformCode}:${item.goodsId}`"
+        :item="item"
+        :effective-vendor-code="effectiveVendorCode(item)"
+        :can-generate-link="canGenerateLinkForCard"
+        :platform-label="platformLabel"
+        :vendor-label="vendorLabel"
+        @open-detail="openGoodsDetail"
+        @open-origin="openOriginalLink"
+        @open-link="openLinkDialog"
+      />
+    </div>
+
+    <!-- 无限滚动加载条 -->
     <div
       v-if="goodsList.length > 0"
       ref="loadMoreTriggerRef"
@@ -482,6 +198,7 @@
     </div>
   </ContentWrap>
 
+  <!-- 推广转链弹窗 -->
   <el-dialog v-model="linkVisible" title="生成推广内容" width="720px">
     <DefaultAttributionMemberBanner compact />
     <el-form ref="linkFormRef" :model="linkForm" label-width="100px">
@@ -556,7 +273,9 @@ import { CpsApiVendorApi, VENDOR_CODE_OPTIONS, type CpsApiVendorVO } from '@/api
 import { CpsPlatformApi, type CpsPlatformVO } from '@/api/cps/platform'
 import {
   CpsGoodsSquareApi,
-  GOODS_SORT_TYPE_OPTIONS,
+  type AiRecommendedFilterPreset,
+  type CpsGoodsSearchHistoryRespVO,
+  type CpsGoodsSquareAiRecommendRespVO,
   type CpsGoodsSquareGoodsVO,
   type CpsGoodsSquareLinkReqVO,
   type CpsGoodsSquareLinkRespVO,
@@ -567,6 +286,13 @@ import {
 } from '@/api/cps/goodsSquare'
 import { CpsSelectionThemeApi } from '@/api/cps/selectionTheme'
 import DefaultAttributionMemberBanner from '@/views/cps/components/DefaultAttributionMemberBanner.vue'
+import SquareSearchHeader from './components/SquareSearchHeader.vue'
+import SquareAiRecommendBar from './components/SquareAiRecommendBar.vue'
+import SquareFilterBar, { type ActiveFilterChip } from './components/SquareFilterBar.vue'
+import SquareAdvancedFilter from './components/SquareAdvancedFilter.vue'
+import SquareSourceToolbar from './components/SquareSourceToolbar.vue'
+import SquareGoodsCard from './components/SquareGoodsCard.vue'
+import { detectSearchInput, useSquareCapabilities } from './composables/useSquareCapabilities'
 
 defineOptions({ name: 'CpsGoodsSquare' })
 
@@ -575,73 +301,24 @@ const { copy } = useClipboard()
 const route = useRoute()
 const router = useRouter()
 const goodsSquareDetailCacheKey = 'cps:goods-square:detail'
+const SEARCHABLE_PLATFORM_CODES = new Set(['taobao', 'jd', 'pdd', 'douyin', 'vip'])
 
-const loading = ref(false)
-const loadingMore = ref(false)
-const hasMore = ref(false)
-const loadMoreError = ref(false)
-const nextPageId = ref<string | undefined>(undefined)
-const pagingMode = ref<'search' | 'theme' | 'vendor_goods' | 'image'>('search')
-const loadMoreTriggerRef = ref<HTMLElement | null>(null)
-const metaLoading = ref(false)
-const vendorLoading = ref(false)
-const adzoneLoading = ref(false)
-const imageSearchLoading = ref(false)
-const showAdvancedFilter = ref(false)
-const goodsList = ref<CpsGoodsSquareGoodsVO[]>([])
-const total = ref(0)
-const metaInfo = ref<CpsGoodsSquareMetaRespVO>()
-const platformOptions = ref<CpsPlatformVO[]>([])
-const vendorOptions = ref<CpsApiVendorVO[]>([])
-const adzoneOptions = ref<CpsAdzoneVO[]>([])
-const hotKeywordOptions = ref<CpsGoodsSquareMetaItemVO[]>([])
-const searchSuggestionOptions = ref<CpsGoodsSquareMetaItemVO[]>([])
-const goodsSquareThemeOptions = ref<CpsGoodsSquareMetaItemVO[]>([])
-const selectedThemeCode = ref('')
-const visibleThemeOptions = computed(() => goodsSquareThemeOptions.value.slice(0, 8))
-const hotKeywordPage = ref(0)
-const lastSearchMeta = ref<{
-  platformCode?: string
-  requestedVendorCode?: string
-  actualVendorCode?: string
-  routeMode?: string
-  fallbackUsed?: boolean
-  fallbackReason?: string
-}>()
-let requestSeq = 0
-let suggestionSeq = 0
-const visibleHotKeywords = computed(() => {
-  const all = displayHotKeywords.value
-  if (!all.length) return []
-  const pageSize = 12
-  if (all.length <= pageSize) {
-    return all
-  }
-  const start = (hotKeywordPage.value * pageSize) % all.length
-  const end = start + pageSize
-  if (end <= all.length) {
-    return all.slice(start, end)
-  }
-  return [...all.slice(start), ...all.slice(0, end - all.length)]
-})
-const rotateHotKeywords = () => {
-  if (displayHotKeywords.value.length <= 12) return
-  hotKeywordPage.value++
-}
-let suggestionTimer: ReturnType<typeof setTimeout> | undefined
+const fallbackPlatformOptions: CpsPlatformVO[] = [
+  { id: 1, platformCode: 'taobao', platformName: '淘宝', status: 1 },
+  { id: 2, platformCode: 'jd', platformName: '京东', status: 1 },
+  { id: 3, platformCode: 'pdd', platformName: '拼多多', status: 1 },
+  { id: 4, platformCode: 'douyin', platformName: '抖音', status: 1 },
+  { id: 5, platformCode: 'vip', platformName: '唯品会', status: 1 }
+] as unknown as CpsPlatformVO[]
 
 const routeText = (value: unknown) => {
-  if (Array.isArray(value)) {
-    return value[0] as string | undefined
-  }
+  if (Array.isArray(value)) return value[0] as string | undefined
   return value as string | undefined
 }
 
-const SEARCHABLE_PLATFORM_CODES = new Set(['taobao', 'jd', 'pdd', 'douyin', 'vip'])
-
 const initialPlatformCode = routeText(route.query.platformCode)
 const queryParams = reactive<CpsGoodsSquareSearchReqVO>({
-  keyword: routeText(route.query.keyword) || '今日精选',
+  keyword: routeText(route.query.keyword) || '',
   platformCode:
     initialPlatformCode && SEARCHABLE_PLATFORM_CODES.has(initialPlatformCode)
       ? initialPlatformCode
@@ -651,899 +328,891 @@ const queryParams = reactive<CpsGoodsSquareSearchReqVO>({
   pageSize: 20,
   sortType: 0,
   searchField: 'title',
+  searchMode: undefined,
   hasCoupon: undefined,
   categoryId: '0',
   channelCode: routeText(route.query.activityTag),
   activityTag: routeText(route.query.activityTag)
 })
 
-const headlineKeywords = [
-  { label: '高佣肉单精选集', icon: 'ep:money', tone: 'danger' },
-  { label: '佣金补贴', icon: 'ep:coin', tone: 'warning' },
-  { label: '爆款早餐', icon: 'ep:hot-water', tone: 'danger' },
-  { label: '社群热推风扇', icon: 'ep:promotion', tone: 'default' },
-  { label: '夏季清凉内裤', icon: 'ep:sunny', tone: 'success' }
-]
-
-const SEARCH_FIELD_OPTIONS = [
-  { label: '标题搜索', value: 'title', placeholder: '输入商品名、宝贝标题或运营关键词' },
-  { label: '商品ID', value: 'goods_id', placeholder: '输入商品 ID / 加密 ID / goodsSign' },
-  { label: '链接口令', value: 'link', placeholder: '粘贴商品链接、淘口令或活动链接' }
-]
-
-const rankingOptions = [
-  { value: 'top', label: '爆品榜单', sortType: 0, keyword: '爆款', sourceCode: 'RANKING', vendorOnly: true },
-  { value: 'two-hour-hot', label: '实时热销榜', sortType: 1, keyword: '热销', sourceCode: 'HOT_SALE_RANK', vendorOnly: true },
-  { value: 'must-promote', label: '高佣优选', sortType: 4, keyword: '高佣', vendorOnly: false },
-  { value: 'day-hot', label: '销量优选', sortType: 1, keyword: '销量', vendorOnly: false },
-  { value: 'new-potential', label: '新品优选', sortType: 6, keyword: '新品', vendorOnly: false },
-  { value: 'hot-push', label: '领券优选', sortType: 5, keyword: '领券', vendorOnly: false }
-]
-
-const visibleRankingOptions = computed(() => {
-  if (metaInfo.value?.supportsVendorRanking) {
-    return rankingOptions
+const keywordModel = computed({
+  get: () => queryParams.keyword || '',
+  set: (val: string) => {
+    queryParams.keyword = val
   }
-  return rankingOptions.filter((item) => !item.vendorOnly)
 })
 
-const canImageSearch = computed(() => {
-  if (metaInfo.value && metaInfo.value.supportsImageSearch !== undefined) {
-    return Boolean(metaInfo.value.supportsImageSearch)
+const effectiveSearchField = computed<'title' | 'goods_id' | 'link'>(() => {
+  if (queryParams.searchField === 'goods_id' || queryParams.searchField === 'link') {
+    return queryParams.searchField
   }
-  return queryParams.platformCode === 'taobao' && (!queryParams.vendorCode || queryParams.vendorCode === 'dataoke')
+  return 'title'
 })
+
+const hasActiveKeyword = computed(() => Boolean((queryParams.keyword || '').trim()))
+
+// ==================== 状态定义 ====================
+const loading = ref(false)
+const loadingMore = ref(false)
+const hasMore = ref(false)
+const loadMoreError = ref(false)
+const nextPageId = ref<string | undefined>(undefined)
+const loadMoreTriggerRef = ref<HTMLElement | null>(null)
+const vendorLoading = ref(false)
+const adzoneLoading = ref(false)
+const imageSearchLoading = ref(false)
+const suggestionLoading = ref(false)
+const aiLoading = ref(false)
+const showAdvancedFilter = ref(false)
+
+const feedView = ref<'AUTO' | 'SELECTION_THEME' | 'VENDOR_FEED'>('AUTO')
+const selectedThemeCode = ref<string | undefined>(routeText(route.query.activityTag))
+const selectedChannelCode = ref<string | undefined>(undefined)
+
+const goodsList = ref<CpsGoodsSquareGoodsVO[]>([])
+const total = ref(0)
+const metaInfo = ref<CpsGoodsSquareMetaRespVO>()
+const platformOptions = ref<CpsPlatformVO[]>([])
+const vendorOptions = ref<CpsApiVendorVO[]>([])
+const adzoneOptions = ref<CpsAdzoneVO[]>([])
+const hotKeywordOptions = ref<CpsGoodsSquareMetaItemVO[]>([])
+const searchSuggestionOptions = ref<CpsGoodsSquareMetaItemVO[]>([])
+const goodsSquareThemeOptions = ref<CpsGoodsSquareMetaItemVO[]>([])
+const searchHistory = ref<CpsGoodsSearchHistoryRespVO[]>([])
+const aiRecommendation = ref<CpsGoodsSquareAiRecommendRespVO>()
+const previousFilterSnapshot = ref<Partial<CpsGoodsSquareSearchReqVO> | null>(null)
+const hotKeywordPage = ref(0)
+
+const lastSearchMeta = ref<{
+  platformCode?: string
+  requestedVendorCode?: string
+  actualVendorCode?: string
+  routeMode?: string
+  fallbackUsed?: boolean
+  fallbackReason?: string
+  sourceType?: string
+  sourceLabel?: string
+  sourceDetail?: string
+  emptyReasonCode?: string
+  pageLocalAppliedFilters?: string[]
+}>()
+
+let requestSeq = 0
+let suggestionSeq = 0
+let aiSeq = 0
+let suggestionTimer: ReturnType<typeof setTimeout> | undefined
+
+// ==================== 能力矩阵 ====================
+const {
+  canUseFilter,
+  isPageLocalFilter,
+  supportedSortOptions,
+  supportsImageSearch,
+  supportsSuperSearch,
+  supportsVendorRanking,
+  supportsPromotionLink,
+  hasAnyPriceFilter,
+  availablePropertyTags,
+  hasAnyAdvancedFilter,
+  pruneUnsupportedFilters
+} = useSquareCapabilities(metaInfo)
+
+const categoryOptions = computed(() => metaInfo.value?.categories || [])
+
+const vendorFeedItems = computed(() => {
+  const fromMeta = metaInfo.value?.activities || []
+  if (supportsVendorRanking.value || (metaInfo.value?.initialFeedStrategies || []).some((s) => s.value === 'VENDOR_FEED')) {
+    return fromMeta
+  }
+  return []
+})
+
+const displayHotKeywords = computed(() => {
+  if (hotKeywordOptions.value.length > 0) return hotKeywordOptions.value
+  return metaInfo.value?.hotKeywords || []
+})
+
+const visibleHotKeywords = computed(() => {
+  const all = displayHotKeywords.value
+  if (all.length <= 12) return all
+  const start = (hotKeywordPage.value * 12) % all.length
+  const end = start + 12
+  return end <= all.length ? all.slice(start, end) : [...all.slice(start), ...all.slice(0, end - all.length)]
+})
+
+const rotateHotKeywords = () => {
+  if (displayHotKeywords.value.length > 12) {
+    hotKeywordPage.value++
+  } else {
+    void loadHotKeywords()
+  }
+}
 
 const canGenerateLinkForCard = computed(() => {
-  if (!queryParams.vendorCode) {
-    return true
-  }
-  if (metaInfo.value && metaInfo.value.supportsPromotionLink === false) {
-    return false
-  }
-  return true
+  if (!queryParams.vendorCode) return true
+  return supportsPromotionLink.value
 })
 
-const linkVisible = ref(false)
-const linkLoading = ref(false)
-const selectedGoods = ref<CpsGoodsSquareGoodsVO>()
-const linkResult = ref<CpsGoodsSquareLinkRespVO>()
-const linkFormRef = ref<FormInstance>()
-const linkForm = reactive<CpsGoodsSquareLinkReqVO>({
-  platformCode: '',
-  goodsId: '',
-  goodsSign: undefined,
-  adzoneId: undefined,
-  vendorCode: undefined,
-  title: '',
-  originalContent: ''
+const advancedActiveCount = computed(() => {
+  let count = 0
+  if (queryParams.couponAmountMin !== undefined) count++
+  if (queryParams.couponPriceUpperLimit !== undefined) count++
+  if (queryParams.couponExpireDays !== undefined) count++
+  if (queryParams.minCommissionRate !== undefined) count++
+  if (queryParams.minCommissionAmount !== undefined) count++
+  if (queryParams.minMonthSales !== undefined) count++
+  if (queryParams.hotRankMin !== undefined) count++
+  if (queryParams.shopType) count++
+  if (queryParams.goodsPerformance) count++
+  for (const def of availablePropertyTags.value) {
+    if ((queryParams as Record<string, any>)[def.key]) count++
+  }
+  return count
 })
 
-const fallbackPlatformOptions: CpsPlatformVO[] = [
-  { id: 0, platformCode: 'taobao', platformName: '淘宝', status: 1, createTime: new Date() },
-  { id: 0, platformCode: 'jd', platformName: '京东', status: 1, createTime: new Date() },
-  { id: 0, platformCode: 'pdd', platformName: '拼多多', status: 1, createTime: new Date() },
-  { id: 0, platformCode: 'douyin', platformName: '抖音', status: 1, createTime: new Date() },
-  { id: 0, platformCode: 'vip', platformName: '唯品会', status: 1, createTime: new Date() }
-]
-
-const searchPlaceholder = computed(() => {
-  return (
-    SEARCH_FIELD_OPTIONS.find((item) => item.value === queryParams.searchField)?.placeholder ||
-    '请输入关键词/商品加密ID/商品链接'
-  )
-})
-const defaultCategories = [
-  { value: '0', label: '全部' },
-  { value: '美食', label: '美食' },
-  { value: '居家日用', label: '居家日用' },
-  { value: '女装', label: '女装' },
-  { value: '美妆', label: '美妆' },
-  { value: '数码家电', label: '数码家电' },
-  { value: '鞋品', label: '鞋品' },
-  { value: '男装', label: '男装' },
-  { value: '内衣', label: '内衣' },
-  { value: '母婴', label: '母婴' },
-  { value: '配饰', label: '配饰' },
-  { value: '箱包', label: '箱包' },
-  { value: '户外运动', label: '户外运动' }
-]
-
-const categorySegmentOptions = computed(() => {
-  if (metaInfo.value?.categories && metaInfo.value.categories.length > 0) {
-    return metaInfo.value.categories.map((item) => ({ label: item.label, value: item.value }))
-  }
-  return defaultCategories
-})
-const displayHotKeywords = computed(() => {
-  const source = hotKeywordOptions.value.length > 0 ? hotKeywordOptions.value : metaInfo.value?.hotKeywords || []
-  const seen = new Set<string>()
-  return source.filter((item) => {
-    const key = (item.label || item.value || '').trim()
-    if (!key || seen.has(key)) return false
-    seen.add(key)
-    return true
-  })
-})
-const linkRows = computed(() => [
-  { label: '短链', value: linkResult.value?.shortUrl || '' },
-  { label: '长链', value: linkResult.value?.longUrl || '' },
-  { label: '口令', value: linkResult.value?.tpwd || '' },
-  { label: '移动端链接', value: linkResult.value?.mobileUrl || '' },
-  { label: '推广文案', value: linkResult.value?.promotionContent || '' }
-])
-const resultSummaryText = computed(() => {
-  if (loading.value && goodsList.value.length === 0) return '正在搜索商品'
-  if (goodsList.value.length > 0) {
-    if (total.value > goodsList.value.length) {
-      return `找到 ${total.value} 个商品（已加载 ${goodsList.value.length} 个）`
-    }
-    return hasMore.value
-      ? `已加载 ${goodsList.value.length} 个商品`
-      : `共 ${goodsList.value.length} 个商品`
-  }
-  if (total.value > 0) return `找到 ${total.value} 个商品`
-  return '暂无商品结果'
-})
-const emptyReasonText = computed(() => {
-  const reason = lastSearchMeta.value?.fallbackReason?.trim()
-  if (!reason) return ''
-  const reasonMap: Record<string, string> = {
-    VENDOR_UNAVAILABLE: '当前平台暂无可用的供应商配置，请前往联盟配置检查',
-    VENDOR_RANKING_UNSUPPORTED: '当前平台或供应商不支持榜单接口，请切换为关键词搜索',
-    PRIMARY_CAPABILITY_UNSUPPORTED: '当前供应商未开通商品搜索能力',
-    PRIMARY_SEARCH_ERROR: '主供应商商品搜索调用异常',
-    PRIMARY_EMPTY_RECALL: '上游接口返回空结果'
-  }
-  return reasonMap[reason] || reason
-})
-const routeExecutionSummaryText = computed(() => {
-  const platform = platformLabel(lastSearchMeta.value?.platformCode || queryParams.platformCode)
-  const routeMode = lastSearchMeta.value?.routeMode
-  if (routeMode === 'LOCAL_THEME') {
-    const vendorFilter = lastSearchMeta.value?.requestedVendorCode
-      ? ` · 按来源筛选：${vendorLabel(lastSearchMeta.value.requestedVendorCode)}`
-      : ''
-    return `${platform} · 本地选品库快照${vendorFilter}`
-  }
-  const actual = vendorLabel(lastSearchMeta.value?.actualVendorCode || queryParams.vendorCode || metaInfo.value?.vendorCode)
-  if (lastSearchMeta.value?.fallbackUsed) {
-    const requested = vendorLabel(lastSearchMeta.value.requestedVendorCode || queryParams.vendorCode)
-    return `${platform} · 请求：${requested} · 实际执行：${actual}（自动回退）`
-  }
-  if (routeMode === 'STRICT' || queryParams.vendorCode) {
-    return `${platform} · 严格指定：${actual}`
-  }
-  return `${platform} · 自动路由（实际：${actual}）`
-})
-const linkResultSummaryText = computed(() => {
-  if (!linkResult.value) return ''
-  const base = linkResult.value.linkMessage || linkResult.value.linkStatus
-  if (linkResult.value.linkStatus !== 'SUCCESS') return base
-  const parts = [base]
-  if (linkResult.value.actualVendorCode) {
-    const fallback = linkResult.value.fallbackUsed
-      ? `（请求 ${vendorLabel(linkResult.value.requestedVendorCode)} 回退）`
-      : ''
-    parts.push(`实际执行：${vendorLabel(linkResult.value.actualVendorCode)}${fallback}`)
-  }
-  if (linkResult.value.attributedMemberId) {
-    parts.push(
-      `归因会员：${linkResult.value.attributedMemberNickname || linkResult.value.attributedMemberId} (ID: ${linkResult.value.attributedMemberId})`
-    )
-  }
-  return parts.join(' · ')
-})
-const isSelectionThemeCode = (value?: string) =>
-  Boolean(value && goodsSquareThemeOptions.value.some((item) => item.value === value))
-const activeFilterChips = computed(() => {
-  const chips: Array<{ key: string; label: string }> = []
-  if (queryParams.keyword) {
-    chips.push({ key: 'keyword', label: `关键词：${queryParams.keyword}` })
+const activeFilterChips = computed<ActiveFilterChip[]>(() => {
+  const chips: ActiveFilterChip[] = []
+  if (hasActiveKeyword.value) {
+    chips.push({ key: 'keyword', label: `搜索: ${(queryParams.keyword || '').trim()}` })
   }
   if (queryParams.categoryId && queryParams.categoryId !== '0') {
-    const category = categorySegmentOptions.value.find((item) => item.value === queryParams.categoryId)
-    chips.push({ key: 'categoryId', label: `分类：${category?.label || queryParams.categoryId}` })
+    const cat = categoryOptions.value.find((c) => String(c.value) === String(queryParams.categoryId))
+    const subCat = queryParams.subCategoryId
+      ? cat?.children?.find((sub) => String(sub.value) === String(queryParams.subCategoryId))
+      : undefined
+    const labelText = subCat
+      ? `${cat?.label || queryParams.categoryId} / ${subCat.label}`
+      : queryParams.subCategoryId
+        ? `${cat?.label || queryParams.categoryId} / ${queryParams.categoryName || queryParams.subCategoryId}`
+        : `${cat?.label || queryParams.categoryName || queryParams.categoryId}`
+    chips.push({ key: 'categoryId', label: `分类: ${labelText}` })
   }
   if (queryParams.hasCoupon === 1) {
-    chips.push({ key: 'hasCoupon', label: '只看有券' })
+    chips.push({ key: 'hasCoupon', label: '仅看有券', pageLocal: isPageLocalFilter('hasCoupon') })
   }
   if (queryParams.priceLowerLimit !== undefined || queryParams.priceUpperLimit !== undefined) {
+    const min = queryParams.priceLowerLimit ?? '0'
+    const max = queryParams.priceUpperLimit ?? '不限'
     chips.push({
-      key: 'price',
-      label: `价格：${queryParams.priceLowerLimit ?? 0}-${queryParams.priceUpperLimit ?? '不限'}`
+      key: 'priceRange',
+      label: `价格: ¥${min}-${max}`,
+      pageLocal: isPageLocalFilter('priceLowerLimit')
     })
   }
   if (queryParams.minCommissionRate !== undefined) {
-    chips.push({ key: 'minCommissionRate', label: `佣金率≥${queryParams.minCommissionRate}%` })
+    chips.push({
+      key: 'minCommissionRate',
+      label: `佣金≥${queryParams.minCommissionRate}%`,
+      pageLocal: isPageLocalFilter('minCommissionRate')
+    })
+  }
+  if (queryParams.minCommissionAmount !== undefined) {
+    chips.push({
+      key: 'minCommissionAmount',
+      label: `预估佣金≥¥${queryParams.minCommissionAmount}`,
+      pageLocal: isPageLocalFilter('minCommissionAmount')
+    })
   }
   if (queryParams.minMonthSales !== undefined) {
-    chips.push({ key: 'minMonthSales', label: `销量≥${queryParams.minMonthSales}` })
+    chips.push({ key: 'minMonthSales', label: `月销≥${queryParams.minMonthSales}` })
   }
   if (queryParams.couponAmountMin !== undefined || queryParams.couponPriceUpperLimit !== undefined) {
     chips.push({
-      key: 'coupon',
-      label: `券额：${queryParams.couponAmountMin ?? 0}-${queryParams.couponPriceUpperLimit ?? '不限'}`
+      key: 'couponRange',
+      label: `券额: ¥${queryParams.couponAmountMin ?? 0}-${queryParams.couponPriceUpperLimit ?? '不限'}`
     })
   }
-  if (queryParams.activityTag) {
-    const theme = goodsSquareThemeOptions.value.find((item) => item.value === queryParams.activityTag)
-    chips.push({ key: 'activityTag', label: `主题：${theme?.label || queryParams.activityTag}` })
-  }
   if (queryParams.shopType) {
-    chips.push({ key: 'shopType', label: `店铺：${queryParams.shopType}` })
+    chips.push({ key: 'shopType', label: `店铺: ${queryParams.shopType}` })
   }
   if (queryParams.goodsPerformance) {
-    chips.push({ key: 'goodsPerformance', label: `表现：${queryParams.goodsPerformance}` })
+    chips.push({ key: 'goodsPerformance', label: `表现: ${queryParams.goodsPerformance}` })
   }
-  const booleanLabels: Array<[keyof CpsGoodsSquareSearchReqVO, string]> = [
-    ['commercialOnly', '商单'],
-    ['preSaleOnly', '预告'],
-    ['tmallOnly', '天猫'],
-    ['brandOnly', '品牌'],
-    ['haitaoOnly', '海淘'],
-    ['goldSellerOnly', '金牌卖家'],
-    ['tchaoshiOnly', '天猫超市'],
-    ['juhuasuanOnly', '聚划算'],
-    ['taoqianggouOnly', '淘抢购'],
-    ['inspectedGoodsOnly', '验货'],
-    ['freeshipRemoteDistrict', '偏远包邮']
-  ]
-  booleanLabels.forEach(([key, label]) => {
-    if (queryParams[key] === true) {
-      chips.push({ key: String(key), label })
+  for (const def of availablePropertyTags.value) {
+    if ((queryParams as Record<string, any>)[def.key]) {
+      chips.push({ key: String(def.key), label: def.label, pageLocal: isPageLocalFilter(String(def.key)) })
     }
-  })
+  }
   return chips
 })
 
-const clearPendingSuggestions = () => {
-  if (suggestionTimer) {
-    clearTimeout(suggestionTimer)
-    suggestionTimer = undefined
+const resolvedSourceLabel = computed(() => {
+  if (lastSearchMeta.value?.sourceLabel) return lastSearchMeta.value.sourceLabel
+  if (hasActiveKeyword.value) {
+    return `${platformLabel(queryParams.platformCode)}搜索 · ${vendorLabel(lastSearchMeta.value?.actualVendorCode || metaInfo.value?.vendorCode)}`
   }
-  suggestionSeq++
-  searchSuggestionOptions.value = []
+  return `${platformLabel(queryParams.platformCode)}精选推荐`
+})
+
+const routeExecutionSummaryText = computed(() => {
+  const actual = lastSearchMeta.value?.actualVendorCode || metaInfo.value?.vendorCode
+  const mode = lastSearchMeta.value?.routeMode
+  if (mode === 'LOCAL_THEME') return '本地选品主题快照'
+  if (!actual) return ''
+  const modeText = mode === 'STRICT' ? '指定供应商' : '自动路由'
+  return `实际供应商：${vendorLabel(actual)}（${modeText}）`
+})
+
+const emptyReasonCode = computed(() => lastSearchMeta.value?.emptyReasonCode || 'NO_MATCH')
+const hasStrictPriceOrCommission = computed(
+  () =>
+    queryParams.priceLowerLimit !== undefined ||
+    queryParams.priceUpperLimit !== undefined ||
+    queryParams.minCommissionRate !== undefined ||
+    queryParams.minCommissionAmount !== undefined
+)
+
+const emptyStateTitle = computed(() => {
+  switch (emptyReasonCode.value) {
+    case 'VENDOR_NOT_CONFIGURED':
+      return '当前平台/供应商尚未配置可用凭证'
+    case 'PERMISSION_DENIED':
+      return '当前供应商账号缺少该接口权限'
+    case 'UPSTREAM_ERROR':
+      return '上游接口暂时异常，未能返回商品'
+    default:
+      return hasActiveKeyword.value ? `未找到与「${queryParams.keyword}」匹配的商品` : '当前筛选条件下暂无商品'
+  }
+})
+
+const emptyStateDesc = computed(() => {
+  if (lastSearchMeta.value?.fallbackReason) return lastSearchMeta.value.fallbackReason
+  if (lastSearchMeta.value?.sourceDetail) return lastSearchMeta.value.sourceDetail
+  return ''
+})
+
+// ==================== 核心数据加载 ====================
+const dedupeGoods = (items: CpsGoodsSquareGoodsVO[]) => {
+  const seen = new Set<string>()
+  const result: CpsGoodsSquareGoodsVO[] = []
+  for (const item of items) {
+    const key = `${item.platformCode || ''}:${item.goodsId || ''}`
+    if (!seen.has(key)) {
+      seen.add(key)
+      result.push(item)
+    }
+  }
+  return result
 }
 
-const closeLinkDialogAndReset = () => {
-  linkVisible.value = false
-  selectedGoods.value = undefined
-  linkResult.value = undefined
-}
-
-const clearTaobaoOnlyFilters = () => {
-  queryParams.hotRankMin = undefined
-  queryParams.couponExpireDays = undefined
-  queryParams.tmallOnly = undefined
-  queryParams.haitaoOnly = undefined
-  queryParams.goldSellerOnly = undefined
-  queryParams.tchaoshiOnly = undefined
-  queryParams.juhuasuanOnly = undefined
-  queryParams.taoqianggouOnly = undefined
-  queryParams.inspectedGoodsOnly = undefined
-  queryParams.freeshipRemoteDistrict = undefined
-  queryParams.shopType = undefined
-  queryParams.goodsPerformance = undefined
-  queryParams.commercialOnly = undefined
-  queryParams.preSaleOnly = undefined
-}
-
-const goodsItemKey = (item: CpsGoodsSquareGoodsVO) => `${item.platformCode}:${item.goodsId}`
-
-const normalizeNextPageId = (value?: string) => {
-  const trimmed = value?.trim()
-  if (!trimmed || trimmed === '0') {
-    return undefined
-  }
-  return trimmed
-}
-
-const resetPagingState = (mode: 'search' | 'theme' | 'vendor_goods' | 'image' = 'search') => {
-  pagingMode.value = mode
-  hasMore.value = false
-  loadingMore.value = false
-  loadMoreError.value = false
-  nextPageId.value = undefined
-}
-
-const computeHasMore = (
-  data: CpsGoodsSquareSearchRespVO,
-  incomingCount: number,
-  appendedCount: number,
-  loadedCount: number,
-  pageSize: number,
-  useTheme: boolean,
-  previousCursor?: string
-) => {
-  if (incomingCount === 0 || appendedCount === 0) {
-    return false
-  }
-  if (useTheme || data.routeMode === 'LOCAL_THEME') {
-    return loadedCount < (data.total || 0)
-  }
-  const totalCount = data.total ?? -1
-  const nextCursor = normalizeNextPageId(data.nextPageId)
-  const hasDistinctCursor = Boolean(nextCursor && nextCursor !== previousCursor)
-  if (totalCount > incomingCount) {
-    return loadedCount < totalCount
-  }
-  if (hasDistinctCursor) {
-    return true
-  }
-  if (totalCount > 0 && totalCount < pageSize) {
-    return false
-  }
-  return incomingCount >= pageSize
-}
-
-const getGoodsList = async (seqOverride?: number, options?: { append?: boolean }) => {
-  const append = Boolean(options?.append)
-  const useTheme = isSelectionThemeCode(queryParams.activityTag)
-  const seq = append ? (seqOverride ?? requestSeq) : (seqOverride ?? ++requestSeq)
-  const targetPageNo = append ? queryParams.pageNo + 1 : 1
-  const previousCursor = append ? nextPageId.value : undefined
-  const snapshot: CpsGoodsSquareSearchReqVO = {
-    ...queryParams,
-    pageNo: targetPageNo,
-    pageId: append ? previousCursor : undefined,
-    vendorCode: queryParams.vendorCode || undefined
-  }
-
+const fetchCurrentPage = async (append: boolean) => {
+  const seq = append ? requestSeq : ++requestSeq
   if (append) {
     loadingMore.value = true
     loadMoreError.value = false
   } else {
-    queryParams.pageNo = 1
-    resetPagingState(useTheme ? 'theme' : 'search')
     loading.value = true
+    loadMoreError.value = false
+    queryParams.pageNo = 1
+    nextPageId.value = undefined
   }
 
   try {
-    const data = useTheme
-      ? await CpsGoodsSquareApi.getSelectionThemeGoods({
-          ...snapshot,
-          themeCode: snapshot.activityTag!
-        })
-      : await CpsGoodsSquareApi.searchGoods(snapshot)
-    if (seq !== requestSeq) return
-
-    const incoming = data.list || []
-    const existingKeys = append ? new Set(goodsList.value.map(goodsItemKey)) : new Set<string>()
-    const uniqueIncoming: CpsGoodsSquareGoodsVO[] = []
-    for (const item of incoming) {
-      const key = goodsItemKey(item)
-      if (!existingKeys.has(key)) {
-        existingKeys.add(key)
-        uniqueIncoming.push(item)
-      }
-    }
-
-    if (append) {
-      if (uniqueIncoming.length > 0) {
-        goodsList.value = [...goodsList.value, ...uniqueIncoming]
-      }
-      queryParams.pageNo = targetPageNo
-      if (data.total && data.total > total.value) {
-        total.value = data.total
-      }
+    let resp: CpsGoodsSquareSearchRespVO
+    if (hasActiveKeyword.value || queryParams.searchMode === 'dataoke_image') {
+      resp = await CpsGoodsSquareApi.searchGoods({
+        ...queryParams,
+        pageId: append ? nextPageId.value : undefined
+      })
     } else {
-      goodsList.value = uniqueIncoming
-      total.value = data.total || 0
+      resp = await CpsGoodsSquareApi.getInitialFeed({
+        platformCode: queryParams.platformCode,
+        vendorCode: queryParams.vendorCode,
+        feedStrategy: feedView.value,
+        themeCode: feedView.value === 'SELECTION_THEME' ? selectedThemeCode.value : undefined,
+        channelCode: feedView.value === 'VENDOR_FEED' ? selectedChannelCode.value : undefined,
+        categoryId: queryParams.categoryId,
+        subCategoryId: queryParams.subCategoryId,
+        categoryName: queryParams.categoryName,
+        sortType: queryParams.sortType,
+        pageNo: queryParams.pageNo,
+        pageId: append ? nextPageId.value : undefined,
+        pageSize: queryParams.pageSize,
+        priceLowerLimit: queryParams.priceLowerLimit,
+        priceUpperLimit: queryParams.priceUpperLimit,
+        hasCoupon: queryParams.hasCoupon,
+        minCommissionRate: queryParams.minCommissionRate,
+        minCommissionAmount: queryParams.minCommissionAmount,
+        minMonthSales: queryParams.minMonthSales,
+        couponAmountMin: queryParams.couponAmountMin,
+        couponPriceUpperLimit: queryParams.couponPriceUpperLimit,
+        tmallOnly: queryParams.tmallOnly,
+        brandOnly: queryParams.brandOnly,
+        shopType: queryParams.shopType,
+        goodsPerformance: queryParams.goodsPerformance
+      })
     }
 
-    hasMore.value = computeHasMore(
-      data,
-      incoming.length,
-      uniqueIncoming.length,
-      goodsList.value.length,
-      snapshot.pageSize,
-      useTheme,
-      previousCursor
-    )
-    nextPageId.value = hasMore.value ? normalizeNextPageId(data.nextPageId) : undefined
-    if (!append || incoming.length > 0) {
-      lastSearchMeta.value = {
-        platformCode: snapshot.platformCode,
-        requestedVendorCode: data.requestedVendorCode ?? snapshot.vendorCode,
-        actualVendorCode: data.actualVendorCode,
-        routeMode: data.routeMode || (useTheme ? 'LOCAL_THEME' : snapshot.vendorCode ? 'STRICT' : 'AUTO'),
-        fallbackUsed: data.fallbackUsed,
-        fallbackReason: data.fallbackReason
-      }
-    }
-  } catch (error) {
+    if (seq !== requestSeq) return
+    const incoming = resp?.list || []
     if (append) {
-      if (seq === requestSeq) {
-        loadMoreError.value = true
+      if (incoming.length === 0) {
+        hasMore.value = false
+        return
       }
-      return
+      const prevCount = goodsList.value.length
+      goodsList.value = dedupeGoods([...goodsList.value, ...incoming])
+      const addedCount = goodsList.value.length - prevCount
+      total.value = Math.max(resp.total || 0, goodsList.value.length)
+      nextPageId.value = resp.nextPageId
+      hasMore.value =
+        addedCount > 0 &&
+        (Boolean(resp.nextPageId) ||
+          (incoming.length >= queryParams.pageSize && goodsList.value.length < (resp.total || Infinity)))
+    } else {
+      goodsList.value = dedupeGoods(incoming)
+      total.value = resp?.total ?? goodsList.value.length
+      nextPageId.value = resp?.nextPageId
+      lastSearchMeta.value = {
+        platformCode: queryParams.platformCode,
+        requestedVendorCode: resp?.requestedVendorCode,
+        actualVendorCode: resp?.actualVendorCode,
+        routeMode: resp?.routeMode,
+        fallbackUsed: resp?.fallbackUsed,
+        fallbackReason: resp?.fallbackReason,
+        sourceType: resp?.sourceType,
+        sourceLabel: resp?.sourceLabel,
+        sourceDetail: resp?.sourceDetail,
+        emptyReasonCode: resp?.emptyReasonCode,
+        pageLocalAppliedFilters: resp?.pageLocalAppliedFilters
+      }
+      hasMore.value =
+        goodsList.value.length > 0 &&
+        (Boolean(resp?.nextPageId) ||
+          (incoming.length >= queryParams.pageSize &&
+            (resp?.total === undefined || resp.total < 0 || goodsList.value.length < resp.total)))
     }
-    throw error
+  } catch (err: any) {
+    if (seq !== requestSeq) return
+    if (append) {
+      loadMoreError.value = true
+    } else {
+      goodsList.value = []
+      total.value = 0
+      hasMore.value = false
+      lastSearchMeta.value = {
+        platformCode: queryParams.platformCode,
+        emptyReasonCode: 'UPSTREAM_ERROR',
+        fallbackReason: err?.message || '请求失败'
+      }
+    }
   } finally {
     if (seq === requestSeq) {
-      if (append) {
-        loadingMore.value = false
-      } else {
-        loading.value = false
-      }
+      loading.value = false
+      loadingMore.value = false
     }
   }
+}
+
+const triggerReload = () => {
+  void fetchCurrentPage(false)
 }
 
 const loadNextPage = async () => {
-  if (
-    loading.value ||
-    loadingMore.value ||
-    !hasMore.value ||
-    goodsList.value.length === 0 ||
-    (pagingMode.value !== 'search' && pagingMode.value !== 'theme')
-  ) {
-    return
-  }
-  await getGoodsList(requestSeq, { append: true })
+  if (loading.value || loadingMore.value || !hasMore.value) return
+  queryParams.pageNo = (queryParams.pageNo || 1) + 1
+  await fetchCurrentPage(true)
 }
 
-const loadMeta = async (seq?: number, platformCode?: string, vendorCode?: string) => {
-  metaLoading.value = true
+const loadMeta = async (seq?: number) => {
   try {
     const data = await CpsGoodsSquareApi.getMeta({
-      platformCode: platformCode ?? queryParams.platformCode,
-      vendorCode: (vendorCode !== undefined ? vendorCode : queryParams.vendorCode) || undefined
+      platformCode: queryParams.platformCode,
+      vendorCode: queryParams.vendorCode
     })
     if (seq !== undefined && seq !== requestSeq) return
     metaInfo.value = data
+    pruneUnsupportedFilters(queryParams)
   } catch {
-    // 辅助元数据加载失败不阻塞主搜索
-  } finally {
-    if (seq === undefined || seq === requestSeq) {
-      metaLoading.value = false
-    }
+    // 保持页面可用
+  }
+}
+
+const loadHotKeywords = async (seq?: number) => {
+  try {
+    const list = await CpsGoodsSquareApi.getHotKeywords({
+      platformCode: queryParams.platformCode,
+      vendorCode: queryParams.vendorCode
+    })
+    if (seq !== undefined && seq !== requestSeq) return
+    hotKeywordOptions.value = list || []
+  } catch {
+    hotKeywordOptions.value = []
   }
 }
 
 const loadGoodsSquareThemes = async (seq?: number) => {
   try {
-    const data = await CpsSelectionThemeApi.getThemePage({
+    const res = await CpsSelectionThemeApi.getThemePage({
       pageNo: 1,
-      pageSize: 100,
+      pageSize: 30,
       status: 'PUBLISHED',
-      goodsSquareVisible: 1
+      goodsSquareVisible: 1,
+      platformCode: queryParams.platformCode
     })
     if (seq !== undefined && seq !== requestSeq) return
-    goodsSquareThemeOptions.value = (data.list || [])
-      .filter((item) => item.themeCode && item.themeName)
-      .map((item) => ({
-        value: item.themeCode,
-        label: item.themeName
-      }))
-    if (queryParams.activityTag && goodsSquareThemeOptions.value.some((t) => t.value === queryParams.activityTag)) {
-      selectedThemeCode.value = queryParams.activityTag
-    }
+    goodsSquareThemeOptions.value = (res?.list || []).map((t: any) => ({
+      value: t.themeCode,
+      label: t.themeName || t.themeCode
+    }))
   } catch {
-    if (seq === undefined || seq === requestSeq) {
-      goodsSquareThemeOptions.value = []
-    }
+    goodsSquareThemeOptions.value = []
   }
 }
 
-const handleSearch = () => {
-  queryParams.pageNo = 1
-  getGoodsList()
-}
-
-const handlePlatformChange = async () => {
-  const seq = ++requestSeq
-  const targetPlatform = queryParams.platformCode || 'taobao'
-  queryParams.vendorCode = undefined
-  queryParams.pageNo = 1
-  queryParams.categoryId = '0'
-  queryParams.channelCode = undefined
-  if (!isSelectionThemeCode(queryParams.activityTag)) {
-    queryParams.activityTag = undefined
-  }
-  if (targetPlatform !== 'taobao') {
-    clearTaobaoOnlyFilters()
-  }
-  clearPendingSuggestions()
-  closeLinkDialogAndReset()
-  goodsList.value = []
-  total.value = 0
-  resetPagingState('search')
-  hotKeywordPage.value = 0
-  loading.value = true
-
-  await Promise.allSettled([
-    loadVendorOptions(targetPlatform, seq),
-    loadMeta(seq, targetPlatform, ''),
-    loadGoodsSquareThemes(seq),
-    loadHotKeywords(seq, targetPlatform, '')
-  ])
-  if (seq !== requestSeq) return
-  await getGoodsList(seq)
-}
-
-const handleVendorChange = async () => {
-  const seq = ++requestSeq
-  if (!queryParams.vendorCode) {
-    queryParams.vendorCode = undefined
-  }
-  const targetPlatform = queryParams.platformCode || 'taobao'
-  const targetVendor = queryParams.vendorCode || ''
-  queryParams.pageNo = 1
-  queryParams.categoryId = '0'
-  queryParams.channelCode = undefined
-  if (targetVendor && isSelectionThemeCode(queryParams.activityTag)) {
-    queryParams.activityTag = undefined
-    selectedThemeCode.value = ''
-    message.info(`已退出本地选品主题，切换至 ${vendorLabel(targetVendor)} 实时搜索`)
-  } else if (!isSelectionThemeCode(queryParams.activityTag)) {
-    queryParams.activityTag = undefined
-  }
-  clearPendingSuggestions()
-  closeLinkDialogAndReset()
-  goodsList.value = []
-  total.value = 0
-  resetPagingState('search')
-  hotKeywordPage.value = 0
-  loading.value = true
-
-  await Promise.allSettled([
-    loadMeta(seq, targetPlatform, targetVendor),
-    loadGoodsSquareThemes(seq),
-    loadHotKeywords(seq, targetPlatform, targetVendor)
-  ])
-  if (seq !== requestSeq) return
-  await getGoodsList(seq)
-}
-
-const handleSearchModeChange = () => {
-  clearPendingSuggestions()
-  if (queryParams.searchField === 'goods_id') {
-    queryParams.sortType = 0
-  }
-  handleSearch()
-}
-
-const loadTopKeywords = () => {
-  const first = displayHotKeywords.value?.[0]?.label || headlineKeywords[0].label
-  queryParams.keyword = first
-  handleSearch()
-}
-
-const loadVendorGoods = async (sourceCode: string, label: string) => {
-  const seq = ++requestSeq
-  const snapshotPlatform = queryParams.platformCode || 'taobao'
-  const snapshotVendor = queryParams.vendorCode || undefined
-  loading.value = true
-  resetPagingState('vendor_goods')
-  goodsList.value = []
-  total.value = 0
+const loadSearchHistory = async () => {
   try {
-    const data = await CpsGoodsSquareApi.getVendorGoods({
-      sourceCode,
-      platformCode: snapshotPlatform,
-      vendorCode: snapshotVendor,
-      pageSize: queryParams.pageSize
+    const list = await CpsGoodsSquareApi.listSearchHistory({
+      platformCode: queryParams.platformCode,
+      limit: 12
     })
-    if (seq !== requestSeq) return
-    queryParams.keyword = label
-    queryParams.activityTag = sourceCode
-    queryParams.channelCode = sourceCode
-    queryParams.pageNo = 1
-    goodsList.value = data.list || []
-    total.value = data.total || 0
-    lastSearchMeta.value = {
-      platformCode: snapshotPlatform,
-      requestedVendorCode: data.requestedVendorCode ?? snapshotVendor,
-      actualVendorCode: data.actualVendorCode,
-      routeMode: data.routeMode || (snapshotVendor ? 'STRICT' : 'AUTO'),
-      fallbackUsed: data.fallbackUsed,
-      fallbackReason: data.fallbackReason
+    searchHistory.value = list || []
+  } catch {
+    searchHistory.value = []
+  }
+}
+
+const loadAiRecommendations = async () => {
+  const seq = ++aiSeq
+  aiLoading.value = true
+  try {
+    const data = await CpsGoodsSquareApi.getAiRecommendations({
+      platformCode: queryParams.platformCode,
+      vendorCode: queryParams.vendorCode
+    })
+    if (seq !== aiSeq) return
+    aiRecommendation.value = data
+  } catch {
+    if (seq === aiSeq) {
+      aiRecommendation.value = undefined
     }
   } finally {
-    if (seq === requestSeq) {
-      loading.value = false
+    if (seq === aiSeq) {
+      aiLoading.value = false
     }
   }
 }
 
-const selectVendorSource = (sourceCode: string, label: string) => {
-  loadVendorGoods(sourceCode, label)
+// ==================== 交互事件处理 ====================
+const handlePlatformChange = async (platformCode: string) => {
+  if (queryParams.platformCode === platformCode) return
+  const seq = ++requestSeq
+  queryParams.platformCode = platformCode
+  queryParams.vendorCode = undefined
+  queryParams.categoryId = '0'
+  queryParams.subCategoryId = undefined
+  queryParams.categoryName = undefined
+  queryParams.searchMode = undefined
+  feedView.value = 'AUTO'
+  selectedThemeCode.value = undefined
+  selectedChannelCode.value = undefined
+  previousFilterSnapshot.value = null
+  searchSuggestionOptions.value = []
+
+  await Promise.all([
+    loadVendorOptions(platformCode, seq),
+    loadMeta(seq),
+    loadGoodsSquareThemes(seq)
+  ])
+  if (seq !== requestSeq) return
+  void fetchCurrentPage(false)
+  void loadHotKeywords(seq)
+  void loadSearchHistory()
+  void loadAiRecommendations()
 }
 
-const loadHotKeywords = async (seq?: number, platformCode?: string, vendorCode?: string) => {
-  try {
-    const data = await CpsGoodsSquareApi.getHotKeywords({
-      platformCode: platformCode ?? queryParams.platformCode,
-      vendorCode: (vendorCode !== undefined ? vendorCode : queryParams.vendorCode) || undefined,
-      type: 1
-    })
-    if (seq !== undefined && seq !== requestSeq) return
-    hotKeywordOptions.value = data || []
-  } catch {
-    if (seq === undefined || seq === requestSeq) {
-      hotKeywordOptions.value = []
+const handleVendorChange = async (vendorCode?: string) => {
+  const seq = ++requestSeq
+  queryParams.vendorCode = vendorCode
+  queryParams.categoryId = '0'
+  queryParams.subCategoryId = undefined
+  queryParams.categoryName = undefined
+  queryParams.searchMode = undefined
+  selectedChannelCode.value = undefined
+  previousFilterSnapshot.value = null
+  await loadMeta(seq)
+  if (seq !== requestSeq) return
+  if (feedView.value === 'VENDOR_FEED') {
+    if (vendorFeedItems.value.length > 0) {
+      selectedChannelCode.value = vendorFeedItems.value[0].value
+    } else {
+      feedView.value = 'AUTO'
     }
   }
+  void fetchCurrentPage(false)
+  void loadHotKeywords(seq)
+  void loadAiRecommendations()
 }
 
-const handleKeywordInput = () => {
-  if (suggestionTimer) {
-    clearTimeout(suggestionTimer)
-  }
-  suggestionTimer = setTimeout(loadSuggestions, 250)
+const handleOverrideSearchField = (field: 'title' | 'goods_id' | 'link') => {
+  queryParams.searchField = field
 }
 
-const loadSuggestions = async () => {
-  const keyword = queryParams.keyword?.trim()
-  if (!keyword || keyword.length < 2 || queryParams.searchField === 'goods_id') {
+const handleKeywordInput = (val: string) => {
+  if (suggestionTimer) clearTimeout(suggestionTimer)
+  const trimmed = (val || '').trim()
+  if (!trimmed) {
     searchSuggestionOptions.value = []
+    suggestionLoading.value = false
     return
   }
-  const currentSuggestionSeq = ++suggestionSeq
-  const snapshotPlatform = queryParams.platformCode
-  const snapshotVendor = queryParams.vendorCode || undefined
-  try {
-    const data = await CpsGoodsSquareApi.suggestKeywords({
-      platformCode: snapshotPlatform,
-      vendorCode: snapshotVendor,
-      keyword,
-      type: 1
-    })
-    if (currentSuggestionSeq !== suggestionSeq) return
-    searchSuggestionOptions.value = data || []
-  } catch {
-    if (currentSuggestionSeq === suggestionSeq) {
-      searchSuggestionOptions.value = []
+  const currentSeq = ++suggestionSeq
+  suggestionLoading.value = true
+  suggestionTimer = setTimeout(async () => {
+    try {
+      const list = await CpsGoodsSquareApi.suggestKeywords({
+        platformCode: queryParams.platformCode,
+        vendorCode: queryParams.vendorCode,
+        keyword: trimmed
+      })
+      if (currentSeq !== suggestionSeq) return
+      searchSuggestionOptions.value = list || []
+    } catch {
+      if (currentSeq === suggestionSeq) searchSuggestionOptions.value = []
+    } finally {
+      if (currentSeq === suggestionSeq) suggestionLoading.value = false
     }
+  }, 300)
+}
+
+const handleSubmitSearch = async (overrideKeyword?: string) => {
+  if (overrideKeyword !== undefined) {
+    queryParams.keyword = overrideKeyword
   }
-}
-
-const handleReset = async () => {
-  selectedThemeCode.value = ''
-  Object.assign(queryParams, {
-    keyword: '今日精选',
-    platformCode: 'taobao',
-    vendorCode: undefined,
-    pageNo: 1,
-    pageSize: 20,
-    sortType: 0,
-    searchField: 'title',
-    hasCoupon: undefined,
-    priceLowerLimit: undefined,
-    priceUpperLimit: undefined,
-    channelCode: undefined,
-    categoryId: '0',
-    minCommissionRate: undefined,
-    minCommissionAmount: undefined,
-    minMonthSales: undefined,
-    couponAmountMin: undefined,
-    couponPriceUpperLimit: undefined,
-    hotRankMin: undefined,
-    couponExpireDays: undefined,
-    tmallOnly: undefined,
-    brandOnly: undefined,
-    haitaoOnly: undefined,
-    goldSellerOnly: undefined,
-    tchaoshiOnly: undefined,
-    juhuasuanOnly: undefined,
-    taoqianggouOnly: undefined,
-    inspectedGoodsOnly: undefined,
-    freeshipRemoteDistrict: undefined,
-    shopType: undefined,
-    goodsPerformance: undefined,
-    commercialOnly: undefined,
-    preSaleOnly: undefined,
-    activityTag: undefined
-  })
-  await loadVendorOptions('taobao')
-  await loadMeta()
-  await loadGoodsSquareThemes()
-  await loadHotKeywords()
-  await getGoodsList()
-}
-
-const clearFilterChip = (key: string) => {
-  switch (key) {
-    case 'keyword':
-      queryParams.keyword = ''
-      searchSuggestionOptions.value = []
-      break
-    case 'categoryId':
-      queryParams.categoryId = '0'
-      break
-    case 'hasCoupon':
-      queryParams.hasCoupon = undefined
-      break
-    case 'price':
-      queryParams.priceLowerLimit = undefined
-      queryParams.priceUpperLimit = undefined
-      break
-    case 'minCommissionRate':
-      queryParams.minCommissionRate = undefined
-      break
-    case 'minMonthSales':
-      queryParams.minMonthSales = undefined
-      break
-    case 'coupon':
-      queryParams.couponAmountMin = undefined
-      queryParams.couponPriceUpperLimit = undefined
-      break
-    case 'activityTag':
-      clearThemeSelect()
-      return
-    case 'shopType':
-      queryParams.shopType = undefined
-      queryParams.tmallOnly = undefined
-      queryParams.tchaoshiOnly = undefined
-      queryParams.goldSellerOnly = undefined
-      break
-    case 'goodsPerformance':
-      queryParams.goodsPerformance = undefined
-      break
-    default:
-      if (key in queryParams) {
-        ;(queryParams as Record<string, unknown>)[key] = undefined
-      }
-      break
-  }
-  handleSearch()
-}
-
-const handleCouponOnlyChange = (checked: string | number | boolean) => {
-  queryParams.hasCoupon = checked ? 1 : undefined
-  handleSearch()
-}
-
-const selectKeyword = (keyword: string) => {
-  queryParams.keyword = keyword
-  handleSearch()
-}
-
-const selectTopic = (value: string, _label?: string) => {
-  const selecting = queryParams.activityTag !== value
-  queryParams.activityTag = selecting ? value : undefined
-  selectedThemeCode.value = queryParams.activityTag || ''
-  queryParams.channelCode = undefined
-  queryParams.pageNo = 1
-  getGoodsList()
-}
-
-const handleThemeSelect = (val?: string) => {
-  if (val) {
-    const theme = goodsSquareThemeOptions.value.find((t) => t.value === val)
-    selectTopic(val, theme?.label || val)
+  const trimmed = (queryParams.keyword || '').trim()
+  if (trimmed) {
+    const detected = detectSearchInput(trimmed)
+    if (!queryParams.searchField) {
+      queryParams.searchField = detected.searchField
+    }
   } else {
-    clearThemeSelect()
+    queryParams.searchMode = undefined
+  }
+  await fetchCurrentPage(false)
+  if (trimmed) {
+    void loadSearchHistory()
   }
 }
 
-const clearThemeSelect = () => {
-  queryParams.activityTag = undefined
-  selectedThemeCode.value = ''
-  queryParams.channelCode = undefined
-  queryParams.pageNo = 1
-  getGoodsList()
-}
-
-const selectRanking = (item: {
-  value: string
-  label: string
-  sortType: number
-  keyword: string
-  sourceCode?: string
-}) => {
-  if (item.sourceCode && queryParams.platformCode === 'taobao') {
-    selectVendorSource(item.sourceCode, item.label)
-    return
-  }
-  queryParams.activityTag = queryParams.activityTag === item.value ? undefined : item.value
-  queryParams.channelCode = queryParams.activityTag
-  queryParams.sortType = item.sortType
-  queryParams.keyword = item.keyword
-  handleSearch()
-}
-
-const selectCategory = (value: string) => {
-  queryParams.categoryId = value
-  handleSearch()
-}
-
-const handleShopTypeChange = () => {
-  queryParams.tmallOnly = queryParams.shopType === 'tmall' ? true : queryParams.tmallOnly
-  queryParams.tchaoshiOnly = queryParams.shopType === 'tchaoshi' ? true : queryParams.tchaoshiOnly
-  queryParams.goldSellerOnly = queryParams.shopType === 'gold' ? true : queryParams.goldSellerOnly
-  if (queryParams.shopType === 'taobao') {
-    queryParams.tmallOnly = undefined
-    queryParams.tchaoshiOnly = undefined
-  }
-  handleSearch()
-}
-
-const handleGoodsPerformanceChange = () => {
-  const performanceSortMap: Record<string, number> = {
-    daily: 1,
-    two_hours: 1,
-    promoter: 0,
-    community: 0,
-    coupon: 5,
-    new: 6
-  }
-  if (queryParams.goodsPerformance && performanceSortMap[queryParams.goodsPerformance] !== undefined) {
-    queryParams.sortType = performanceSortMap[queryParams.goodsPerformance]
-  }
-  handleSearch()
+const handleClearKeyword = () => {
+  queryParams.keyword = ''
+  queryParams.searchField = 'title'
+  queryParams.searchMode = undefined
+  searchSuggestionOptions.value = []
+  void fetchCurrentPage(false)
 }
 
 const handleImageFileChange = async (uploadFile: UploadFile) => {
-  if (!canImageSearch.value) {
-    message.warning('当前平台或供应商不支持图片搜商品')
-    return
-  }
   const raw = uploadFile.raw
   if (!raw) return
-  if (raw.size > 1024 * 1024) {
-    message.warning('图片不能超过 1MB')
-    return
-  }
-  const seq = ++requestSeq
-  const snapshotVendor = queryParams.vendorCode || undefined
-  resetPagingState('image')
   imageSearchLoading.value = true
   try {
-    const imageBase64 = await readFileAsDataUrl(raw)
-    const data = await CpsGoodsSquareApi.searchByImage({
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(String(reader.result || ''))
+      reader.onerror = () => reject(new Error('读取图片失败'))
+      reader.readAsDataURL(raw)
+    })
+    const resp = await CpsGoodsSquareApi.searchByImage({
       ...queryParams,
       platformCode: 'taobao',
-      vendorCode: snapshotVendor,
       searchMode: 'dataoke_image',
-      imageBase64,
-      pageNo: 1,
-      pageSize: queryParams.pageSize
+      imageBase64: base64,
+      pageNo: 1
     })
-    if (seq !== requestSeq) return
-    queryParams.keyword = '图片搜商品'
-    queryParams.pageNo = 1
-    goodsList.value = data.list || []
-    total.value = data.total || 0
+    goodsList.value = dedupeGoods(resp?.list || [])
+    total.value = resp?.total ?? goodsList.value.length
+    hasMore.value = false
     lastSearchMeta.value = {
       platformCode: 'taobao',
-      requestedVendorCode: data.requestedVendorCode ?? snapshotVendor,
-      actualVendorCode: data.actualVendorCode,
-      routeMode: data.routeMode || (snapshotVendor ? 'STRICT' : 'AUTO'),
-      fallbackUsed: data.fallbackUsed,
-      fallbackReason: data.fallbackReason
+      actualVendorCode: resp?.actualVendorCode,
+      routeMode: resp?.routeMode,
+      sourceType: resp?.sourceType || 'IMAGE_SEARCH',
+      sourceLabel: resp?.sourceLabel || '淘宝以图搜商品 · 大淘客',
+      emptyReasonCode: resp?.emptyReasonCode
     }
-    message.success(`图片搜商品完成，找到 ${total.value} 个结果`)
+  } catch {
+    message.warning('以图搜商品失败，请重试')
   } finally {
     imageSearchLoading.value = false
   }
 }
 
-const readFileAsDataUrl = (file: File) =>
-  new Promise<string>((resolve, reject) => {
-    const reader = new FileReader()
-    reader.onload = () => resolve(String(reader.result || ''))
-    reader.onerror = () => reject(reader.error)
-    reader.readAsDataURL(file)
-  })
+const handleDeleteHistory = async (id: number) => {
+  searchHistory.value = searchHistory.value.filter((item) => item.id !== id)
+  try {
+    await CpsGoodsSquareApi.deleteSearchHistory(id)
+  } catch {
+    // ignore
+  }
+}
+
+const handleClearHistory = async () => {
+  searchHistory.value = []
+  try {
+    await CpsGoodsSquareApi.clearSearchHistory({ platformCode: queryParams.platformCode })
+  } catch {
+    // ignore
+  }
+}
+
+const handleApplyAiKeyword = (keyword: string) => {
+  queryParams.keyword = keyword
+  queryParams.searchField = detectSearchInput(keyword).searchField
+  queryParams.searchMode = undefined
+  void handleSubmitSearch(keyword)
+}
+
+const handleApplyAiPreset = (preset: AiRecommendedFilterPreset) => {
+  // 保存套用前快照以支持一键撤销，严禁改动用户已输入的关键词
+  previousFilterSnapshot.value = {
+    priceLowerLimit: queryParams.priceLowerLimit,
+    priceUpperLimit: queryParams.priceUpperLimit,
+    hasCoupon: queryParams.hasCoupon,
+    minCommissionRate: queryParams.minCommissionRate,
+    minCommissionAmount: queryParams.minCommissionAmount,
+    minMonthSales: queryParams.minMonthSales,
+    tmallOnly: queryParams.tmallOnly,
+    brandOnly: queryParams.brandOnly,
+    sortType: queryParams.sortType
+  }
+  const filters = preset.filters || {}
+  if (filters.priceLowerLimit !== undefined && canUseFilter('priceLowerLimit')) {
+    queryParams.priceLowerLimit = Number(filters.priceLowerLimit)
+  }
+  if (filters.priceUpperLimit !== undefined && canUseFilter('priceUpperLimit')) {
+    queryParams.priceUpperLimit = Number(filters.priceUpperLimit)
+  }
+  if (filters.hasCoupon !== undefined && canUseFilter('hasCoupon')) {
+    queryParams.hasCoupon = Number(filters.hasCoupon) === 1 ? 1 : undefined
+  }
+  if (filters.minCommissionRate !== undefined && canUseFilter('minCommissionRate')) {
+    queryParams.minCommissionRate = Number(filters.minCommissionRate)
+  }
+  if (filters.minMonthSales !== undefined && canUseFilter('minMonthSales')) {
+    queryParams.minMonthSales = Number(filters.minMonthSales)
+  }
+  if (filters.tmallOnly !== undefined && canUseFilter('tmallOnly')) {
+    queryParams.tmallOnly = Boolean(filters.tmallOnly)
+  }
+  if (filters.brandOnly !== undefined && canUseFilter('brandOnly')) {
+    queryParams.brandOnly = Boolean(filters.brandOnly)
+  }
+  if (filters.sortType !== undefined) {
+    const valid = supportedSortOptions.value.some((s) => s.value === Number(filters.sortType))
+    if (valid) queryParams.sortType = Number(filters.sortType)
+  }
+  message.success(`已套用筛选配方：${preset.title}`)
+  void fetchCurrentPage(false)
+}
+
+const handleUndoAiPreset = () => {
+  if (!previousFilterSnapshot.value) return
+  Object.assign(queryParams, previousFilterSnapshot.value)
+  previousFilterSnapshot.value = null
+  void fetchCurrentPage(false)
+}
+
+const handleFeedViewChange = (view: 'AUTO' | 'SELECTION_THEME' | 'VENDOR_FEED') => {
+  feedView.value = view
+  if (view === 'SELECTION_THEME' && !selectedThemeCode.value && goodsSquareThemeOptions.value.length > 0) {
+    selectedThemeCode.value = goodsSquareThemeOptions.value[0].value
+  }
+  if (view === 'VENDOR_FEED' && !selectedChannelCode.value && vendorFeedItems.value.length > 0) {
+    selectedChannelCode.value = vendorFeedItems.value[0].value
+  }
+  void fetchCurrentPage(false)
+}
+
+const handleSelectTheme = (code?: string) => {
+  selectedThemeCode.value = code || undefined
+  feedView.value = code ? 'SELECTION_THEME' : 'AUTO'
+  void fetchCurrentPage(false)
+}
+
+const handleSelectChannel = (code: string) => {
+  selectedChannelCode.value = code
+  feedView.value = 'VENDOR_FEED'
+  void fetchCurrentPage(false)
+}
+
+const handleSelectCategory = (id: string) => {
+  queryParams.categoryId = id
+  queryParams.subCategoryId = undefined
+  if (!id || id === '0') {
+    queryParams.categoryName = undefined
+  } else {
+    const matched = categoryOptions.value.find((item) => String(item.value) === String(id))
+    queryParams.categoryName = matched?.label && matched.label !== '全部' ? matched.label : undefined
+  }
+  void fetchCurrentPage(false)
+}
+
+const handleSelectSubCategory = (subId?: string, subLabel?: string) => {
+  queryParams.subCategoryId = subId || undefined
+  if (subId && subLabel) {
+    queryParams.categoryName = subLabel
+  } else if (queryParams.categoryId && queryParams.categoryId !== '0') {
+    const matched = categoryOptions.value.find(
+      (item) => String(item.value) === String(queryParams.categoryId)
+    )
+    queryParams.categoryName = matched?.label && matched.label !== '全部' ? matched.label : undefined
+  } else {
+    queryParams.categoryName = undefined
+  }
+  void fetchCurrentPage(false)
+}
+
+const handleSortChange = (sortType: number) => {
+  queryParams.sortType = sortType
+  void fetchCurrentPage(false)
+}
+
+const handleCouponToggle = (checked: boolean) => {
+  queryParams.hasCoupon = checked ? 1 : undefined
+  void fetchCurrentPage(false)
+}
+
+const handleToggleSuperSearch = () => {
+  queryParams.searchMode = queryParams.searchMode === 'dataoke_super' ? undefined : 'dataoke_super'
+  void fetchCurrentPage(false)
+}
+
+const handleSwitchToSelectionTheme = () => {
+  queryParams.keyword = ''
+  feedView.value = 'SELECTION_THEME'
+  if (!selectedThemeCode.value && goodsSquareThemeOptions.value.length > 0) {
+    selectedThemeCode.value = goodsSquareThemeOptions.value[0].value
+  }
+  void fetchCurrentPage(false)
+}
+
+const handleRelaxPriceAndCommission = () => {
+  queryParams.priceLowerLimit = undefined
+  queryParams.priceUpperLimit = undefined
+  queryParams.minCommissionRate = undefined
+  queryParams.minCommissionAmount = undefined
+  void fetchCurrentPage(false)
+}
+
+const handleClearAdvancedFilters = () => {
+  queryParams.couponAmountMin = undefined
+  queryParams.couponPriceUpperLimit = undefined
+  queryParams.couponExpireDays = undefined
+  queryParams.minCommissionRate = undefined
+  queryParams.minCommissionAmount = undefined
+  queryParams.minMonthSales = undefined
+  queryParams.hotRankMin = undefined
+  queryParams.shopType = undefined
+  queryParams.goodsPerformance = undefined
+  for (const def of availablePropertyTags.value) {
+    ;(queryParams as Record<string, any>)[def.key] = undefined
+  }
+  void fetchCurrentPage(false)
+}
+
+const handleRemoveChip = (key: string) => {
+  if (key === 'keyword') {
+    queryParams.keyword = ''
+    queryParams.searchField = 'title'
+    queryParams.searchMode = undefined
+  } else if (key === 'categoryId') {
+    queryParams.categoryId = '0'
+    queryParams.subCategoryId = undefined
+    queryParams.categoryName = undefined
+  } else if (key === 'priceRange') {
+    queryParams.priceLowerLimit = undefined
+    queryParams.priceUpperLimit = undefined
+  } else if (key === 'couponRange') {
+    queryParams.couponAmountMin = undefined
+    queryParams.couponPriceUpperLimit = undefined
+  } else {
+    ;(queryParams as Record<string, any>)[key] = undefined
+  }
+  void fetchCurrentPage(false)
+}
+
+const handleResetAll = () => {
+  queryParams.keyword = ''
+  queryParams.searchField = 'title'
+  queryParams.searchMode = undefined
+  queryParams.categoryId = '0'
+  queryParams.subCategoryId = undefined
+  queryParams.categoryName = undefined
+  queryParams.sortType = 0
+  queryParams.hasCoupon = undefined
+  queryParams.priceLowerLimit = undefined
+  queryParams.priceUpperLimit = undefined
+  previousFilterSnapshot.value = null
+  handleClearAdvancedFilters()
+}
+
+// ==================== 详情与转链 ====================
+const linkVisible = ref(false)
+const linkLoading = ref(false)
+const linkFormRef = ref<FormInstance>()
+const selectedGoods = ref<CpsGoodsSquareGoodsVO>()
+const linkResult = ref<CpsGoodsSquareLinkRespVO>()
+const linkForm = reactive<CpsGoodsSquareLinkReqVO>({
+  platformCode: 'taobao',
+  goodsId: '',
+  goodsSign: undefined,
+  adzoneId: undefined,
+  vendorCode: undefined,
+  title: undefined,
+  originalContent: undefined
+})
+
+const linkResultSummaryText = computed(() => {
+  if (!linkResult.value) return ''
+  const parts = [linkResult.value.linkMessage || (linkResult.value.linkStatus === 'SUCCESS' ? '转链成功' : '转链失败')]
+  if (linkResult.value.actualVendorCode) {
+    parts.push(`供应商：${vendorLabel(linkResult.value.actualVendorCode)}`)
+  }
+  if (linkResult.value.attributedMemberNickname) {
+    parts.push(`归因会员：${linkResult.value.attributedMemberNickname}`)
+  }
+  return parts.join(' · ')
+})
+
+const linkRows = computed(() => {
+  if (!linkResult.value) return []
+  return [
+    { label: '短链接', value: linkResult.value.shortUrl },
+    { label: '推广长链', value: linkResult.value.longUrl },
+    { label: '移动端链接', value: linkResult.value.mobileUrl },
+    { label: '淘口令', value: linkResult.value.tpwd },
+    { label: '优惠券信息', value: linkResult.value.couponInfo }
+  ].filter((row) => Boolean(row.value))
+})
 
 const openLinkDialog = async (item: CpsGoodsSquareGoodsVO) => {
   selectedGoods.value = item
   linkResult.value = undefined
-  Object.assign(linkForm, {
-    platformCode: item.platformCode,
-    goodsId: item.goodsId,
-    goodsSign: item.goodsSign,
-    adzoneId: undefined,
-    vendorCode: effectiveVendorCode(item),
-    title: item.title,
-    originalContent: item.itemLink || item.goodsId
-  })
+  linkForm.platformCode = item.platformCode || queryParams.platformCode || 'taobao'
+  linkForm.goodsId = item.goodsId
+  linkForm.goodsSign = item.goodsSign
+  linkForm.vendorCode = effectiveVendorCode(item)
+  linkForm.title = item.title
+  linkForm.originalContent = item.itemLink
+  linkForm.adzoneId = undefined
   linkVisible.value = true
-  await loadAdzoneOptions(item.platformCode)
-  nextTick(() => linkFormRef.value?.clearValidate())
+  await loadAdzoneOptions(linkForm.platformCode)
+}
+
+const handleGenerateLink = async () => {
+  await linkFormRef.value?.validate()
+  linkLoading.value = true
+  try {
+    linkResult.value = await CpsGoodsSquareApi.generateLink(linkForm)
+    if (linkResult.value.linkStatus === 'SUCCESS') {
+      message.success('转链成功')
+    } else {
+      message.warning(linkResult.value.linkMessage || '转链失败')
+    }
+  } finally {
+    linkLoading.value = false
+  }
 }
 
 const openGoodsDetail = (item: CpsGoodsSquareGoodsVO) => {
@@ -1566,21 +1235,17 @@ const openGoodsDetail = (item: CpsGoodsSquareGoodsVO) => {
   })
 }
 
-const handleGenerateLink = async () => {
-  await linkFormRef.value?.validate()
-  linkLoading.value = true
-  try {
-    linkResult.value = await CpsGoodsSquareApi.generateLink(linkForm)
-    if (linkResult.value.linkStatus === 'SUCCESS') {
-      message.success('转链成功')
-    } else {
-      message.warning(linkResult.value.linkMessage || '转链失败')
-    }
-  } finally {
-    linkLoading.value = false
-  }
+const openOriginalLink = (url?: string) => {
+  if (url) window.open(url, '_blank')
 }
 
+const handleCopy = async (text?: string) => {
+  if (!text) return
+  await copy(text)
+  message.success('复制成功')
+}
+
+// ==================== 辅助方法与基础选项 ====================
 const loadPlatformOptions = async () => {
   try {
     const data = await CpsPlatformApi.getEnabledPlatformList()
@@ -1600,10 +1265,10 @@ const loadVendorOptions = async (platformCode: string, seq?: number) => {
     const data = await CpsApiVendorApi.getVendorListByPlatform(platformCode)
     if (seq !== undefined && seq !== requestSeq) return
     vendorOptions.value = data || []
+  } catch {
+    if (seq === undefined || seq === requestSeq) vendorOptions.value = []
   } finally {
-    if (seq === undefined || seq === requestSeq) {
-      vendorLoading.value = false
-    }
+    if (seq === undefined || seq === requestSeq) vendorLoading.value = false
   }
 }
 
@@ -1611,21 +1276,11 @@ const loadAdzoneOptions = async (platformCode: string) => {
   adzoneLoading.value = true
   try {
     adzoneOptions.value = await CpsAdzoneApi.getAdzoneListByPlatform(platformCode)
+  } catch {
+    adzoneOptions.value = []
   } finally {
     adzoneLoading.value = false
   }
-}
-
-const openOriginalLink = (url?: string) => {
-  if (url) {
-    window.open(url, '_blank')
-  }
-}
-
-const handleCopy = async (text?: string) => {
-  if (!text) return
-  await copy(text)
-  message.success('复制成功')
 }
 
 const effectiveVendorCode = (item: CpsGoodsSquareGoodsVO) => {
@@ -1646,7 +1301,7 @@ const platformLabel = (platformCode?: string) => {
 }
 
 const vendorLabel = (vendorCode?: string) => {
-  if (!vendorCode) return '默认'
+  if (!vendorCode) return '自动路由'
   return VENDOR_CODE_OPTIONS.find((item) => item.value === vendorCode)?.label || vendorCode
 }
 
@@ -1654,22 +1309,7 @@ const formatAdzoneLabel = (item: CpsAdzoneVO) => {
   return `${item.adzoneName || item.adzoneId}${item.isDefault === 1 ? ' · 默认' : ''}`
 }
 
-
-const formatMoney = (value?: number) => {
-  if (value === undefined || value === null) return '-'
-  return `¥${Number(value).toFixed(2)}`
-}
-
-const formatPercent = (value?: number) => {
-  if (value === undefined || value === null) return '-'
-  return `${Number(value).toFixed(2)}%`
-}
-
-const formatCount = (value?: number) => {
-  if (!value) return '0'
-  return value >= 10000 ? `${(value / 10000).toFixed(1)}万` : `${value}`
-}
-
+// ==================== 无限滚动 ====================
 let loadMoreObserver: IntersectionObserver | undefined
 let scrollContainerEl: HTMLElement | Window | null = null
 let scrollCheckRaf: number | undefined
@@ -1680,8 +1320,7 @@ const findScrollContainer = (el: HTMLElement | null): HTMLElement | null => {
     const style = window.getComputedStyle(current)
     if (
       /(auto|scroll|overlay)/.test(style.overflowY) &&
-      (current.classList.contains('el-scrollbar__wrap') ||
-        current.scrollHeight > current.clientHeight + 1)
+      (current.classList.contains('el-scrollbar__wrap') || current.scrollHeight > current.clientHeight + 1)
     ) {
       return current
     }
@@ -1691,13 +1330,7 @@ const findScrollContainer = (el: HTMLElement | null): HTMLElement | null => {
 }
 
 const maybeTriggerLoadMoreByPosition = () => {
-  if (
-    loading.value ||
-    loadingMore.value ||
-    !hasMore.value ||
-    loadMoreError.value ||
-    goodsList.value.length === 0
-  ) {
+  if (loading.value || loadingMore.value || !hasMore.value || loadMoreError.value || goodsList.value.length === 0) {
     return
   }
   const triggerEl = loadMoreTriggerRef.value
@@ -1749,657 +1382,96 @@ const setupLoadMoreObserver = () => {
           void loadNextPage()
         }
       },
-      {
-        root: container,
-        rootMargin: '0px 0px 240px 0px',
-        threshold: 0
-      }
+      { root: container, rootMargin: '0px 0px 240px 0px', threshold: 0 }
     )
     loadMoreObserver.observe(triggerEl)
   }
 }
 
 watch(loadMoreTriggerRef, (el) => {
-  if (el) {
-    setupLoadMoreObserver()
-  } else {
-    teardownLoadMoreObserver()
-  }
-})
-
-onMounted(async () => {
-  await loadPlatformOptions()
-  await loadVendorOptions(queryParams.platformCode || 'taobao')
-  await loadMeta()
-  await loadGoodsSquareThemes()
-  if (queryParams.activityTag) {
-    selectedThemeCode.value = queryParams.activityTag
-  }
-  await loadHotKeywords()
-  await getGoodsList()
-})
-
-onActivated(() => {
-  if (loadMoreTriggerRef.value) {
-    setupLoadMoreObserver()
-  }
-})
-
-onDeactivated(() => {
-  teardownLoadMoreObserver()
+  if (el) setupLoadMoreObserver()
+  else teardownLoadMoreObserver()
 })
 
 onBeforeUnmount(() => {
   teardownLoadMoreObserver()
-  clearPendingSuggestions()
+  if (suggestionTimer) clearTimeout(suggestionTimer)
+})
+
+onMounted(async () => {
+  await loadPlatformOptions()
+  const pCode = queryParams.platformCode || 'taobao'
+  await Promise.all([loadVendorOptions(pCode), loadMeta(), loadGoodsSquareThemes()])
+  if (selectedThemeCode.value && !hasActiveKeyword.value) {
+    feedView.value = 'SELECTION_THEME'
+  }
+  // 首屏商品列表立即加载，热词/历史/AI 推荐异步并行不阻塞首屏渲染
+  void fetchCurrentPage(false)
+  void loadHotKeywords()
+  void loadSearchHistory()
+  void loadAiRecommendations()
 })
 </script>
 
-<style scoped>
-.qlist-shell {
-  padding: 24px 28px 30px;
-  background:
-    radial-gradient(circle at 28% 0%, rgb(255 255 255 / 90%) 0, rgb(255 255 255 / 0%) 320px),
-    linear-gradient(135deg, #eefaff 0%, #edf4ff 52%, #e7f0ff 100%);
+<style scoped lang="scss">
+.sq-shell {
+  :deep(.el-card__body) {
+    padding: 14px 16px;
+  }
 }
 
-.qlist-hero {
-  display: flex;
-  gap: 32px;
-  align-items: center;
-  max-width: 1500px;
-  margin: 0 auto;
+.goods-grid {
+  margin-top: 8px;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 12px;
+
+  @media (max-width: 1520px) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  @media (max-width: 1120px) {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  @media (max-width: 760px) {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
-.brand-line {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  white-space: nowrap;
-}
-
-.brand-main {
-  font-size: 26px;
-  font-weight: 800;
-  line-height: 1.2;
-  color: #1d6dff;
-}
-
-.brand-sub {
-  font-size: 13px;
-  font-weight: 500;
-  color: #8a93a3;
-}
-
-.qlist-search {
-  flex: 1 1 auto;
-  min-width: 0;
-}
-
-.qlist-search :deep(.el-input__wrapper) {
-  height: 48px;
-  padding-left: 20px;
-  border-radius: 999px 0 0 999px;
-  box-shadow: 0 0 0 2px #2f7dff inset;
-}
-
-.qlist-search :deep(.el-input-group__append) {
-  padding: 0;
-  overflow: hidden;
-  background: #fff;
-  border-radius: 0 999px 999px 0;
-  box-shadow: 0 0 0 2px #2f7dff inset;
-}
-
-.search-actions {
-  display: inline-flex;
-  height: 48px;
-  align-items: center;
-}
-
-.image-search-upload,
-.image-search-upload :deep(.el-upload) {
-  display: inline-flex;
-  height: 48px;
-  align-items: center;
-}
-
-.qlist-search :deep(.el-input-group__append .search-action-btn) {
-  width: 48px;
-  height: 48px;
-  min-width: 48px;
-  padding: 0;
-  margin: 0 !important;
-  font-size: 20px;
-  color: #8a93a3;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-}
-
-.qlist-search :deep(.el-input-group__append .search-action-btn:hover) {
-  color: #2f7dff;
-  background: #f4f8ff;
-}
-
-.search-action-divider {
-  display: block;
-  width: 1px;
-  height: 26px;
-  flex: 0 0 1px;
-  background: #2f7dff;
-}
-
-
-.suggestion-row,
-.search-platform-bar,
-.active-filter-row,
-.selection-panel,
-.advanced-toggle-row,
-.advanced-filter,
-.results-toolbar,
-.goods-grid,
-.load-more-bar {
-  max-width: 1500px;
-  margin-right: auto;
-  margin-left: auto;
-}
-
-.load-more-bar {
-  display: flex;
-  min-height: 52px;
-  margin-top: 20px;
-  font-size: 13px;
-  color: var(--el-text-color-secondary);
-  background: rgb(255 255 255 / 72%);
+.sq-empty-box {
+  padding: 24px 16px;
   border-radius: 10px;
+  border: 1px dashed var(--el-border-color-light);
+  margin-top: 8px;
+}
+
+.sq-empty-desc {
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
+  margin-bottom: 12px;
+}
+
+.sq-empty-actions {
+  display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
+  flex-wrap: wrap;
+}
+
+.load-more-bar {
+  margin-top: 16px;
+  padding: 10px 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--el-text-color-secondary);
 }
 
 .load-more-error {
   color: var(--el-color-danger);
-}
-
-.search-platform-bar {
-  display: flex;
-  padding: 12px 16px;
-  margin-top: 18px;
-  background: rgb(255 255 255 / 86%);
-  border-radius: 8px;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.search-platform-tabs,
-.search-mode-group {
-  display: flex;
-  min-width: 0;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.search-platform-tabs :deep(.el-radio-button__inner),
-.search-mode-group :deep(.el-radio-button__inner) {
-  min-width: 72px;
-}
-
-.vendor-select {
-  width: 168px;
-}
-
-.suggestion-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-.suggestion-label {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.suggestion-desc {
-  margin-left: 4px;
-  color: var(--el-text-color-placeholder);
-}
-
-.active-filter-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.active-filter-label {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.selection-panel {
-  margin-top: 18px;
-}
-
-.selection-card {
-  display: flex;
-  min-height: 52px;
-  padding: 13px 24px;
-  background: rgb(255 255 255 / 82%);
-  border-radius: 12px;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px;
-}
-
-.selection-card + .selection-card {
-  margin-top: 12px;
-}
-
-.topic-card {
-  align-items: center;
-}
-
-.topic-select {
-  width: 220px;
-}
-
-.topic-chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 auto;
-}
-
-.clear-theme-btn {
-  margin-left: auto;
-}
-
-.keyword-tags {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  flex: 1 1 auto;
-}
-
-.rotate-hot-btn {
-  margin-left: auto;
-}
-
-.selection-label {
-  display: inline-flex;
-  min-width: 80px;
-  font-size: 14px;
-  font-weight: 600;
-  color: #5a6474;
-  flex: 0 0 auto;
-  align-items: center;
-  gap: 4px;
-}
-
-.activity-banner {
-  height: 42px;
-  min-width: 136px;
-  padding: 0 14px;
-  font-size: 15px;
-  font-weight: 700;
-  color: #fff;
-  cursor: pointer;
-  background: linear-gradient(135deg, #ff3f4c 0%, #ff8a2a 100%);
-  border: 0;
-  border-radius: 6px;
-}
-
-.activity-banner:nth-of-type(2n) {
-  background: linear-gradient(135deg, #ff6aa2 0%, #ffb12a 100%);
-}
-
-.activity-banner.active {
-  box-shadow: 0 0 0 3px rgb(35 120 255 / 22%);
-}
-
-.activity-tag {
-  display: inline-flex;
-  height: 18px;
-  min-width: 18px;
-  margin-right: 4px;
-  font-size: 12px;
-  color: #fff;
-  background: rgb(255 255 255 / 22%);
-  border-radius: 4px;
-  align-items: center;
-  justify-content: center;
-}
-
-.hot-label {
-  width: auto;
-  margin-left: 8px;
-  color: #606266;
-}
-
-.hot-label:first-child {
-  margin-left: 0;
-  color: #ff4d6d;
-}
-
-.more-link {
-  margin-left: auto;
-  color: #2378ff;
-  cursor: pointer;
-  background: transparent;
-  border: 0;
-}
-
-.clickable-tag {
-  cursor: pointer;
-}
-
-.advanced-toggle-row {
-  display: flex;
-  padding: 8px 16px;
-  margin-top: 12px;
-  background: rgb(255 255 255 / 70%);
-  border-radius: 8px;
-  align-items: center;
-  gap: 8px;
-}
-
-.advanced-toggle-hint {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.advanced-filter {
-  padding: 18px 24px 14px;
-  margin-top: 12px;
-  background: rgb(255 255 255 / 82%);
-  border-radius: 12px;
-}
-
-.quick-filter-row,
-.switch-group {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 12px;
-}
-
-.quick-filter-row {
-  margin-top: 4px;
-}
-
-.property-filter-col {
-  flex-basis: 100%;
-}
-
-.property-switch-group {
-  display: grid;
-  width: 100%;
-  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
-  gap: 12px 20px;
-}
-
-.property-switch-group :deep(.el-switch) {
-  min-width: 0;
-  margin-right: 0;
-  justify-content: flex-start;
-}
-
-.property-switch-group :deep(.el-switch__label) {
-  overflow: hidden;
-  font-weight: 600;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.results-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-top: 18px;
-}
-
-.result-summary {
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.result-summary b {
-  font-size: 16px;
-  color: var(--el-text-color-primary);
-}
-
-.result-summary span {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.result-actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: flex-end;
-  gap: 8px;
-}
-
-.goods-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
-  gap: 14px;
-  margin-top: 18px;
-}
-
-.goods-card {
-  overflow: hidden;
-  background: var(--el-bg-color);
-  border: 1px solid var(--el-border-color-light);
-  border-radius: 8px;
-  transition: border-color 0.16s ease, box-shadow 0.16s ease;
-}
-
-.goods-card:hover {
-  border-color: var(--el-color-primary-light-5);
-  box-shadow: 0 8px 22px rgb(31 45 61 / 10%);
-}
-
-.goods-image {
-  position: relative;
-  display: block;
-  width: 100%;
-  height: 176px;
-  padding: 0;
-  overflow: hidden;
-  background: #f5f7fa;
-  border: 0;
-  text-align: left;
-}
-
-.detail-entry {
-  cursor: pointer;
-}
-
-.goods-image :deep(.el-image) {
-  width: 100%;
-  height: 100%;
-}
-
-.goods-image-placeholder {
-  display: flex;
-  height: 100%;
-  font-size: 18px;
-  font-weight: 600;
-  color: #606266;
-  align-items: center;
-  justify-content: center;
-}
-
-.image-tags {
-  position: absolute;
-  top: 8px;
-  left: 8px;
-  display: flex;
-  gap: 6px;
-}
-
-.goods-body {
-  padding: 12px;
-}
-
-.goods-title {
-  display: -webkit-box;
-  height: 42px;
-  overflow: hidden;
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 21px;
-  color: var(--el-text-color-primary);
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-}
-
-.selling-point {
-  height: 18px;
-  margin-top: 6px;
-  overflow: hidden;
-  font-size: 12px;
-  line-height: 18px;
-  color: var(--el-text-color-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tag-row {
-  display: flex;
-  height: 26px;
-  flex-wrap: nowrap;
-  gap: 6px;
-  margin-top: 8px;
-  overflow: hidden;
-}
-
-.price-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 10px;
-}
-
-.meta-label {
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-}
-
-.price-main,
-.commission-main {
-  margin-top: 2px;
-  font-size: 19px;
-  font-weight: 700;
-  line-height: 24px;
-}
-
-.price-main {
-  color: var(--el-color-danger);
-}
-
-.commission-main {
-  color: var(--el-color-warning);
-}
-
-.metrics-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 10px;
-  font-size: 12px;
-}
-
-.metrics-grid div {
-  display: flex;
-  min-width: 0;
-  padding: 6px 8px;
-  background: var(--el-fill-color-lighter);
-  border-radius: 6px;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.metrics-grid span {
-  color: var(--el-text-color-secondary);
-}
-
-.metrics-grid b {
-  overflow: hidden;
-  font-weight: 600;
-  color: var(--el-text-color-primary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.shop-line,
-.coupon-time {
-  display: flex;
-  height: 20px;
-  margin-top: 8px;
-  overflow: hidden;
-  font-size: 12px;
-  color: var(--el-text-color-secondary);
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  align-items: center;
-  gap: 5px;
-}
-
-.card-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 8px;
-  margin-top: 12px;
-}
-
-@media (width <= 768px) {
-  .qlist-shell {
-    padding: 16px;
-  }
-
-  .qlist-hero {
-    gap: 14px;
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .brand-main {
-    font-size: 28px;
-  }
-
-  .selection-label {
-    width: 100%;
-  }
-
-  .search-platform-bar,
-  .results-toolbar {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .search-mode-group,
-  .result-actions,
-  .vendor-select {
-    width: 100%;
-  }
-
-  .search-platform-tabs :deep(.el-radio-button__inner),
-  .search-mode-group :deep(.el-radio-button__inner) {
-    min-width: auto;
-  }
 }
 </style>

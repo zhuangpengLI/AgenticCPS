@@ -59,6 +59,12 @@ public class CpsGoodsSquareSearchReqVO {
     @Schema(description = "供应商类目ID", example = "10")
     private String categoryId;
 
+    @Schema(description = "供应商二级类目ID（如大淘客 subcid / 京东 cid2）")
+    private String subCategoryId;
+
+    @Schema(description = "已选类目或子类目名称（如好单库 son_name / 唯品会类目词）")
+    private String categoryName;
+
     @Schema(description = "最低佣金比例")
     private BigDecimal minCommissionRate;
 

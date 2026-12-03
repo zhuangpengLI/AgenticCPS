@@ -112,12 +112,12 @@ function closedHandler() {
     </template>
 
     <ElScrollbar v-if="scroll" :style="dialogStyle">
-      <slot></slot>
+      <slot />
     </ElScrollbar>
-    <slot v-else></slot>
+    <slot v-else />
     <template v-if="slots.footer" #footer>
       <div :style="{ 'pointer-events': closing ? 'none' : 'auto' }">
-        <slot name="footer"></slot>
+        <slot name="footer" />
       </div>
     </template>
   </ElDialog>

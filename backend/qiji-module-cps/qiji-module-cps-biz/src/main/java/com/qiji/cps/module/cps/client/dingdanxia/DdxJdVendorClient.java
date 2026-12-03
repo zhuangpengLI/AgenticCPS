@@ -47,6 +47,23 @@ public class DdxJdVendorClient extends AbstractDdxVendorClient {
         return CpsPlatformCodeEnum.JD.getCode();
     }
 
+    @Override
+    public CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.builder()
+                .supportedSearchModes(List.of("keyword", "goods_id", "link_parse"))
+                .supportedSortOptions(List.of(
+                        CpsGoodsSelectionOption.of("0", "综合"),
+                        CpsGoodsSelectionOption.of("1", "月热销"),
+                        CpsGoodsSelectionOption.of("2", "券后价升序"),
+                        CpsGoodsSelectionOption.of("3", "券后价降序"),
+                        CpsGoodsSelectionOption.of("4", "佣金比例")))
+                .supportedFilterKeys(List.of("priceLowerLimit", "priceUpperLimit", "hasCoupon", "categoryId", "minCommissionRate"))
+                .pageLocalFilterKeys(List.of("minCommissionAmount"))
+                .supportsNativeInitialFeed(false)
+                .capabilityDesc("订单侠京东支持关键词搜索、价格/有券/佣金率/类目筛选与排序；热词与联想词自动适配")
+                .build();
+    }
+
     // ==================== 商品搜索 ====================
 
     @Override

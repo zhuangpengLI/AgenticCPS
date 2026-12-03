@@ -1,12 +1,15 @@
 package com.qiji.cps.module.cps.client.official.jd;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.qiji.cps.module.cps.client.dto.CpsGoodsSelectionOption;
+import com.qiji.cps.module.cps.client.dto.CpsVendorSearchCapabilityProfile;
 import com.jd.open.api.sdk.DefaultJdClient;
 import com.jd.open.api.sdk.JdClient;
 import com.jd.open.api.sdk.domain.kplunion.ActivityService.request.query.ActivityReq;
 import com.jd.open.api.sdk.domain.kplunion.ActivityService.response.query.ActivityResp;
 import com.jd.open.api.sdk.domain.kplunion.ActivityService.response.query.Image;
 import com.jd.open.api.sdk.domain.kplunion.ActivityService.response.query.QueryResult;
+import com.jd.open.api.sdk.domain.kplunion.CategoryService.request.get.CategoryReq;
 import com.jd.open.api.sdk.domain.kplunion.GoodsService.request.query.GoodsReq;
 import com.jd.open.api.sdk.domain.kplunion.GoodsService.request.query.JFGoodsReq;
 import com.jd.open.api.sdk.domain.kplunion.GoodsService.request.query.RecommendGoodsReq;
@@ -16,6 +19,7 @@ import com.jd.open.api.sdk.domain.kplunion.ChannelService.request.get.ChannelRel
 import com.jd.open.api.sdk.domain.kplunion.UserService.request.get.PidReq;
 import com.jd.open.api.sdk.domain.kplunion.promotioncommon.PromotionService.request.get.PromotionCodeReq;
 import com.jd.open.api.sdk.request.kplunion.UnionOpenActivityQueryRequest;
+import com.jd.open.api.sdk.request.kplunion.UnionOpenCategoryGoodsGetRequest;
 import com.jd.open.api.sdk.request.kplunion.UnionOpenCouponQueryRequest;
 import com.jd.open.api.sdk.request.kplunion.UnionOpenGoodsJingfenQueryRequest;
 import com.jd.open.api.sdk.request.kplunion.UnionOpenGoodsQueryRequest;
@@ -88,6 +92,7 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
     private static final String DEFAULT_API_BASE_URL = "https://api.jd.com/routerjson";
     private static final String GOODS_JINGFEN_API = "jd.union.open.goods.jingfen.query";
     private static final String GOODS_RECOMMEND_API = "jd.union.open.goods.recommend.query";
+    private static final String CATEGORY_GOODS_GET_API = "jd.union.open.category.goods.get";
     private static final String COUPON_QUERY_API = "jd.union.open.coupon.query";
     private static final String PROMOTION_SOCIAL_API = "jd.union.open.promotion.bysubunionid.get";
     private static final String PROMOTION_TOOL_API = "jd.union.open.promotion.byunionid.get";
@@ -116,7 +121,34 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
                 CpsVendorCapability.COUPON_QUERY,
                 CpsVendorCapability.PROMOTION_LINK, CpsVendorCapability.ORDER_QUERY,
                 CpsVendorCapability.ACTIVITY_PULL,
+                CpsVendorCapability.VENDOR_RANKING,
+                CpsVendorCapability.CATEGORY_META,
+                CpsVendorCapability.INITIAL_FEED,
                 CpsVendorCapability.CONNECTION_TEST);
+    }
+
+    @Override
+    public CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.builder()
+                .supportedSearchModes(List.of("keyword", "goods_id"))
+                .supportedSortOptions(List.of(
+                        CpsGoodsSelectionOption.of("0", "综合")))
+                .supportedFilterKeys(List.of("priceLowerLimit", "priceUpperLimit", "hasCoupon", "categoryId"))
+                .pageLocalFilterKeys(List.of("minCommissionRate", "minCommissionAmount"))
+                .initialFeedStrategies(List.of(
+                        CpsGoodsSelectionOption.builder().value("1").label("京东好券商品").tag("券").description("京粉频道 · 好券高转化").build(),
+                        CpsGoodsSelectionOption.builder().value("22").label("京东实时热销榜").tag("榜").description("京粉频道 · 实时热销").build(),
+                        CpsGoodsSelectionOption.builder().value("10").label("京东9.9包邮").tag("惠").description("京粉频道 · 9.9专区").build(),
+                        CpsGoodsSelectionOption.builder().value("15").label("京东配送精选").tag("自").description("京粉频道 · 京东配送").build()))
+                .supportsNativeInitialFeed(true)
+                .supportsVendorRanking(true)
+                .supportsHotKeywordsApi(false)
+                .supportsSuggestionsApi(false)
+                .supportsCategoriesApi(true)
+                .supportsImageSearch(false)
+                .supportsSuperSearch(false)
+                .capabilityDesc("京东官方联盟支持关键词/类目搜索、价格与有券筛选、官方商品类目树，以及京粉精选频道初始流；热词与联想词自动适配本地与配置")
+                .build();
     }
 
     @Override
@@ -143,7 +175,22 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
     @Override
     protected Map<String, Object> buildSearchParams(CpsGoodsSearchRequest request, CpsVendorConfig config) {
         Map<String, Object> params = new LinkedHashMap<>();
-        params.put("keyword", request.getKeyword());
+        String keyword = request.getKeyword();
+        Long cid1 = parsePositiveLongCategory(request.getCategoryId());
+        Long cid2 = parsePositiveLongCategory(request.getSubCategoryId());
+        if (cid1 != null) {
+            params.put("cid1", cid1);
+        } else if (!StringUtils.hasText(keyword)
+                && StringUtils.hasText(request.getCategoryId())
+                && !"0".equals(request.getCategoryId().trim())
+                && !"全部".equals(request.getCategoryId().trim())) {
+            // 兼容回退预设中的中文类目名作为关键词检索
+            keyword = request.getCategoryId().trim();
+        }
+        if (cid2 != null) {
+            params.put("cid2", cid2);
+        }
+        params.put("keyword", keyword);
         params.put("pageIndex", request.getPageNo());
         params.put("pageSize", request.getPageSize());
         params.put("pid", firstNonBlank(request.getAdzoneId(), config.getDefaultAdzoneId()));
@@ -154,11 +201,76 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
     }
 
     @Override
+    public List<CpsGoodsSelectionOption> fetchCategories(CpsVendorConfig config) {
+        if (config == null || !StringUtils.hasText(config.getAppKey()) || !StringUtils.hasText(config.getAppSecret())) {
+            return Collections.emptyList();
+        }
+        try {
+            JsonNode response = executeRequest(CATEGORY_GOODS_GET_API, Map.of("parentId", 0, "grade", 0), config);
+            if (response == null || !isSuccessResponse(response)) {
+                return Collections.emptyList();
+            }
+            JsonNode result = resultNode(response, "getResult");
+            JsonNode data = result.path("data");
+            if (!data.isArray()) {
+                return Collections.emptyList();
+            }
+            List<CpsGoodsSelectionOption> options = new ArrayList<>();
+            boolean hasAll = false;
+            for (JsonNode item : data) {
+                String id = firstText(item.path("id"));
+                String name = firstText(item.path("name"));
+                if (!StringUtils.hasText(id) || !StringUtils.hasText(name)) {
+                    continue;
+                }
+                if ("0".equals(id.trim())) {
+                    hasAll = true;
+                }
+                options.add(CpsGoodsSelectionOption.builder()
+                        .value(id.trim())
+                        .label(name.trim())
+                        .level(1)
+                        .queryType("cid")
+                        .build());
+            }
+            if (!options.isEmpty() && !hasAll) {
+                options.add(0, CpsGoodsSelectionOption.builder()
+                        .value("0")
+                        .label("全部")
+                        .level(1)
+                        .queryType("cid")
+                        .build());
+            }
+            return options;
+        } catch (Exception e) {
+            log.warn("[京东联盟官方] 拉取商品类目失败，将回退默认预设: err={}", e.getMessage());
+            return Collections.emptyList();
+        }
+    }
+
+    private Long parsePositiveLongCategory(String categoryId) {
+        if (!StringUtils.hasText(categoryId)) {
+            return null;
+        }
+        String trimmed = categoryId.trim();
+        if ("0".equals(trimmed) || !trimmed.matches("^\\d+$")) {
+            return null;
+        }
+        try {
+            long val = Long.parseLong(trimmed);
+            return val > 0 ? val : null;
+        } catch (NumberFormatException ignored) {
+            return null;
+        }
+    }
+
+    @Override
     public CpsGoodsSearchResult searchGoods(CpsGoodsSearchRequest request, CpsVendorConfig config) {
         String mode = normalizeMode(request.getSearchMode());
         if ("jingfen".equals(mode)) {
             Map<String, Object> params = new LinkedHashMap<>();
-            params.put("eliteId", integer(extra(config, "jdEliteId"), 1));
+            int defaultEliteId = integer(extra(config, "jdEliteId"), 1);
+            params.put("eliteId", integer(firstNonBlank(request.getChannelCode(), request.getKeyword()), defaultEliteId));
             params.put("pageIndex", request.getPageNo());
             params.put("pageSize", request.getPageSize());
             params.put("pid", firstNonBlank(request.getAdzoneId(), config.getDefaultAdzoneId()));
@@ -904,8 +1016,23 @@ public class JdOfficialVendorClient extends AbstractOfficialVendorClient
                 req.setPricefrom(decimal(params.get("pricefrom")) == null ? null : decimal(params.get("pricefrom")).doubleValue());
                 req.setPriceto(decimal(params.get("priceto")) == null ? null : decimal(params.get("priceto")).doubleValue());
                 req.setIsCoupon(integerOrNull(params.get("isCoupon")));
+                Long cid1 = longOrNull(params.get("cid1"));
+                if (cid1 != null && cid1 > 0) {
+                    req.setCid1(cid1);
+                }
+                Long cid2 = longOrNull(params.get("cid2"));
+                if (cid2 != null && cid2 > 0) {
+                    req.setCid2(cid2);
+                }
                 UnionOpenGoodsQueryRequest request = new UnionOpenGoodsQueryRequest();
                 request.setGoodsReqDTO(req);
+                response = client.execute(request);
+            } else if (CATEGORY_GOODS_GET_API.equals(path)) {
+                CategoryReq req = new CategoryReq();
+                req.setParentId(integer(params.get("parentId"), 0));
+                req.setGrade(integer(params.get("grade"), 0));
+                UnionOpenCategoryGoodsGetRequest request = new UnionOpenCategoryGoodsGetRequest();
+                request.setReq(req);
                 response = client.execute(request);
             } else if (COUPON_QUERY_API.equals(path)) {
                 UnionOpenCouponQueryRequest request = new UnionOpenCouponQueryRequest();

@@ -89,6 +89,23 @@ public class DouyinOfficialVendorClient extends AbstractOfficialVendorClient {
     }
 
     @Override
+    public CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.builder()
+                .supportedSearchModes(List.of("keyword"))
+                .supportedSortOptions(List.of(
+                        CpsGoodsSelectionOption.of("0", "综合"),
+                        CpsGoodsSelectionOption.of("1", "佣金比例"),
+                        CpsGoodsSelectionOption.of("2", "券后价升序"),
+                        CpsGoodsSelectionOption.of("3", "券后价降序"),
+                        CpsGoodsSelectionOption.of("4", "月热销")))
+                .supportedFilterKeys(List.of("priceLowerLimit", "priceUpperLimit", "minCommissionRate"))
+                .pageLocalFilterKeys(List.of("minCommissionAmount"))
+                .supportsNativeInitialFeed(false)
+                .capabilityDesc("抖音官方联盟支持关键词搜索、价位与最低佣金率筛选及排序；热词与初始货源由平台配置兜底")
+                .build();
+    }
+
+    @Override
     public CpsVendorConfigSchema getConfigSchema() {
         return new CpsVendorConfigSchema(List.of(
                 CpsVendorConfigField.required("appKey", true),

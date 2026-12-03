@@ -469,4 +469,42 @@ class DtkSelectionLibraryClientTest {
         assertEquals("/api/subdivision/get-rank-list", page.getList().get(0).getExtraFields().get("goodsListUrl"));
         assertEquals(20L, ((Map<?, ?>) page.getList().get(0).getExtraFields().get("goodsListParams")).get("subdivisionId"));
     }
+
+    @Test
+    @DisplayName("fetchThemeGoods - 榜单接口同时返回 actualPrice 和 couponPrice 时应分别解析为券后价与券面额")
+    void fetchThemeGoods_parsesCouponPriceWhenActualPricePresent() throws Exception {
+        JsonNode response = new ObjectMapper().readTree("""
+                {
+                  "code": 0,
+                  "data": [
+                    {
+                      "goodsId": "778899",
+                      "title": "热销榜单抽纸",
+                      "mainPic": "https://img.example/rank.jpg",
+                      "originalPrice": 39.9,
+                      "actualPrice": 19.9,
+                      "couponPrice": 20,
+                      "commissionRate": 25.5,
+                      "monthSales": 12000,
+                      "shopName": "旗舰店"
+                    }
+                  ]
+                }
+                """);
+        TestDtkSelectionLibraryClient client = new TestDtkSelectionLibraryClient(response);
+        CpsSelectionRule rule = new CpsSelectionRule();
+        rule.setVendorCode("dataoke");
+        rule.setPlatforms(List.of("taobao"));
+        rule.setVendorThemeSource("HOT_SALE_RANK");
+        rule.setExternalThemeName("商品热销榜");
+        rule.setGoodsListUrl("/api/goods/get-ranking-list");
+        rule.setGoodsListParams(Map.of("version", "v1.0.0", "rankType", 1, "pageId", 2));
+
+        var goodsList = client.fetchThemeGoods(rule, 20, CpsVendorConfig.builder().build());
+
+        assertEquals(2, client.requestedParams.get("pageId"));
+        assertEquals(1, goodsList.size());
+        assertEquals(new BigDecimal("19.9"), goodsList.get(0).getActualPrice());
+        assertEquals(new BigDecimal("20"), goodsList.get(0).getCouponPrice());
+    }
 }

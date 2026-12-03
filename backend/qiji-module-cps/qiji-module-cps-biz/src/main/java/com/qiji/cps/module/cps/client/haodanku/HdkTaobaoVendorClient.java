@@ -1,7 +1,9 @@
 package com.qiji.cps.module.cps.client.haodanku;
 
+import com.qiji.cps.module.cps.client.CpsVendorCapability;
 import com.qiji.cps.module.cps.client.dto.*;
 import com.qiji.cps.module.cps.client.CpsVendorException;
+import com.qiji.cps.module.cps.client.selection.CpsSearchAssistVendorClient;
 import com.qiji.cps.module.cps.client.selection.CpsTaobaoSelectionVendorClient;
 import com.qiji.cps.module.cps.enums.CpsPlatformCodeEnum;
 import com.fasterxml.jackson.databind.JsonNode;
@@ -22,14 +24,65 @@ import java.util.*;
  */
 @Slf4j
 @Component
-public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements CpsTaobaoSelectionVendorClient {
+public class HdkTaobaoVendorClient extends AbstractHdkVendorClient
+        implements CpsTaobaoSelectionVendorClient, CpsSearchAssistVendorClient {
 
     private static final String V2_API_HOST = "v2.api.haodanku.com";
     private static final String V3_API_HOST = "v3.api.haodanku.com";
+    private static final String SEARCH_MODE_COLUMN = "haodanku_column";
 
     @Override
     public String getPlatformCode() {
         return CpsPlatformCodeEnum.TAOBAO.getCode();
+    }
+
+    @Override
+    public Set<CpsVendorCapability> getCapabilities() {
+        return EnumSet.of(
+                CpsVendorCapability.GOODS_SEARCH,
+                CpsVendorCapability.PROMOTION_LINK,
+                CpsVendorCapability.ORDER_QUERY,
+                CpsVendorCapability.SELECTION_LIBRARY,
+                CpsVendorCapability.HOT_KEYWORDS,
+                CpsVendorCapability.VENDOR_RANKING,
+                CpsVendorCapability.CATEGORY_META,
+                CpsVendorCapability.INITIAL_FEED,
+                CpsVendorCapability.CONNECTION_TEST
+        );
+    }
+
+    @Override
+    public CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.builder()
+                .supportedSearchModes(List.of("keyword", "goods_id", "link_parse"))
+                .supportedSortOptions(List.of(
+                        CpsGoodsSelectionOption.of("0", "综合"),
+                        CpsGoodsSelectionOption.of("1", "月热销"),
+                        CpsGoodsSelectionOption.of("2", "券后价升序"),
+                        CpsGoodsSelectionOption.of("3", "券后价降序"),
+                        CpsGoodsSelectionOption.of("4", "佣金比例")))
+                .supportedFilterKeys(List.of(
+                        "priceLowerLimit", "priceUpperLimit", "hasCoupon", "categoryId",
+                        "minMonthSales", "couponAmountMin", "couponPriceUpperLimit",
+                        "shopType", "goodsPerformance", "tmallOnly", "brandOnly",
+                        "haitaoOnly", "tchaoshiOnly", "juhuasuanOnly", "taoqianggouOnly",
+                        "freeshipRemoteDistrict", "preSaleOnly"))
+                .pageLocalFilterKeys(List.of("minCommissionRate", "minCommissionAmount"))
+                .initialFeedStrategies(List.of(
+                        CpsGoodsSelectionOption.builder().value("hot").label("好单库今日上新").tag("新").description("当天新券高转化精选").build(),
+                        CpsGoodsSelectionOption.builder().value("nine_nine").label("好单库9.9包邮").tag("惠").description("9.9元爆款引流专区").build(),
+                        CpsGoodsSelectionOption.builder().value("brand").label("好单库品牌单").tag("品").description("品牌优选好货").build(),
+                        CpsGoodsSelectionOption.builder().value("tmall").label("好单库天猫精选").tag("猫").description("天猫品质商品").build(),
+                        CpsGoodsSelectionOption.builder().value("flash").label("好单库淘抢购").tag("抢").description("限时秒杀精选").build()))
+                .supportsNativeInitialFeed(true)
+                .supportsVendorRanking(true)
+                .supportsHotKeywordsApi(true)
+                .supportsSuggestionsApi(false)
+                .supportsCategoriesApi(true)
+                .supportsImageSearch(false)
+                .supportsSuperSearch(false)
+                .capabilityDesc("好单库淘宝支持超级搜索、精选频道浏览、官方热搜与超级分类；输入联想词自动适配本地历史与热词")
+                .build();
     }
 
     @Override
@@ -58,11 +111,11 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
     protected Map<String, Object> buildSearchParams(CpsGoodsSearchRequest request, CpsVendorConfig config) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("v", "3.7.12");
-        params.put("keyword", request.getKeyword());
+        params.put("keyword", firstNonBlank(request.getKeyword(), resolveSubCategoryKeyword(request)));
         params.put("min_id", resolveMinId(request));
         params.put("back", normalizeBackSize(resolveSearchPageSize(request)));
         if (request.getSortType() != null) {
-            // 好单库排序：0-综合，1-券后价升，2-券后价降，3-销量降，4-佣金比例降
+            // 好单库 v3/supersearch 排序：0-综合，1-券后价升，2-券后价降，3-销量降，4-佣金比例降
             params.put("sort", convertSortType(request.getSortType()));
         }
         if (request.getPriceLowerLimit() != null) {
@@ -73,6 +126,13 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
         }
         if (request.getHasCoupon() != null) {
             params.put("is_coupon", request.getHasCoupon());
+        }
+        if (Boolean.TRUE.equals(request.getTmallOnly()) || "tmall".equalsIgnoreCase(request.getShopType())) {
+            params.put("is_tmall", 1);
+        }
+        Integer cid = parseCategoryId(request.getCategoryId());
+        if (cid != null && cid > 0) {
+            params.put("cid", cid);
         }
         return params;
     }
@@ -102,7 +162,7 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
 
     @Override
     public CpsGoodsSearchResult searchGoods(CpsGoodsSearchRequest request, CpsVendorConfig config) {
-        if (!hasColumnSearchCondition(request)) {
+        if (!shouldUseColumnEndpoint(request)) {
             return super.searchGoods(request, config);
         }
         try {
@@ -126,7 +186,11 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
         }
         params.put("back", normalizeBackSize(resolveSearchPageSize(request)));
         params.put("min_id", resolveMinId(request));
-        if (request.getSortType() != null) {
+        if (request.getSortType() != null && request.getSortType() > 0) {
+            params.put("sort", convertColumnSortType(request.getSortType()));
+        } else if (hasText(request.getGoodsPerformance())) {
+            params.put("sort", convertColumnPerformanceSort(request.getGoodsPerformance()));
+        } else if (request.getSortType() != null) {
             params.put("sort", convertColumnSortType(request.getSortType()));
         }
         Integer cid = parseCategoryId(request.getCategoryId());
@@ -142,11 +206,16 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
         if (request.getCouponAmountMin() != null) {
             params.put("coupon_min", request.getCouponAmountMin());
         }
+        if (request.getCouponPriceUpperLimit() != null) {
+            params.put("coupon_max", request.getCouponPriceUpperLimit());
+        }
         if (request.getMinMonthSales() != null) {
             params.put("sale_min", request.getMinMonthSales());
         }
-        if (Boolean.TRUE.equals(request.getTmallOnly())) {
+        if (Boolean.TRUE.equals(request.getTmallOnly()) || "tmall".equalsIgnoreCase(request.getShopType())) {
             params.put("shoptype", "B");
+        } else if ("taobao".equalsIgnoreCase(request.getShopType())) {
+            params.put("shoptype", "C");
         }
         return params;
     }
@@ -325,6 +394,17 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
                 .build();
     }
 
+    @Override
+    public List<CpsGoodsSelectionOption> getHotKeywords(Integer type, CpsVendorConfig config) {
+        return fetchHotKeywords(config);
+    }
+
+    @Override
+    public List<CpsGoodsSelectionOption> suggestKeywords(String keyword, Integer type, CpsVendorConfig config) {
+        // 好单库无官方联想词接口，返回空列表由商品广场统一降级为本地历史/热词/类目匹配
+        return Collections.emptyList();
+    }
+
     // ==================== 私有方法 ====================
 
     private CpsGoodsItem parseGoodsItem(JsonNode item) {
@@ -361,13 +441,40 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
         };
     }
 
-    private boolean hasColumnSearchCondition(CpsGoodsSearchRequest request) {
-        return hasText(request.getChannelCode())
-                || parseCategoryId(request.getCategoryId()) != null
-                || request.getCouponAmountMin() != null
-                || request.getMinMonthSales() != null
-                || Boolean.TRUE.equals(request.getTmallOnly())
-                || Boolean.TRUE.equals(request.getBrandOnly());
+    /**
+     * 仅在无关键词且无子分类词浏览（或显式频道模式）时路由到 /column；有明确用户输入关键词或好单库子分类词（son_name）时走 /supersearch。
+     */
+    private boolean shouldUseColumnEndpoint(CpsGoodsSearchRequest request) {
+        if (request == null) {
+            return false;
+        }
+        if (hasText(resolveSubCategoryKeyword(request))) {
+            return false;
+        }
+        if (SEARCH_MODE_COLUMN.equalsIgnoreCase(request.getSearchMode())) {
+            return true;
+        }
+        return !hasText(request.getKeyword());
+    }
+
+    private String resolveSubCategoryKeyword(CpsGoodsSearchRequest request) {
+        if (request == null || !hasText(request.getSubCategoryId())) {
+            return null;
+        }
+        String trimmed = request.getSubCategoryId().trim();
+        if ("0".equals(trimmed) || "全部".equals(trimmed)) {
+            return null;
+        }
+        return trimmed;
+    }
+
+    private Integer convertColumnPerformanceSort(String goodsPerformance) {
+        return switch (goodsPerformance.trim().toLowerCase(Locale.ROOT)) {
+            case "daily" -> 9;
+            case "two_hours" -> 11;
+            case "coupon" -> 13;
+            default -> 0;
+        };
     }
 
     private Integer resolveColumnType(CpsGoodsSearchRequest request) {
@@ -477,21 +584,111 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
         return parseOptionList(list, "keyword", "keyword", "word", "name");
     }
 
-    private List<CpsGoodsSelectionOption> fetchCategories(CpsVendorConfig config) {
+    @Override
+    public List<CpsGoodsSelectionOption> fetchCategories(CpsVendorConfig config) {
         JsonNode response = executeRequest("/super_classify", new LinkedHashMap<>(), config);
         if (response == null || !isSuccessResponse(response)) {
             return Collections.emptyList();
         }
         JsonNode payload = hdkPayload(response);
         JsonNode list = payload.isArray() ? payload : firstArray(payload, "general_classify", "data", "list");
-        return parseOptionList(list, "cid", "main_name", "name", "label");
+        return parseSuperClassifyTree(list);
+    }
+
+    private List<CpsGoodsSelectionOption> parseSuperClassifyTree(JsonNode list) {
+        if (list == null || !list.isArray()) {
+            return Collections.emptyList();
+        }
+        List<CpsGoodsSelectionOption> options = new ArrayList<>();
+        boolean hasAll = false;
+        for (JsonNode item : list) {
+            String cid = firstText(item, "cid", "id");
+            String mainName = firstText(item, "main_name", "name", "label");
+            if (!hasText(cid) || !hasText(mainName)) {
+                continue;
+            }
+            String trimmedCid = cid.trim();
+            if ("0".equals(trimmedCid)) {
+                hasAll = true;
+            }
+            List<CpsGoodsSelectionOption> children = parseHdkSubCategories(trimmedCid, item.path("data"));
+            String imageUrl = firstText(item, "imgurl", "pic", "icon");
+            if (!hasText(imageUrl) && !children.isEmpty()) {
+                for (CpsGoodsSelectionOption child : children) {
+                    if (hasText(child.getImageUrl())) {
+                        imageUrl = child.getImageUrl();
+                        break;
+                    }
+                }
+            }
+            options.add(CpsGoodsSelectionOption.builder()
+                    .value(trimmedCid)
+                    .label(mainName.trim())
+                    .imageUrl(imageUrl)
+                    .level(1)
+                    .queryType("cid")
+                    .children(children.isEmpty() ? null : children)
+                    .build());
+        }
+        if (!options.isEmpty() && !hasAll) {
+            options.add(0, CpsGoodsSelectionOption.builder()
+                    .value("0")
+                    .label("全部")
+                    .level(1)
+                    .queryType("cid")
+                    .build());
+        }
+        return options;
+    }
+
+    private List<CpsGoodsSelectionOption> parseHdkSubCategories(String parentCid, JsonNode dataNode) {
+        if (dataNode == null || !dataNode.isArray()) {
+            return Collections.emptyList();
+        }
+        List<CpsGoodsSelectionOption> children = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        for (JsonNode group : dataNode) {
+            String nextName = firstText(group, "next_name", "group_name");
+            JsonNode infoList = group.path("info");
+            if (infoList.isArray()) {
+                for (JsonNode leaf : infoList) {
+                    String sonName = firstText(leaf, "son_name", "name", "label");
+                    if (!hasText(sonName)) {
+                        continue;
+                    }
+                    String trimmed = sonName.trim();
+                    if (!seen.add(trimmed)) {
+                        continue;
+                    }
+                    children.add(CpsGoodsSelectionOption.builder()
+                            .value(trimmed)
+                            .label(trimmed)
+                            .imageUrl(firstText(leaf, "imgurl", "pic", "icon"))
+                            .parentId(parentCid)
+                            .level(2)
+                            .queryType("keyword")
+                            .groupName(hasText(nextName) ? nextName.trim() : null)
+                            .build());
+                }
+            } else {
+                String fallbackName = firstText(group, "son_name", "next_name", "name");
+                if (hasText(fallbackName) && seen.add(fallbackName.trim())) {
+                    String trimmed = fallbackName.trim();
+                    children.add(CpsGoodsSelectionOption.builder()
+                            .value(trimmed)
+                            .label(trimmed)
+                            .imageUrl(firstText(group, "imgurl", "pic", "icon"))
+                            .parentId(parentCid)
+                            .level(2)
+                            .queryType("keyword")
+                            .build());
+                }
+            }
+        }
+        return children;
     }
 
     private List<CpsGoodsSelectionOption> fetchColumns(CpsVendorConfig config) {
-        JsonNode response = executeRequest("/column", Map.of("min_id", 1, "back", 1), config);
-        if (response == null || !isSuccessResponse(response)) {
-            return Collections.emptyList();
-        }
         return List.of(
                 option("hot", "今日热卖", "热", "实时热销选品"),
                 option("brand", "品牌精选", "品", "品牌和天猫精选"),
@@ -565,7 +762,7 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
         if (!hasText(fqcat)) {
             return null;
         }
-        return switch (fqcat) {
+        return switch (fqcat.trim()) {
             case "1" -> "女装";
             case "2" -> "男装";
             case "3" -> "内衣";
@@ -577,10 +774,12 @@ public class HdkTaobaoVendorClient extends AbstractHdkVendorClient implements Cp
             case "9" -> "母婴";
             case "10" -> "居家";
             case "11" -> "美食";
-            case "12" -> "数码家电";
-            case "13" -> "车品";
-            case "14" -> "文体";
-            case "15" -> "宠物";
+            case "12" -> "数码";
+            case "13" -> "家电";
+            case "14" -> "其他";
+            case "15" -> "车品";
+            case "16" -> "文体";
+            case "17" -> "宠物";
             default -> null;
         };
     }

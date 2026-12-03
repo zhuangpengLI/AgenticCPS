@@ -9,7 +9,7 @@
   </div>
 </template>
 <script lang="ts" setup>
-/* eslint-disable vue/no-mutating-props */
+ 
 import { ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import type { AdzoneForm, PlatformOnboardingDraft } from '@/api/cps/platformOnboarding'

@@ -18,6 +18,8 @@ export interface CpsGoodsSquareSearchReqVO {
   hasCoupon?: number
   channelCode?: string
   categoryId?: string
+  subCategoryId?: string
+  categoryName?: string
   minCommissionRate?: number
   minCommissionAmount?: number
   minMonthSales?: number
@@ -81,6 +83,88 @@ export interface CpsGoodsSquareSearchRespVO {
   routeMode?: 'STRICT' | 'AUTO' | 'LOCAL_THEME' | string
   fallbackUsed?: boolean
   fallbackReason?: string
+  sourceType?: string
+  sourceLabel?: string
+  sourceDetail?: string
+  emptyReasonCode?: 'NO_MATCH' | 'VENDOR_NOT_CONFIGURED' | 'PERMISSION_DENIED' | 'UPSTREAM_ERROR' | 'KEYWORD_REQUIRED' | string
+  appliedFilters?: string[]
+  ignoredFilters?: string[]
+  pageLocalAppliedFilters?: string[]
+}
+
+export interface CpsGoodsSquareInitialFeedReqVO {
+  platformCode?: string
+  vendorCode?: string
+  feedStrategy?: 'AUTO' | 'SELECTION_THEME' | 'VENDOR_FEED' | 'SEED_KEYWORD' | string
+  themeCode?: string
+  channelCode?: string
+  categoryId?: string
+  subCategoryId?: string
+  categoryName?: string
+  sortType?: number
+  pageNo: number
+  pageId?: string
+  pageSize: number
+  priceLowerLimit?: number
+  priceUpperLimit?: number
+  hasCoupon?: number
+  minCommissionRate?: number
+  minCommissionAmount?: number
+  minMonthSales?: number
+  couponAmountMin?: number
+  couponPriceUpperLimit?: number
+  tmallOnly?: boolean
+  brandOnly?: boolean
+  shopType?: string
+  goodsPerformance?: string
+}
+
+export interface CpsGoodsSearchHistoryRespVO {
+  id: number
+  platformCode: string
+  vendorCode?: string
+  keyword: string
+  searchMode?: string
+  searchField?: string
+  resultCount?: number
+  searchCount?: number
+  hasClickOrTransfer?: boolean
+  lastSearchTime?: string
+}
+
+export interface CpsPlatformSearchConfigVO {
+  platformCode: string
+  defaultInitialStrategy?: string
+  defaultThemeCode?: string
+  defaultVendorChannel?: string
+  defaultSeedKeywords?: string[]
+  defaultHotKeywords?: string[]
+  defaultCategories?: CpsGoodsSquareMetaItemVO[]
+  status?: number
+}
+
+export interface AiRecommendedKeyword {
+  keyword: string
+  reasonTag?: string
+  reasonDesc?: string
+  confidence?: number
+}
+
+export interface AiRecommendedFilterPreset {
+  title: string
+  reasonDesc?: string
+  filters: Record<string, any>
+  summaryTags?: string[]
+}
+
+export interface CpsGoodsSquareAiRecommendRespVO {
+  platformCode: string
+  vendorCode?: string
+  source: 'ai' | 'rule_fallback' | string
+  degradedReason?: string
+  generatedAt?: string
+  recommendedKeywords: AiRecommendedKeyword[]
+  recommendedFilterPresets: AiRecommendedFilterPreset[]
 }
 
 export interface CpsGoodsSquareLinkReqVO {
@@ -122,6 +206,11 @@ export interface CpsGoodsSquareMetaItemVO {
   tag?: string
   imageUrl?: string
   description?: string
+  parentId?: string
+  level?: number
+  queryType?: 'cid' | 'subcid' | 'keyword' | string
+  groupName?: string
+  children?: CpsGoodsSquareMetaItemVO[]
 }
 
 export interface CpsGoodsSquareMetaRespVO {
@@ -134,11 +223,20 @@ export interface CpsGoodsSquareMetaRespVO {
   supportsImageSearch?: boolean
   supportsVendorRanking?: boolean
   supportsSuggestions?: boolean
+  supportsHotKeywords?: boolean
+  supportsSuperSearch?: boolean
   hotKeywordsSource?: string
   categoriesSource?: string
+  suggestionsSource?: string
+  rankingSource?: string
   usingDefaultHotKeywords?: boolean
   usingDefaultCategories?: boolean
   capabilityDesc?: string
+  supportedSearchModes?: string[]
+  supportedFilterKeys?: string[]
+  pageLocalFilterKeys?: string[]
+  initialFeedStrategies?: CpsGoodsSquareMetaItemVO[]
+  defaultInitialStrategy?: string
   activities: CpsGoodsSquareMetaItemVO[]
   hotKeywords: CpsGoodsSquareMetaItemVO[]
   categories: CpsGoodsSquareMetaItemVO[]
@@ -208,8 +306,38 @@ export const CpsGoodsSquareApi = {
   getMeta: (params: { platformCode?: string; vendorCode?: string }) =>
     request.get<CpsGoodsSquareMetaRespVO>({ url: '/cps/goods-square/meta', params }),
 
+  getInitialFeed: (params: CpsGoodsSquareInitialFeedReqVO) =>
+    request.get<CpsGoodsSquareSearchRespVO>({ url: '/cps/goods-square/initial-feed', params }),
+
   getHotKeywords: (params: { platformCode?: string; vendorCode?: string; type?: number }) =>
     request.get<CpsGoodsSquareMetaItemVO[]>({ url: '/cps/goods-square/hot-keywords', params }),
+
+  listSearchHistory: (params?: { platformCode?: string; limit?: number }) =>
+    request.get<CpsGoodsSearchHistoryRespVO[]>({ url: '/cps/goods-square/search-history', params }),
+
+  deleteSearchHistory: (id: number) =>
+    request.delete<boolean>({ url: `/cps/goods-square/search-history/${id}` }),
+
+  clearSearchHistory: (params?: { platformCode?: string }) =>
+    request.delete<boolean>({ url: '/cps/goods-square/search-history/clear', params }),
+
+  getAiRecommendations: (params: { platformCode?: string; vendorCode?: string }) =>
+    request.get<CpsGoodsSquareAiRecommendRespVO>({
+      url: '/cps/goods-square/ai-recommendations',
+      params
+    }),
+
+  getPlatformSearchConfig: (platformCode: string) =>
+    request.get<CpsPlatformSearchConfigVO>({
+      url: '/cps/goods-square/platform-search-config',
+      params: { platformCode }
+    }),
+
+  savePlatformSearchConfig: (data: CpsPlatformSearchConfigVO) =>
+    request.put<CpsPlatformSearchConfigVO>({
+      url: '/cps/goods-square/platform-search-config',
+      data
+    }),
 
   suggestKeywords: (params: {
     platformCode?: string

@@ -61,6 +61,22 @@ public interface CpsOrderMapper extends BaseMapperX<CpsOrderDO> {
     }
 
     /**
+     * 查询近期有效订单的脱敏导购偏好字段（仅用于服务端聚合价位带/佣金/热词，不对外暴露订单明细）。
+     */
+    default List<CpsOrderDO> selectRecentForPreference(String platformCode, LocalDateTime since, int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 200));
+        LambdaQueryWrapperX<CpsOrderDO> wrapper = new LambdaQueryWrapperX<>();
+        wrapper.eqIfPresent(CpsOrderDO::getPlatformCode, platformCode)
+                .geIfPresent(CpsOrderDO::getCreateTime, since)
+                .ne(CpsOrderDO::getOrderStatus, CpsOrderStatusEnum.INVALID.getStatus());
+        wrapper.select(CpsOrderDO::getPlatformCode, CpsOrderDO::getItemTitle,
+                        CpsOrderDO::getFinalPrice, CpsOrderDO::getCommissionRate, CpsOrderDO::getCreateTime)
+                .orderByDesc(CpsOrderDO::getId)
+                .last("LIMIT " + safeLimit);
+        return selectList(wrapper);
+    }
+
+    /**
      * 查询已逻辑删除的订单，用于平台订单再次同步时原地恢复。
      *
      * <p>不能直接重新插入：订单唯一键不包含 deleted，且重新插入会丢失原订单关联的

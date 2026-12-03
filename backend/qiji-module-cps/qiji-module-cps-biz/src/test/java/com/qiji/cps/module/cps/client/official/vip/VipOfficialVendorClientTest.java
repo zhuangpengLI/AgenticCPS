@@ -629,4 +629,34 @@ class VipOfficialVendorClientTest {
         boolean passed = client.testConnection(baseConfig);
         assertFalse(passed);
     }
+
+    @Test
+    void fetchCategories_callsUnionGoodsV2GetCategorysWithKeywordQueryTypeAndFallsBackOnError() throws Exception {
+        Category cat1 = new Category();
+        cat1.setId(101L);
+        cat1.setName("女装");
+        cat1.setGrade(0);
+        cat1.setParentId(0L);
+        Category cat2 = new Category();
+        cat2.setId(102L);
+        cat2.setName("美妆");
+        cat2.setGrade(0);
+        cat2.setParentId(0L);
+        CategoryResponse resp = new CategoryResponse();
+        resp.setData(List.of(cat1, cat2));
+        when(goodsService.getCategorys(any(CategoryRequest.class))).thenReturn(resp);
+
+        var categories = client.fetchCategories(baseConfig);
+
+        assertTrue(client.getSearchCapabilityProfile().isSupportsCategoriesApi());
+        assertEquals(3, categories.size());
+        assertEquals("0", categories.get(0).getValue());
+        assertEquals("女装", categories.get(1).getValue());
+        assertEquals("keyword", categories.get(1).getQueryType());
+        assertEquals("美妆", categories.get(2).getLabel());
+
+        when(goodsService.getCategorys(any(CategoryRequest.class)))
+                .thenThrow(new OspException("500", "category unavailable"));
+        assertTrue(client.fetchCategories(baseConfig).isEmpty());
+    }
 }

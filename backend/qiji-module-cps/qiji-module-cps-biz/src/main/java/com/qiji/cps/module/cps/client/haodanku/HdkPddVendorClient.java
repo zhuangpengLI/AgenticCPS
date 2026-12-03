@@ -21,6 +21,7 @@ import java.util.*;
 public class HdkPddVendorClient extends AbstractHdkVendorClient {
 
     private static final String SEARCH_API_PATH = "/pdd_goods_search";
+    private static final String LIST_API_PATH = "/unify_pdd_itemlist";
     private static final String V2_API_HOST = "v2.api.haodanku.com";
     private static final String V3_API_HOST = "v3.api.haodanku.com";
     private static final int DEFAULT_SEARCH_PAGE_SIZE = 20;
@@ -31,6 +32,31 @@ public class HdkPddVendorClient extends AbstractHdkVendorClient {
     @Override
     public String getPlatformCode() {
         return CpsPlatformCodeEnum.PDD.getCode();
+    }
+
+    @Override
+    public CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.builder()
+                .supportedSearchModes(List.of("keyword", "goods_id"))
+                .supportedSortOptions(List.of(
+                        CpsGoodsSelectionOption.of("0", "综合"),
+                        CpsGoodsSelectionOption.of("1", "月热销"),
+                        CpsGoodsSelectionOption.of("2", "券后价升序"),
+                        CpsGoodsSelectionOption.of("3", "券后价降序"),
+                        CpsGoodsSelectionOption.of("4", "佣金比例")))
+                .supportedFilterKeys(List.of("priceLowerLimit", "priceUpperLimit", "hasCoupon", "categoryId"))
+                .pageLocalFilterKeys(List.of("minCommissionRate", "minCommissionAmount"))
+                .initialFeedStrategies(List.of(
+                        CpsGoodsSelectionOption.builder().value("hdk_pdd_list").label("好单库拼多多精选").tag("拼").description("拼多多精选商品列表").build()))
+                .supportsNativeInitialFeed(true)
+                .supportsVendorRanking(false)
+                .supportsHotKeywordsApi(false)
+                .supportsSuggestionsApi(false)
+                .supportsCategoriesApi(false)
+                .supportsImageSearch(false)
+                .supportsSuperSearch(false)
+                .capabilityDesc("好单库拼多多支持超级搜索、价格与有券筛选及排序；无词浏览优先拉取拼多多商品列表")
+                .build();
     }
 
     @Override
@@ -45,10 +71,51 @@ public class HdkPddVendorClient extends AbstractHdkVendorClient {
         if (SEARCH_API_PATH.equals(path) && baseUrl != null) {
             return baseUrl.replace(V3_API_HOST, V2_API_HOST);
         }
-        if (getOrderQueryApiPath().equals(path) && baseUrl != null) {
+        if ((LIST_API_PATH.equals(path) || getOrderQueryApiPath().equals(path)) && baseUrl != null) {
             return baseUrl.replace(V2_API_HOST, V3_API_HOST);
         }
         return baseUrl;
+    }
+
+    @Override
+    public CpsGoodsSearchResult searchGoods(CpsGoodsSearchRequest request, CpsVendorConfig config) {
+        if (request != null && ("haodanku_list".equalsIgnoreCase(request.getSearchMode())
+                || (request.getKeyword() == null || request.getKeyword().isBlank()))) {
+            try {
+                Map<String, Object> params = new LinkedHashMap<>();
+                params.put("min_id", resolveMinId(request));
+                params.put("back", normalizeSearchLimit(resolveRequestedPageSize(request)));
+                if (request.getCategoryId() != null && !request.getCategoryId().isBlank() && !"0".equals(request.getCategoryId().trim())) {
+                    params.put("cat_id", request.getCategoryId().trim());
+                }
+                params.put("order", convertListOrder(request.getSortType()));
+                JsonNode response = executeRequest(LIST_API_PATH, params, config);
+                if (response != null && isSuccessResponse(response)) {
+                    CpsGoodsSearchResult result = parseSearchResponse(response, request);
+                    if (result != null && result.getList() != null && !result.getList().isEmpty()) {
+                        return result;
+                    }
+                }
+            } catch (Exception e) {
+                log.debug("[haodanku:pdd] unify_pdd_itemlist unavailable: {}", e.getMessage());
+            }
+            if (request.getKeyword() == null || request.getKeyword().isBlank()) {
+                return buildEmptyResult(request);
+            }
+        }
+        return super.searchGoods(request, config);
+    }
+
+    private Integer convertListOrder(Integer sortType) {
+        if (sortType == null) {
+            return 1;
+        }
+        return switch (sortType) {
+            case 1 -> 3; // 销量从高到低
+            case 2 -> 4; // 券后价从低到高
+            case 3 -> 5; // 券后价从高到低
+            default -> 1; // 默认
+        };
     }
 
     @Override

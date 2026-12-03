@@ -103,6 +103,116 @@ class DtkTaobaoVendorClientTest {
         assertEquals("v1.1.0", client.requestedParams.get("version"));
     }
 
+    @Test
+    @DisplayName("searchGoods - dataoke_super 模式走超级搜索接口并标明来源")
+    void searchGoods_superSearchModeUsesListSuperGoodsPath() throws Exception {
+        TestDtkTaobaoVendorClient client = new TestDtkTaobaoVendorClient(OBJECT_MAPPER.readTree("""
+                {
+                  "code": 0,
+                  "data": {
+                    "totalCount": 52,
+                    "list": [
+                      {
+                        "goodsId": "super-1001",
+                        "title": "超级搜索洗衣液",
+                        "actualPrice": 29.9,
+                        "commissionRate": 18.5
+                      }
+                    ]
+                  }
+                }
+                """));
+        var req = new com.qiji.cps.module.cps.client.dto.CpsGoodsSearchRequest();
+        req.setKeyword("洗衣液");
+        req.setSearchMode("dataoke_super");
+        req.setTmallOnly(true);
+        req.setHasCoupon(1);
+        req.setSortType(1);
+        req.setPageNo(1);
+        req.setPageSize(20);
+
+        var result = client.searchGoods(req, CpsVendorConfig.builder().build());
+
+        assertEquals("/goods/list-super-goods", client.requestedPath);
+        assertEquals("v1.3.0", client.requestedParams.get("version"));
+        assertEquals(0, client.requestedParams.get("type"));
+        assertEquals("洗衣液", client.requestedParams.get("keyWords"));
+        assertEquals(1, client.requestedParams.get("tmall"));
+        assertEquals("total_sales_des", client.requestedParams.get("sort"));
+        assertEquals(1, result.getList().size());
+        assertEquals("大淘客超级搜索", result.getList().get(0).getSource());
+        assertTrue(client.getSearchCapabilityProfile().isSupportsSuperSearch());
+    }
+
+    @Test
+    @DisplayName("fetchCategories - 完整解析大淘客超级分类一级图标、二级 subcategories 与全部首项")
+    void fetchCategories_parsesTwoLevelTreeWithIconsAndAllOption() throws Exception {
+        TestDtkTaobaoVendorClient client = new TestDtkTaobaoVendorClient(OBJECT_MAPPER.readTree("""
+                {
+                  "code": 0,
+                  "data": [
+                    {
+                      "cid": 4,
+                      "cname": "居家日用",
+                      "cpic": "https://img.dtk.com/c4.png",
+                      "subcategories": [
+                        {
+                          "subcid": 401,
+                          "scname": "纸品湿巾",
+                          "scpic": "https://img.dtk.com/s401.png"
+                        },
+                        {
+                          "subcid": 402,
+                          "scname": "收纳整理",
+                          "scpic": "https://img.dtk.com/s402.png"
+                        }
+                      ]
+                    }
+                  ]
+                }
+                """));
+
+        var categories = client.fetchCategories(CpsVendorConfig.builder().build());
+
+        assertEquals("/category/get-super-category", client.requestedPath);
+        assertEquals("v1.1.0", client.requestedParams.get("version"));
+        assertEquals(2, categories.size());
+        assertEquals("0", categories.get(0).getValue());
+        assertEquals("全部", categories.get(0).getLabel());
+
+        var home = categories.get(1);
+        assertEquals("4", home.getValue());
+        assertEquals("居家日用", home.getLabel());
+        assertEquals("https://img.dtk.com/c4.png", home.getImageUrl());
+        assertEquals(1, home.getLevel());
+        assertEquals("cid", home.getQueryType());
+        assertNotNull(home.getChildren());
+        assertEquals(2, home.getChildren().size());
+        assertEquals("401", home.getChildren().get(0).getValue());
+        assertEquals("纸品湿巾", home.getChildren().get(0).getLabel());
+        assertEquals("https://img.dtk.com/s401.png", home.getChildren().get(0).getImageUrl());
+        assertEquals("4", home.getChildren().get(0).getParentId());
+        assertEquals(2, home.getChildren().get(0).getLevel());
+        assertEquals("subcid", home.getChildren().get(0).getQueryType());
+    }
+
+    @Test
+    @DisplayName("buildSearchParams - 大淘客搜索同时透传一级 cids 与正整数二级 subcid")
+    void buildSearchParams_passesCidsAndSubcid() {
+        DtkTaobaoVendorClient client = new DtkTaobaoVendorClient();
+        var req = new com.qiji.cps.module.cps.client.dto.CpsGoodsSearchRequest();
+        req.setKeyword("抽纸");
+        req.setCategoryId("4");
+        req.setSubCategoryId("401");
+        req.setPageNo(1);
+        req.setPageSize(20);
+
+        Map<String, Object> params = client.buildSearchParams(req, CpsVendorConfig.builder().build());
+
+        assertEquals("4", params.get("cids"));
+        assertEquals(401, params.get("subcid"));
+    }
+
     private static class TestDtkTaobaoVendorClient extends DtkTaobaoVendorClient {
 
         private final JsonNode response;

@@ -56,6 +56,21 @@ public interface CpsSelectionThemeMapper extends BaseMapperX<CpsSelectionThemeDO
                 .and(w -> w.isNull(CpsSelectionThemeDO::getEndTime).or().ge(CpsSelectionThemeDO::getEndTime, now)));
     }
 
+    default List<CpsSelectionThemeDO> selectPublishedGoodsSquareThemes(String platformCode) {
+        LocalDateTime now = LocalDateTime.now();
+        LambdaQueryWrapperX<CpsSelectionThemeDO> wrapper = new LambdaQueryWrapperX<>();
+        wrapper.eq(CpsSelectionThemeDO::getStatus, CpsSelectionConstants.ThemeStatus.PUBLISHED)
+                .eq(CpsSelectionThemeDO::getGoodsSquareVisible, 1)
+                .and(w -> w.isNull(CpsSelectionThemeDO::getStartTime).or().le(CpsSelectionThemeDO::getStartTime, now))
+                .and(w -> w.isNull(CpsSelectionThemeDO::getEndTime).or().ge(CpsSelectionThemeDO::getEndTime, now));
+        if (StringUtils.hasText(platformCode)) {
+            wrapper.like(CpsSelectionThemeDO::getPlatformCodes, platformCode.trim());
+        }
+        wrapper.orderByAsc(CpsSelectionThemeDO::getSort)
+                .orderByDesc(CpsSelectionThemeDO::getId);
+        return selectList(wrapper);
+    }
+
     default List<CpsSelectionThemeDO> selectPublishedList(String keyword, String promotionEvent) {
         LocalDateTime now = LocalDateTime.now();
         LambdaQueryWrapperX<CpsSelectionThemeDO> wrapper = new LambdaQueryWrapperX<CpsSelectionThemeDO>();

@@ -34,7 +34,7 @@
           </el-tooltip>
         </div>
         <!-- 内容区 -->
-        <slot :element="element" :index="index"></slot>
+        <slot :element="element" :index="index" />
       </div>
     </template>
   </VueDraggable>

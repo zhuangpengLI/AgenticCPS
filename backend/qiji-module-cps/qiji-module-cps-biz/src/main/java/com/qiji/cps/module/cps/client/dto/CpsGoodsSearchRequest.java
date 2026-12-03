@@ -83,9 +83,19 @@ public class CpsGoodsSearchRequest {
     private String channelCode;
 
     /**
-     * 供应商类目 ID（淘系选品库专用）
+     * 供应商类目 ID（一级类目ID）
      */
     private String categoryId;
+
+    /**
+     * 供应商二级类目 ID（如大淘客 subcid、京东 cid2）
+     */
+    private String subCategoryId;
+
+    /**
+     * 已选类目/子类目名称（用于关键词兜底或好单库 son_name / 唯品会官方检索）
+     */
+    private String categoryName;
 
     /**
      * 最低佣金比例（百分比）
@@ -218,6 +228,8 @@ public class CpsGoodsSearchRequest {
         copy.setExternalId(externalId);
         copy.setChannelCode(channelCode);
         copy.setCategoryId(categoryId);
+        copy.setSubCategoryId(subCategoryId);
+        copy.setCategoryName(categoryName);
         copy.setMinCommissionRate(minCommissionRate);
         copy.setMinCommissionAmount(minCommissionAmount);
         copy.setMinMonthSales(minMonthSales);

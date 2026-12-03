@@ -3,7 +3,7 @@
     <!-- 顶部：工具栏 -->
     <el-header class="editor-header">
       <!-- 左侧操作区 -->
-      <slot name="toolBarLeft"></slot>
+      <slot name="toolBarLeft" />
       <!-- 中心操作区 -->
       <div class="header-center flex flex-1 items-center justify-center">
         <span>{{ title }}</span>

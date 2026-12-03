@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsItem;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSearchRequest;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSearchResult;
+import com.qiji.cps.module.cps.client.dto.CpsGoodsSelectionOption;
 import com.qiji.cps.module.cps.client.dto.CpsOrderDTO;
 import com.qiji.cps.module.cps.client.dto.CpsOrderPageResult;
 import com.qiji.cps.module.cps.client.CpsVendorException;
@@ -11,6 +12,7 @@ import com.qiji.cps.module.cps.client.dto.CpsOrderQueryRequest;
 import com.qiji.cps.module.cps.client.dto.CpsPromotionLinkRequest;
 import com.qiji.cps.module.cps.client.dto.CpsPromotionLinkResult;
 import com.qiji.cps.module.cps.client.dto.CpsVendorConfig;
+import com.qiji.cps.module.cps.client.dto.CpsVendorSearchCapabilityProfile;
 import com.qiji.cps.module.cps.enums.CpsPlatformCodeEnum;
 import org.springframework.stereotype.Component;
 
@@ -23,9 +25,32 @@ import java.util.Map;
 @Component
 public class HdkVipVendorClient extends AbstractHdkVendorClient {
 
+    private static final String LIST_API_PATH = "/unify_vip_item_list";
+
     @Override
     public String getPlatformCode() {
         return CpsPlatformCodeEnum.VIP.getCode();
+    }
+
+    @Override
+    public CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.builder()
+                .supportedSearchModes(List.of("keyword", "goods_id", "link_parse"))
+                .supportedSortOptions(List.of(
+                        CpsGoodsSelectionOption.of("0", "综合")))
+                .supportedFilterKeys(List.of("priceLowerLimit", "priceUpperLimit", "categoryId"))
+                .pageLocalFilterKeys(List.of("hasCoupon", "minCommissionRate", "minCommissionAmount", "minMonthSales", "brandOnly"))
+                .initialFeedStrategies(List.of(
+                        CpsGoodsSelectionOption.builder().value("hdk_vip_list").label("好单库唯品会特卖").tag("特").description("唯品会特卖精选列表").build()))
+                .supportsNativeInitialFeed(true)
+                .supportsVendorRanking(false)
+                .supportsHotKeywordsApi(false)
+                .supportsSuggestionsApi(false)
+                .supportsCategoriesApi(false)
+                .supportsImageSearch(false)
+                .supportsSuperSearch(false)
+                .capabilityDesc("好单库唯品会支持关键词/商品ID/链接搜索与价位筛选；无词浏览优先拉取唯品会精选列表")
+                .build();
     }
 
     @Override
@@ -49,13 +74,39 @@ public class HdkVipVendorClient extends AbstractHdkVendorClient {
     }
 
     @Override
+    public CpsGoodsSearchResult searchGoods(CpsGoodsSearchRequest request, CpsVendorConfig config) {
+        if (request != null && ("haodanku_list".equalsIgnoreCase(request.getSearchMode())
+                || !org.springframework.util.StringUtils.hasText(request.getKeyword()))) {
+            try {
+                Map<String, Object> params = new LinkedHashMap<>();
+                params.put("min_id", resolveMinId(request));
+                params.put("back", request.getPageSize() == null ? 20 : request.getPageSize());
+                JsonNode response = executeRequest(LIST_API_PATH, params, config);
+                if (response != null && isSuccessResponse(response)) {
+                    CpsGoodsSearchResult result = parseSearchResponse(response, request);
+                    if (result != null && result.getList() != null && !result.getList().isEmpty()) {
+                        return result;
+                    }
+                }
+            } catch (Exception ignored) {
+                // Fall back to search endpoint with category or seed keyword if caller provided one.
+            }
+            if (!org.springframework.util.StringUtils.hasText(request.getKeyword())
+                    && (!org.springframework.util.StringUtils.hasText(request.getCategoryId()) || "0".equals(request.getCategoryId().trim()))) {
+                return buildEmptyResult(request);
+            }
+        }
+        return super.searchGoods(request, config);
+    }
+
+    @Override
     protected Map<String, Object> buildSearchParams(CpsGoodsSearchRequest request, CpsVendorConfig config) {
         Map<String, Object> params = new LinkedHashMap<>();
         String kw = request.getKeyword();
-        if (!org.springframework.util.StringUtils.hasText(kw) || "今日精选".equalsIgnoreCase(kw.trim())) {
+        if (!org.springframework.util.StringUtils.hasText(kw)) {
             kw = (org.springframework.util.StringUtils.hasText(request.getCategoryId()) && !"0".equals(request.getCategoryId().trim()))
                     ? request.getCategoryId().trim() : "特卖";
-        } else if ("link".equalsIgnoreCase(request.getSearchField()) || kw.contains("vip.com")) {
+        } else if ("link".equalsIgnoreCase(request.getSearchField()) || "link_parse".equalsIgnoreCase(request.getSearchField()) || kw.contains("vip.com")) {
             java.util.regex.Matcher m = java.util.regex.Pattern.compile("(?:detail-|goodsId=)(\\d+)").matcher(kw);
             if (m.find()) {
                 kw = m.group(1);
@@ -64,6 +115,12 @@ public class HdkVipVendorClient extends AbstractHdkVendorClient {
         params.put("keyword", kw);
         params.put("min_id", resolveMinId(request));
         params.put("min_size", request.getPageSize() == null ? 20 : request.getPageSize());
+        if (request.getPriceLowerLimit() != null) {
+            params.put("start_price", request.getPriceLowerLimit());
+        }
+        if (request.getPriceUpperLimit() != null) {
+            params.put("end_price", request.getPriceUpperLimit());
+        }
         return params;
     }
 

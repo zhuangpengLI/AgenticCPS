@@ -1,7 +1,7 @@
 <template>
   <div class="my-process-designer">
     <div class="my-process-designer__header" style="z-index: 999; display: table-row-group">
-      <slot name="control-header"></slot>
+      <slot name="control-header" />
       <template v-if="!$slots['control-header']">
         <ElButtonGroup key="file-control">
           <XButton preIcon="ep:folder-opened" title="打开文件" @click="refFile.click()" />

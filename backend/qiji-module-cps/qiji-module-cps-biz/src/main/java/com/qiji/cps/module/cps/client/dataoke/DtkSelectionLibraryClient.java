@@ -121,6 +121,10 @@ public class DtkSelectionLibraryClient {
         applyPageParams(params, rule.getGoodsListUrl(), pullCount);
         JsonNode response = executeRequest(rule.getGoodsListUrl(), params, config);
         if (response == null || !isSuccessResponse(response)) {
+            if (response != null) {
+                log.warn("[dataoke:selection] 拉取货盘/榜单商品失败: url={}, code={}, msg={}",
+                        rule.getGoodsListUrl(), response.path("code").asText(), response.path("msg").asText());
+            }
             return List.of();
         }
         JsonNode list = resolveListNode(response.path("data"));
@@ -381,9 +385,15 @@ public class DtkSelectionLibraryClient {
                 "recommendDesc"));
         goods.setMainPic(firstText(item, "pic", "mainPic", "image", "itemPic", "picUrls", "marketingMainPic"));
         goods.setOriginalPrice(firstDecimal(item, "originalPrice", "originPrice", "original_price", "marketPrice"));
-        goods.setActualPrice(firstDecimal(item, "postRollPrice", "post_roll_price", "actualPrice", "couponPrice",
-                "price"));
-        goods.setCouponPrice(firstDecimal(item, "ticketPrice", "ticket_price", "couponAmount", "couponPriceValue"));
+        BigDecimal explicitActualPrice = firstDecimal(item, "postRollPrice", "post_roll_price", "actualPrice");
+        goods.setActualPrice(explicitActualPrice != null
+                ? explicitActualPrice
+                : firstDecimal(item, "couponPrice", "price"));
+        BigDecimal explicitCouponPrice = firstDecimal(item, "ticketPrice", "ticket_price", "couponAmount", "couponPriceValue");
+        if (explicitCouponPrice == null && explicitActualPrice != null) {
+            explicitCouponPrice = firstDecimal(item, "couponPrice");
+        }
+        goods.setCouponPrice(explicitCouponPrice);
         goods.setCommissionRate(firstDecimal(item, "commission", "commissionRate"));
         java.math.BigDecimal commissionAmount = firstDecimal(item, "commissionAmount");
         if (commissionAmount == null && goods.getActualPrice() != null && goods.getCommissionRate() != null) {

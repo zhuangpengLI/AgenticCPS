@@ -15,7 +15,7 @@
   </el-form>
 </template>
 <script lang="ts" setup>
-/* eslint-disable vue/no-mutating-props */
+ 
 import { computed, onMounted } from 'vue'
 import { getPlatformLabel } from '@/api/cps/apiVendor'
 import type { PlatformCapability, PlatformOnboardingDraft } from '@/api/cps/platformOnboarding'

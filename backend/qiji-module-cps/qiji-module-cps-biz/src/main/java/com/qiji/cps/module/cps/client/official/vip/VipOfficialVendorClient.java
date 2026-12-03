@@ -93,8 +93,35 @@ public class VipOfficialVendorClient extends AbstractOfficialVendorClient {
                 CpsVendorCapability.GOODS_SEARCH,
                 CpsVendorCapability.PROMOTION_LINK,
                 CpsVendorCapability.ORDER_QUERY,
+                CpsVendorCapability.CATEGORY_META,
+                CpsVendorCapability.INITIAL_FEED,
                 CpsVendorCapability.CONNECTION_TEST
         );
+    }
+
+    @Override
+    public CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.builder()
+                .supportedSearchModes(List.of("keyword", "goods_id", "link_parse"))
+                .supportedSortOptions(List.of(
+                        CpsGoodsSelectionOption.of("0", "综合"),
+                        CpsGoodsSelectionOption.of("2", "券后价升序"),
+                        CpsGoodsSelectionOption.of("3", "券后价降序"),
+                        CpsGoodsSelectionOption.of("4", "佣金比例"),
+                        CpsGoodsSelectionOption.of("5", "折扣力度")))
+                .supportedFilterKeys(List.of("priceLowerLimit", "priceUpperLimit", "categoryId"))
+                .pageLocalFilterKeys(List.of("hasCoupon", "minCommissionRate", "minCommissionAmount", "brandOnly"))
+                .initialFeedStrategies(List.of(
+                        CpsGoodsSelectionOption.builder().value("vip_sale").label("唯品会官方特卖精选").tag("特").description("官方 goodsListV2 特卖推荐流").build()))
+                .supportsNativeInitialFeed(true)
+                .supportsVendorRanking(false)
+                .supportsHotKeywordsApi(false)
+                .supportsSuggestionsApi(false)
+                .supportsCategoriesApi(true)
+                .supportsImageSearch(false)
+                .supportsSuperSearch(false)
+                .capabilityDesc("唯品会官方 SDK 支持关键词/商品ID/链接直查、价格与排序、官方分类加载（按类目词检索），以及特卖精选推荐流")
+                .build();
     }
 
     @Override
@@ -107,6 +134,77 @@ public class VipOfficialVendorClient extends AbstractOfficialVendorClient {
                 CpsVendorConfigField.optional("apiBaseUrl", false),
                 CpsVendorConfigField.optional("timeoutMs", false)
         ));
+    }
+
+    @Override
+    public List<CpsGoodsSelectionOption> fetchCategories(CpsVendorConfig config) {
+        if (config == null || !StringUtils.hasText(config.getAppKey()) || !StringUtils.hasText(config.getAppSecret())) {
+            return Collections.emptyList();
+        }
+        try {
+            UnionGoodsV2Service goodsService = createGoodsService(config);
+            CategoryRequest req = new CategoryRequest();
+            req.setParentId(0L);
+            req.setGrade(0);
+            req.setRequestId(UUID.randomUUID().toString());
+            CategoryResponse response = goodsService.getCategorys(req);
+            List<Category> data = response != null ? response.getData() : null;
+            if (data == null || data.isEmpty()) {
+                return Collections.emptyList();
+            }
+            List<CpsGoodsSelectionOption> options = new ArrayList<>();
+            Set<String> seen = new LinkedHashSet<>();
+            for (Category item : data) {
+                if (item == null || !StringUtils.hasText(item.getName())) {
+                    continue;
+                }
+                String name = item.getName().trim();
+                if ("全部".equals(name) || !seen.add(name)) {
+                    continue;
+                }
+                // 唯品会官方 QueryGoodsRequest 仅支持 keyword 检索，因此 value 直接承载类目名称并标注 queryType=keyword
+                options.add(CpsGoodsSelectionOption.builder()
+                        .value(name)
+                        .label(name)
+                        .level(1)
+                        .queryType("keyword")
+                        .build());
+            }
+            if (!options.isEmpty()) {
+                options.add(0, CpsGoodsSelectionOption.builder()
+                        .value("0")
+                        .label("全部")
+                        .level(1)
+                        .queryType("keyword")
+                        .build());
+            }
+            return options;
+        } catch (OspException e) {
+            log.warn("[唯品会联盟官方] 拉取分类失败，将回退默认预设: returnCode={}, returnMessage={}",
+                    e.getReturnCode(), e.getReturnMessage());
+            return Collections.emptyList();
+        } catch (Exception e) {
+            log.warn("[唯品会联盟官方] 拉取分类异常，将回退默认预设: err={}", e.getMessage());
+            return Collections.emptyList();
+        }
+    }
+
+    private String resolveVipCategoryKeyword(CpsGoodsSearchRequest request) {
+        if (request == null) {
+            return null;
+        }
+        String categoryName = request.getCategoryName();
+        if (StringUtils.hasText(categoryName) && !"全部".equals(categoryName.trim())) {
+            return categoryName.trim();
+        }
+        String categoryId = request.getCategoryId();
+        if (StringUtils.hasText(categoryId)
+                && !"0".equals(categoryId.trim())
+                && !"全部".equals(categoryId.trim())
+                && !categoryId.trim().matches("^\\d+$")) {
+            return categoryId.trim();
+        }
+        return null;
     }
 
     @Override
@@ -163,17 +261,17 @@ public class VipOfficialVendorClient extends AbstractOfficialVendorClient {
                 }
             }
 
-            // 2. 判断是否属于默认检索（空或 "今日精选"）
-            boolean isDefaultSearch = !StringUtils.hasText(rawKeyword) || "今日精选".equalsIgnoreCase(rawKeyword);
+            // 2. 判断是否属于无关键词初始特卖推荐检索
+            boolean isDefaultSearch = !StringUtils.hasText(rawKeyword);
 
             List<GoodsInfo> goodsInfoList;
             Long total = null;
 
             if (isDefaultSearch) {
                 // 如果选择或传入了具体类目（且不是 '0' / '全部'），按类目关键词检索
-                String category = request.getCategoryId();
-                if (StringUtils.hasText(category) && !"0".equals(category.trim())) {
-                    QueryGoodsRequest queryReq = buildQueryGoodsRequest(category.trim(), page, pageSize, chanTag, openId, request);
+                String categoryKeyword = resolveVipCategoryKeyword(request);
+                if (StringUtils.hasText(categoryKeyword)) {
+                    QueryGoodsRequest queryReq = buildQueryGoodsRequest(categoryKeyword, page, pageSize, chanTag, openId, request);
                     GoodsInfoResponse response = hasOauth ? goodsService.queryWithOauth(queryReq) : goodsService.query(queryReq);
                     goodsInfoList = response != null ? response.getGoodsInfoList() : null;
                     if (response != null && response.getTotal() != null) {

@@ -2942,3 +2942,62 @@ SET @cps_default_member_ddl := IF(
 PREPARE cps_default_member_stmt FROM @cps_default_member_ddl;
 EXECUTE cps_default_member_stmt;
 DEALLOCATE PREPARE cps_default_member_stmt;
+
+-- ============================================================
+-- 修改时间：2026-12-03 15:46:00
+-- 目的：新增 cps_goods_search_history（商品广场搜索历史表）与 cps_platform_search_config（平台默认搜索与兜底配置表）
+-- ============================================================
+CREATE TABLE IF NOT EXISTS `cps_goods_search_history` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `user_id` bigint NOT NULL COMMENT '登录用户ID',
+  `platform_code` varchar(32) NOT NULL COMMENT '平台编码',
+  `vendor_code` varchar(32) DEFAULT NULL COMMENT '供应商编码',
+  `keyword` varchar(128) NOT NULL COMMENT '搜索关键词或标准化输入',
+  `search_mode` varchar(32) DEFAULT 'keyword' COMMENT '搜索模式（keyword/dataoke_super/dataoke_image）',
+  `search_field` varchar(32) DEFAULT 'title' COMMENT '输入识别模式（title/goods_id/link_parse）',
+  `filter_snapshot_json` varchar(1024) DEFAULT NULL COMMENT '生效筛选条件快照JSON',
+  `result_count` int DEFAULT 0 COMMENT '命中结果数',
+  `has_click_or_transfer` tinyint(1) NOT NULL DEFAULT 0 COMMENT '是否产生点击或转链（0否 1是）',
+  `search_count` int NOT NULL DEFAULT 1 COMMENT '搜索累计次数',
+  `last_search_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '最近一次搜索时间',
+  `creator` varchar(64) DEFAULT '' COMMENT '创建者',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updater` varchar(64) DEFAULT '' COMMENT '更新者',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
+  PRIMARY KEY (`id`),
+  KEY `idx_cps_gsh_user_platform_time` (`tenant_id`, `user_id`, `platform_code`, `last_search_time`),
+  KEY `idx_cps_gsh_platform_kw` (`tenant_id`, `platform_code`, `keyword`(64))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='CPS返利商品广场搜索历史表';
+
+CREATE TABLE IF NOT EXISTS `cps_platform_search_config` (
+  `id` bigint NOT NULL AUTO_INCREMENT COMMENT '主键ID',
+  `platform_code` varchar(32) NOT NULL COMMENT '平台编码',
+  `default_initial_strategy` varchar(32) NOT NULL DEFAULT 'AUTO' COMMENT '默认初始货源策略（AUTO/SELECTION_THEME/VENDOR_FEED/SEED_KEYWORD）',
+  `default_theme_code` varchar(64) DEFAULT NULL COMMENT '默认选品库主题编码',
+  `default_vendor_channel` varchar(64) DEFAULT NULL COMMENT '默认供应商频道或榜单编码',
+  `default_seed_keywords_json` varchar(512) DEFAULT NULL COMMENT '默认推荐种子关键词JSON数组',
+  `default_hot_keywords_json` varchar(1024) DEFAULT NULL COMMENT '平台默认热搜词JSON数组',
+  `default_categories_json` varchar(2048) DEFAULT NULL COMMENT '平台默认类目配置JSON数组',
+  `status` tinyint NOT NULL DEFAULT 1 COMMENT '状态（0停用 1启用）',
+  `creator` varchar(64) DEFAULT '' COMMENT '创建者',
+  `create_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  `updater` varchar(64) DEFAULT '' COMMENT '更新者',
+  `update_time` datetime NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP COMMENT '更新时间',
+  `deleted` bit(1) NOT NULL DEFAULT b'0' COMMENT '是否删除',
+  `tenant_id` bigint NOT NULL DEFAULT 0 COMMENT '租户编号',
+  PRIMARY KEY (`id`),
+  UNIQUE KEY `uk_cps_psc_tenant_platform` (`tenant_id`, `platform_code`, `deleted`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='CPS商品广场平台默认搜索与兜底配置表';
+
+
+-- ============================================================
+-- 修改时间：2026-12-03 15:45:27
+-- 目的：新增商品广场搜索历史表与平台默认搜索兜底配置表
+-- ============================================================
+INSERT INTO `system_schema_version` (`module`, `version`, `schema_update_time`, `script_source`, `description`, `status`, `tenant_id`, `deleted`, `creator`, `updater`)
+SELECT 'cps', 'v2.1.18', '2026-12-03 15:45:27', 'cps-update.sql', '新增商品广场搜索历史表与平台默认搜索兜底配置表', 'SUCCESS', 0, b'0', 'system', 'system'
+WHERE NOT EXISTS (
+  SELECT 1 FROM `system_schema_version` WHERE `module` = 'cps' AND `version` = 'v2.1.18' AND `schema_update_time` = '2026-12-03 15:45:27'
+);

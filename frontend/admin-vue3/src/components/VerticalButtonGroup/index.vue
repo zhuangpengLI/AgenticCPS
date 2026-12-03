@@ -1,6 +1,6 @@
 <template>
   <el-button-group v-bind="$attrs">
-    <slot></slot>
+    <slot />
   </el-button-group>
 </template>
 

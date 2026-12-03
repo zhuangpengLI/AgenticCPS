@@ -362,9 +362,10 @@ class CpsGoodsSquareServiceImplTest {
     }
 
     @Test
-    @DisplayName("searchGoods - 未选择平台时用今日精选做全平台聚合")
+    @DisplayName("searchGoods - 未选择平台但输入关键词时走全平台聚合且不篡改原词")
     void searchGoods_usesDefaultKeywordForAllPlatforms() {
         CpsGoodsSquareSearchReqVO reqVO = new CpsGoodsSquareSearchReqVO();
+        reqVO.setKeyword("抽纸");
         reqVO.setPageNo(1);
         reqVO.setPageSize(20);
         CpsGoodsItem item = buildGoodsItem("taobao", "goods-1");
@@ -375,7 +376,7 @@ class CpsGoodsSquareServiceImplTest {
         ArgumentCaptor<com.qiji.cps.module.cps.client.dto.CpsGoodsSearchRequest> captor =
                 ArgumentCaptor.forClass(com.qiji.cps.module.cps.client.dto.CpsGoodsSearchRequest.class);
         verify(goodsService).searchGoodsAllPlatforms(captor.capture());
-        assertEquals("今日精选", captor.getValue().getKeyword());
+        assertEquals("抽纸", captor.getValue().getKeyword());
         assertEquals(1, result.getList().size());
         assertEquals("taobao", result.getList().get(0).getPlatformCode());
     }

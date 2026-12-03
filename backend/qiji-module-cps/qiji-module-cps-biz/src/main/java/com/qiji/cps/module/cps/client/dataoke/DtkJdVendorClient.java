@@ -25,6 +25,18 @@ public class DtkJdVendorClient extends AbstractDtkVendorClient {
         return CpsPlatformCodeEnum.JD.getCode();
     }
 
+    @Override
+    public CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.builder()
+                .supportedSearchModes(List.of("keyword", "goods_id"))
+                .supportedSortOptions(List.of(CpsGoodsSelectionOption.of("0", "综合")))
+                .supportedFilterKeys(List.of("priceLowerLimit", "priceUpperLimit", "hasCoupon"))
+                .pageLocalFilterKeys(List.of("minCommissionRate", "minCommissionAmount"))
+                .supportsNativeInitialFeed(false)
+                .capabilityDesc("大淘客京东支持关键词搜索、价格与有券筛选；初始货源、热词与联想词自动适配平台配置与本地记录")
+                .build();
+    }
+
     // ==================== 商品搜索 ====================
 
     @Override

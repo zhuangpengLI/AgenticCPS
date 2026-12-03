@@ -128,11 +128,11 @@ const setVisible = () => {
           <Icon :icon="visible ? 'ep:arrow-up' : 'ep:arrow-down'" />
         </ElButton>
         <!-- add by 芋艿：补充在搜索后的按钮 -->
-        <slot name="actionMore"></slot>
+        <slot name="actionMore" />
       </div>
     </template>
     <template v-for="name in Object.keys($slots)" :key="name" #[name]>
-      <slot :name="name"></slot>
+      <slot :name="name" />
     </template>
   </Form>
 
@@ -151,7 +151,7 @@ const setVisible = () => {
         <Icon :icon="visible ? 'ep:arrow-up' : 'ep:arrow-down'" />
       </ElButton>
       <!-- add by 芋艿：补充在搜索后的按钮 -->
-      <slot name="actionMore"></slot>
+      <slot name="actionMore" />
     </div>
   </template>
 </template>

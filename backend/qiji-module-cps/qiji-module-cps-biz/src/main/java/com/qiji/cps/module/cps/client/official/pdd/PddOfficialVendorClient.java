@@ -25,6 +25,18 @@ public class PddOfficialVendorClient extends AbstractOfficialVendorClient {
     @Override
     public String getPlatformCode() { return CpsPlatformCodeEnum.PDD.getCode(); }
 
+    @Override
+    public CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.builder()
+                .supportedSearchModes(List.of("keyword"))
+                .supportedSortOptions(List.of(CpsGoodsSelectionOption.of("0", "综合")))
+                .supportedFilterKeys(Collections.emptyList())
+                .pageLocalFilterKeys(List.of("minCommissionRate", "minCommissionAmount"))
+                .supportsNativeInitialFeed(false)
+                .capabilityDesc("拼多多官方联盟当前提供基础关键词搜索；初始货源、热词、联想词与类目自动使用平台配置与本地兜底")
+                .build();
+    }
+
     @Override protected String getSearchApiPath() { return "/pdd.ddk.goods.search"; }
     @Override protected String getPromotionLinkApiPath() { return "/pdd.ddk.goods.promotion.url.generate"; }
     @Override protected String getOrderQueryApiPath() { return "/pdd.ddk.order.list.increment.get"; }

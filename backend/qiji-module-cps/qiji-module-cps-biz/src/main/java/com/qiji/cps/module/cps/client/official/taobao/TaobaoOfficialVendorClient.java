@@ -51,6 +51,29 @@ public class TaobaoOfficialVendorClient extends AbstractOfficialVendorClient imp
     }
 
     @Override
+    public CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.builder()
+                .supportedSearchModes(List.of("keyword"))
+                .supportedSortOptions(List.of(
+                        CpsGoodsSelectionOption.of("0", "综合"),
+                        CpsGoodsSelectionOption.of("1", "月热销"),
+                        CpsGoodsSelectionOption.of("2", "券后价升序"),
+                        CpsGoodsSelectionOption.of("3", "券后价降序"),
+                        CpsGoodsSelectionOption.of("4", "佣金比例")))
+                .supportedFilterKeys(List.of("priceLowerLimit", "priceUpperLimit", "hasCoupon", "categoryId", "tmallOnly"))
+                .pageLocalFilterKeys(List.of("minCommissionRate", "minCommissionAmount"))
+                .supportsNativeInitialFeed(false)
+                .supportsVendorRanking(false)
+                .supportsHotKeywordsApi(false)
+                .supportsSuggestionsApi(false)
+                .supportsCategoriesApi(false)
+                .supportsImageSearch(false)
+                .supportsSuperSearch(false)
+                .capabilityDesc("淘宝官方联盟支持关键词搜索、价格/有券/天猫/类目筛选与排序；初始货源由选品主题或默认推荐配置兜底")
+                .build();
+    }
+
+    @Override
     public CpsThirdPartyPage<CpsThirdPartyActivity> fetchActivities(CpsThirdPartyActivityRequest request,
                                                                  CpsVendorConfig config) {
         List<String> ids = request.getActivityMaterialIds() == null ? List.of()
@@ -219,17 +242,27 @@ public class TaobaoOfficialVendorClient extends AbstractOfficialVendorClient imp
         if (StringUtils.hasText(request.getCategoryId())) {
             String trimmedCategory = request.getCategoryId().trim();
             if (!"0".equals(trimmedCategory) && !"全部".equals(trimmedCategory)) {
-                String mappedCategoryKeyword = GENERIC_CATEGORY_KEYWORDS.get(trimmedCategory);
-                if (mappedCategoryKeyword != null) {
-                    if (isDefaultOrBlankKeyword(effectiveKeyword)) {
-                        effectiveKeyword = mappedCategoryKeyword;
-                    }
-                } else if (isOfficialTaobaoCatList(trimmedCategory)) {
+                if (isOfficialTaobaoCatList(trimmedCategory)) {
                     officialCat = trimmedCategory;
-                } else if (isDefaultOrBlankKeyword(effectiveKeyword)) {
-                    effectiveKeyword = trimmedCategory;
+                } else if (StringUtils.hasText(request.getCategoryName()) && !"全部".equals(request.getCategoryName().trim())) {
+                    if (isDefaultOrBlankKeyword(effectiveKeyword)) {
+                        effectiveKeyword = request.getCategoryName().trim();
+                    }
+                } else {
+                    String mappedCategoryKeyword = GENERIC_CATEGORY_KEYWORDS.get(trimmedCategory);
+                    if (mappedCategoryKeyword != null) {
+                        if (isDefaultOrBlankKeyword(effectiveKeyword)) {
+                            effectiveKeyword = mappedCategoryKeyword;
+                        }
+                    } else if (isDefaultOrBlankKeyword(effectiveKeyword)) {
+                        effectiveKeyword = trimmedCategory;
+                    }
                 }
             }
+        } else if (StringUtils.hasText(request.getCategoryName())
+                && !"全部".equals(request.getCategoryName().trim())
+                && isDefaultOrBlankKeyword(effectiveKeyword)) {
+            effectiveKeyword = request.getCategoryName().trim();
         }
         if (StringUtils.hasText(effectiveKeyword)) {
             params.put("q", effectiveKeyword.trim());

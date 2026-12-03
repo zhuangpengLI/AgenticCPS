@@ -41,4 +41,25 @@ public class CpsGoodsSquareSearchRespVO {
     @Schema(description = "回退或降级原因")
     private String fallbackReason;
 
+    @Schema(description = "数据来源类型（ACTIVE_SEARCH/SUPER_SEARCH/IMAGE_SEARCH/SELECTION_THEME/VENDOR_RANKING/VENDOR_CHANNEL/PLATFORM_DEFAULT_CONFIG/PRESET_FALLBACK）")
+    private String sourceType;
+
+    @Schema(description = "数据来源徽标文案（面向前端直接展示）")
+    private String sourceLabel;
+
+    @Schema(description = "数据来源补充说明（如种子词、频道名、降级说明）")
+    private String sourceDetail;
+
+    @Schema(description = "空态原因码（NO_MATCH/VENDOR_NOT_CONFIGURED/PERMISSION_DENIED/UPSTREAM_ERROR/KEYWORD_REQUIRED）")
+    private String emptyReasonCode;
+
+    @Schema(description = "本次真正透传或生效的筛选字段列表")
+    private List<String> appliedFilters;
+
+    @Schema(description = "因当前供应商不支持而被忽略的筛选字段列表")
+    private List<String> ignoredFilters;
+
+    @Schema(description = "本次采用当前页内过滤的字段列表")
+    private List<String> pageLocalAppliedFilters;
+
 }

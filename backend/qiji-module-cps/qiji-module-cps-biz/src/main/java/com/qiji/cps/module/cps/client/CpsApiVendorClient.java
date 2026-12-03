@@ -2,6 +2,7 @@ package com.qiji.cps.module.cps.client;
 
 import com.qiji.cps.module.cps.client.dto.*;
 
+import java.util.Collections;
 import java.util.EnumSet;
 import java.util.List;
 import java.util.Set;
@@ -62,6 +63,13 @@ public interface CpsApiVendorClient {
                 CpsVendorCapability.PROMOTION_LINK,
                 CpsVendorCapability.ORDER_QUERY,
                 CpsVendorCapability.CONNECTION_TEST);
+    }
+
+    /**
+     * Declares the exact search, sort, filter, and initial-feed capabilities supported by this vendor client.
+     */
+    default CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.basic();
     }
 
     /**
@@ -141,6 +149,20 @@ public interface CpsApiVendorClient {
     default CpsOrderPageResult queryOrderPage(CpsOrderQueryRequest request, CpsVendorConfig config) {
         throw new CpsVendorException("Explicit order pagination is not implemented for vendor "
                 + getVendorCode() + ":" + getPlatformCode());
+    }
+
+    /**
+     * 获取供应商支持的商品分类树/分类列表。
+     *
+     * <p>不支持分类加载接口的供应商应保持默认实现并在
+     * {@link #getSearchCapabilityProfile()} 中声明 {@code supportsCategoriesApi = false}，
+     * 由业务层统一回退到平台配置或默认预设。</p>
+     *
+     * @param config 供应商配置
+     * @return 分类选项列表（为空时自动回退默认分类）
+     */
+    default List<CpsGoodsSelectionOption> fetchCategories(CpsVendorConfig config) {
+        return Collections.emptyList();
     }
 
     /**

@@ -27,6 +27,23 @@ public class DtkPddVendorClient extends AbstractDtkVendorClient {
         return CpsPlatformCodeEnum.PDD.getCode();
     }
 
+    @Override
+    public CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.builder()
+                .supportedSearchModes(List.of("keyword", "goods_id"))
+                .supportedSortOptions(List.of(
+                        CpsGoodsSelectionOption.of("0", "综合"),
+                        CpsGoodsSelectionOption.of("1", "月热销"),
+                        CpsGoodsSelectionOption.of("2", "券后价升序"),
+                        CpsGoodsSelectionOption.of("3", "券后价降序"),
+                        CpsGoodsSelectionOption.of("4", "佣金比例")))
+                .supportedFilterKeys(List.of("hasCoupon"))
+                .pageLocalFilterKeys(List.of("priceLowerLimit", "priceUpperLimit", "minCommissionRate", "minCommissionAmount"))
+                .supportsNativeInitialFeed(false)
+                .capabilityDesc("大淘客拼多多支持关键词搜索、有券筛选与排序；初始货源、热词与联想词自动适配平台配置与本地记录")
+                .build();
+    }
+
     // ==================== 商品搜索 ====================
 
     @Override

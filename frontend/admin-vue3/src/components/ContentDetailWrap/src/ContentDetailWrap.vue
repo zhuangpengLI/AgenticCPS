@@ -43,14 +43,14 @@ onMounted(() => {
           </slot>
         </div>
         <div :class="[`${prefixCls}-header__right`, 'flex  pl-10px pr-10px']">
-          <slot name="right"></slot>
+          <slot name="right" />
         </div>
       </div>
     </Sticky>
     <div style="padding: var(--app-content-padding)">
       <ElCard :class="[`${prefixCls}-body`, 'mb-20px']" shadow="never">
         <div>
-          <slot></slot>
+          <slot />
         </div>
       </ElCard>
     </div>

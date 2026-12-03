@@ -111,6 +111,18 @@ public class CsjDouyinVendorClient extends AbstractApiVendorClient
     }
 
     @Override
+    public CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.builder()
+                .supportedSearchModes(List.of("keyword"))
+                .supportedSortOptions(List.of(CpsGoodsSelectionOption.of("0", "综合")))
+                .supportedFilterKeys(List.of("priceLowerLimit", "priceUpperLimit"))
+                .pageLocalFilterKeys(List.of("minCommissionRate", "minCommissionAmount"))
+                .supportsNativeInitialFeed(false)
+                .capabilityDesc("穿山甲抖音支持关键词搜索与价位筛选；初始货源、热词与联想词自动适配平台配置与本地记录")
+                .build();
+    }
+
+    @Override
     public CpsVendorConfigSchema getConfigSchema() {
         return new CpsVendorConfigSchema(List.of(
                 CpsVendorConfigField.required("appKey", true),

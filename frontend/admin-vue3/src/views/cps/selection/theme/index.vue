@@ -743,7 +743,7 @@
                   v-model="dataokeSyncForm.themeListParamsJson"
                   type="textarea"
                   :rows="4"
-                  placeholder='{"version":"v1.0.0"}'
+                  placeholder="{&quot;version&quot;:&quot;v1.0.0&quot;}"
                 />
               </el-form-item>
             </el-col>
@@ -753,7 +753,7 @@
                   v-model="dataokeSyncForm.goodsListParamsJson"
                   type="textarea"
                   :rows="4"
-                  placeholder='{"version":"v1.0.0","sortType":4}'
+                  placeholder="{&quot;version&quot;:&quot;v1.0.0&quot;,&quot;sortType&quot;:4}"
                 />
               </el-form-item>
             </el-col>

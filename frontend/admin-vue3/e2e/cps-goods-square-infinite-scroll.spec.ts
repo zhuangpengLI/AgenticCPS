@@ -144,7 +144,7 @@ test.describe('CPS Goods Square infinite scroll', () => {
           body: JSON.stringify(ok([{ value: '洗衣液', label: '洗衣液' }]))
         })
       }
-      if (path.endsWith('/search')) {
+      if (path.endsWith('/initial-feed') || path.endsWith('/search')) {
         const pageNo = url.searchParams.get('pageNo')
         const pageId = url.searchParams.get('pageId')
         const keyword = url.searchParams.get('keyword')
@@ -160,7 +160,9 @@ test.describe('CPS Goods Square infinite scroll', () => {
                 pageNo: 1,
                 pageSize: 20,
                 actualVendorCode: 'haodanku',
-                routeMode: 'AUTO'
+                routeMode: 'AUTO',
+                sourceType: 'ACTIVE_SEARCH',
+                sourceLabel: '淘宝搜索 · 好单库（自动路由）'
               })
             )
           })
@@ -180,7 +182,9 @@ test.describe('CPS Goods Square infinite scroll', () => {
                 requestedVendorCode: 'official',
                 actualVendorCode: 'haodanku',
                 routeMode: 'AUTO',
-                fallbackUsed: true
+                fallbackUsed: true,
+                sourceType: 'VENDOR_CHANNEL',
+                sourceLabel: '淘宝 · 好单库精选频道'
               })
             )
           })
@@ -199,7 +203,9 @@ test.describe('CPS Goods Square infinite scroll', () => {
                 requestedVendorCode: 'official',
                 actualVendorCode: 'haodanku',
                 routeMode: 'AUTO',
-                fallbackUsed: true
+                fallbackUsed: true,
+                sourceType: 'VENDOR_CHANNEL',
+                sourceLabel: '淘宝 · 好单库精选频道'
               })
             )
           })
@@ -235,12 +241,13 @@ test.describe('CPS Goods Square infinite scroll', () => {
     await expect(cards).toHaveCount(25)
     await expect(page.getByTestId('goods-square-load-more')).toContainText('已加载全部 25 个商品')
     expect(searchRequests).toEqual([
-      { pageNo: '1', pageId: null, keyword: '今日精选' },
-      { pageNo: '2', pageId: '21', keyword: '今日精选' }
+      { pageNo: '1', pageId: null, keyword: null },
+      { pageNo: '2', pageId: '21', keyword: null }
     ])
 
-    // Switching keyword should reset pagination cleanly to page 1 without stale pageId
-    await page.getByText('洗衣液', { exact: true }).click()
+    // Focusing search input and clicking hot keyword resets pagination cleanly to page 1 without stale pageId
+    await page.getByTestId('goods-square-search-input').click()
+    await page.getByTestId('search-popover').getByText('洗衣液', { exact: true }).click()
     await expect(cards).toHaveCount(4)
     await expect(page.getByTestId('goods-square-load-more')).toContainText('已加载全部 4 个商品')
     expect(searchRequests[2]).toEqual({ pageNo: '1', pageId: null, keyword: '洗衣液' })
@@ -282,7 +289,7 @@ test.describe('CPS Goods Square infinite scroll', () => {
           body: JSON.stringify(ok([]))
         })
       }
-      if (path.endsWith('/search')) {
+      if (path.endsWith('/initial-feed') || path.endsWith('/search')) {
         const pageNo = url.searchParams.get('pageNo')
         if (pageNo === '1') {
           return route.fulfill({
@@ -297,7 +304,9 @@ test.describe('CPS Goods Square infinite scroll', () => {
                 requestedVendorCode: 'official',
                 actualVendorCode: 'haodanku',
                 routeMode: 'AUTO',
-                fallbackUsed: true
+                fallbackUsed: true,
+                sourceType: 'VENDOR_CHANNEL',
+                sourceLabel: '淘宝 · 好单库精选频道'
               })
             )
           })
@@ -326,7 +335,8 @@ test.describe('CPS Goods Square infinite scroll', () => {
 
     const cards = page.locator('.goods-card')
     await expect(cards).toHaveCount(19)
-    await expect(page.locator('.result-summary')).toContainText('实际执行：好单库（自动回退）')
+    await expect(page.getByTestId('goods-square-source-toolbar')).toContainText('实际供应商：好单库（自动路由）')
+    await expect(page.getByTestId('goods-square-source-toolbar')).toContainText('已自动降级')
 
     await page.evaluate(() => {
       const wrap = document.querySelector('.v-layout-content-scrollbar .el-scrollbar__wrap')
@@ -339,6 +349,6 @@ test.describe('CPS Goods Square infinite scroll', () => {
     })
 
     await expect(page.getByTestId('goods-square-load-more')).toContainText('已加载全部 19 个商品')
-    await expect(page.locator('.result-summary')).toContainText('实际执行：好单库（自动回退）')
+    await expect(page.getByTestId('goods-square-source-toolbar')).toContainText('实际供应商：好单库（自动路由）')
   })
 })

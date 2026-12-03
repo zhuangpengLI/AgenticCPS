@@ -1,5 +1,6 @@
 package com.qiji.cps.module.cps.client.dataoke;
 
+import com.qiji.cps.module.cps.client.CpsVendorCapability;
 import com.qiji.cps.module.cps.client.dto.*;
 import com.qiji.cps.module.cps.client.selection.CpsSearchAssistVendorClient;
 import com.qiji.cps.module.cps.client.selection.CpsTaobaoSelectionVendorClient;
@@ -29,12 +30,71 @@ public class DtkTaobaoVendorClient extends AbstractDtkVendorClient
     private static final String SUPER_CATEGORY_PATH = "/category/get-super-category";
     private static final String HOT_KEYWORDS_PATH = "/category/get-top100";
     private static final String SEARCH_SUGGESTION_PATH = "/goods/search-suggestion";
+    private static final String SUPER_SEARCH_PATH = "/goods/list-super-goods";
     private static final String IMAGE_SEARCH_URL = "https://openapiv2.dataoke.com/open-api/goods/search-by-image";
     private static final String SEARCH_MODE_IMAGE = "dataoke_image";
+    private static final String SEARCH_MODE_SUPER = "dataoke_super";
 
     @Override
     public String getPlatformCode() {
         return CpsPlatformCodeEnum.TAOBAO.getCode();
+    }
+
+    @Override
+    public Set<CpsVendorCapability> getCapabilities() {
+        return EnumSet.of(
+                CpsVendorCapability.GOODS_SEARCH,
+                CpsVendorCapability.SUPER_SEARCH,
+                CpsVendorCapability.IMAGE_SEARCH,
+                CpsVendorCapability.CONTENT_PARSE,
+                CpsVendorCapability.PROMOTION_LINK,
+                CpsVendorCapability.COUPON_QUERY,
+                CpsVendorCapability.ORDER_QUERY,
+                CpsVendorCapability.SELECTION_LIBRARY,
+                CpsVendorCapability.SEARCH_SUGGESTION,
+                CpsVendorCapability.HOT_KEYWORDS,
+                CpsVendorCapability.VENDOR_RANKING,
+                CpsVendorCapability.CATEGORY_META,
+                CpsVendorCapability.INITIAL_FEED,
+                CpsVendorCapability.CONNECTION_TEST
+        );
+    }
+
+    @Override
+    public CpsVendorSearchCapabilityProfile getSearchCapabilityProfile() {
+        return CpsVendorSearchCapabilityProfile.builder()
+                .supportedSearchModes(List.of("keyword", "goods_id", "link_parse", SEARCH_MODE_SUPER, SEARCH_MODE_IMAGE))
+                .supportedSortOptions(List.of(
+                        CpsGoodsSelectionOption.of("0", "综合"),
+                        CpsGoodsSelectionOption.of("1", "月热销"),
+                        CpsGoodsSelectionOption.of("2", "券后价升序"),
+                        CpsGoodsSelectionOption.of("3", "券后价降序"),
+                        CpsGoodsSelectionOption.of("4", "佣金比例"),
+                        CpsGoodsSelectionOption.of("5", "领券量"),
+                        CpsGoodsSelectionOption.of("6", "最新上架")))
+                .supportedFilterKeys(List.of(
+                        "priceLowerLimit", "priceUpperLimit", "hasCoupon", "categoryId",
+                        "minCommissionRate", "minMonthSales", "couponAmountMin", "couponPriceUpperLimit",
+                        "hotRankMin", "couponExpireDays", "shopType", "goodsPerformance",
+                        "tmallOnly", "brandOnly", "haitaoOnly", "goldSellerOnly", "tchaoshiOnly",
+                        "juhuasuanOnly", "taoqianggouOnly", "inspectedGoodsOnly",
+                        "freeshipRemoteDistrict", "commercialOnly", "preSaleOnly"))
+                .pageLocalFilterKeys(List.of("minCommissionAmount"))
+                .initialFeedStrategies(List.of(
+                        CpsGoodsSelectionOption.builder().value("DAILY_EXPLOSIVE").label("大淘客爆品清单").tag("爆").description("高转化每日爆品").build(),
+                        CpsGoodsSelectionOption.builder().value("HOT_SALE_RANK").label("大淘客实时热销榜").tag("榜").description("实时热销商品排行").build(),
+                        CpsGoodsSelectionOption.builder().value("FEATURE_GOODS").label("品牌优选货盘").tag("品").description("高佣品牌严选商品").build(),
+                        CpsGoodsSelectionOption.builder().value("NINE_NINE").label("9.9包邮专区").tag("惠").description("高性价比引流爆款").build(),
+                        CpsGoodsSelectionOption.builder().value("FRIENDS_CIRCLE").label("朋友圈素材库").tag("推").description("带文案精选好货").build()))
+                .supportsNativeInitialFeed(true)
+                .supportsVendorRanking(true)
+                .supportsHotKeywordsApi(true)
+                .supportsSuggestionsApi(true)
+                .supportsCategoriesApi(true)
+                .supportsImageSearch(true)
+                .supportsSuperSearch(true)
+                .capabilityDesc("大淘客淘宝支持精准搜索、超级搜索扩召回、搜图、实时联想词、热搜榜与全量淘系高级筛选")
+                .build();
     }
 
     // ==================== 商品搜索 ====================
@@ -43,6 +103,9 @@ public class DtkTaobaoVendorClient extends AbstractDtkVendorClient
     public CpsGoodsSearchResult searchGoods(CpsGoodsSearchRequest request, CpsVendorConfig config) {
         if (SEARCH_MODE_IMAGE.equals(request.getSearchMode())) {
             return searchGoodsByImage(request, config);
+        }
+        if (SEARCH_MODE_SUPER.equals(request.getSearchMode())) {
+            return searchSuperGoods(request, config);
         }
         return super.searchGoods(request, config);
     }
@@ -58,8 +121,22 @@ public class DtkTaobaoVendorClient extends AbstractDtkVendorClient
         params.put("keyWords", request.getKeyword());
         params.put("pageId", String.valueOf(request.getPageNo()));
         params.put("pageSize", request.getPageSize());
-        if (request.getSortType() != null) {
+        if (request.getSortType() != null && request.getSortType() > 0) {
             params.put("sort", convertSortType(request.getSortType()));
+        } else if (hasText(request.getGoodsPerformance())) {
+            params.put("sort", convertGoodsPerformanceSort(request.getGoodsPerformance()));
+        } else if (request.getSortType() != null) {
+            params.put("sort", convertSortType(request.getSortType()));
+        }
+        if (hasText(request.getShopType())) {
+            switch (request.getShopType().trim().toLowerCase(Locale.ROOT)) {
+                case "tmall" -> params.put("tmall", 1);
+                case "tchaoshi" -> params.put("tchaoshi", 1);
+                case "gold" -> params.put("goldSeller", 1);
+                default -> {
+                    // taobao or default does not restrict to tmall
+                }
+            }
         }
         if (request.getPriceLowerLimit() != null) {
             params.put("priceLowerLimit", request.getPriceLowerLimit());
@@ -70,8 +147,14 @@ public class DtkTaobaoVendorClient extends AbstractDtkVendorClient
         if (request.getHasCoupon() != null) {
             params.put("hasCoupon", request.getHasCoupon());
         }
-        if (hasText(request.getCategoryId()) && !"0".equals(request.getCategoryId())) {
-            params.put("cids", request.getCategoryId());
+        if (hasText(request.getCategoryId()) && !"0".equals(request.getCategoryId().trim())) {
+            params.put("cids", request.getCategoryId().trim());
+        }
+        if (hasText(request.getSubCategoryId()) && !"0".equals(request.getSubCategoryId().trim())) {
+            String trimmedSubCid = request.getSubCategoryId().trim();
+            if (trimmedSubCid.matches("^\\d+$")) {
+                params.put("subcid", Integer.valueOf(trimmedSubCid));
+            }
         }
         if (request.getMinCommissionRate() != null) {
             params.put("commissionRateLowerLimit", request.getMinCommissionRate());
@@ -175,6 +258,79 @@ public class DtkTaobaoVendorClient extends AbstractDtkVendorClient
                 .pageNo(request.getPageNo())
                 .pageSize(request.getPageSize())
                 .build();
+    }
+
+    /**
+     * 大淘客超级搜索（大淘客商品库 + 淘宝联盟全网广度召回）.
+     */
+    private CpsGoodsSearchResult searchSuperGoods(CpsGoodsSearchRequest request, CpsVendorConfig config) {
+        Map<String, Object> params = buildSuperSearchParams(request);
+        JsonNode response = executeRequest(SUPER_SEARCH_PATH, params, config);
+        if (response == null || !isSuccessResponse(response)) {
+            log.warn("[{}:{}] 超级搜索失败: {}", getVendorCode(), getPlatformCode(), response);
+            return buildEmptyResult(request);
+        }
+        CpsGoodsSearchResult result = parseSearchResponse(response, request);
+        if (result != null && result.getList() != null) {
+            result.getList().forEach(item -> item.setSource("大淘客超级搜索"));
+        }
+        return result;
+    }
+
+    public Map<String, Object> buildSuperSearchParams(CpsGoodsSearchRequest request) {
+        Map<String, Object> params = new LinkedHashMap<>();
+        params.put("type", 0); // 0-综合结果（大淘客+联盟）
+        params.put("keyWords", firstNonBlank(request.getKeyword(), request.getCategoryName()));
+        params.put("pageId", String.valueOf(request.getPageNo() == null ? 1 : request.getPageNo()));
+        params.put("pageSize", request.getPageSize() == null ? 20 : request.getPageSize());
+        if (Boolean.TRUE.equals(request.getTmallOnly()) || "tmall".equalsIgnoreCase(request.getShopType())) {
+            params.put("tmall", 1);
+        }
+        if (Boolean.TRUE.equals(request.getHaitaoOnly())) {
+            params.put("haitao", 1);
+        }
+        if (request.getHasCoupon() != null) {
+            params.put("hasCoupon", request.getHasCoupon());
+        }
+        if (request.getSortType() != null) {
+            params.put("sort", convertSuperSearchSortType(request.getSortType()));
+        }
+        if (request.getPriceLowerLimit() != null) {
+            params.put("priceLowerLimit", request.getPriceLowerLimit());
+        }
+        if (request.getPriceUpperLimit() != null) {
+            params.put("priceUpperLimit", request.getPriceUpperLimit());
+        }
+        if (request.getMinCommissionRate() != null) {
+            params.put("commissionRateLowerLimit", request.getMinCommissionRate());
+        }
+        if (request.getMinMonthSales() != null) {
+            params.put("monthSalesLowerLimit", request.getMinMonthSales());
+        }
+        params.put("version", "v1.3.0");
+        return params;
+    }
+
+    private String convertSuperSearchSortType(Integer sortType) {
+        if (sortType == null) {
+            return "total_sales_des";
+        }
+        return switch (sortType) {
+            case 1 -> "total_sales_des";
+            case 2 -> "price_asc";
+            case 3 -> "price_des";
+            case 4 -> "tk_rate_des";
+            default -> "total_sales_des";
+        };
+    }
+
+    private String convertGoodsPerformanceSort(String goodsPerformance) {
+        return switch (goodsPerformance.trim().toLowerCase(Locale.ROOT)) {
+            case "coupon" -> "3";
+            case "new" -> "1";
+            case "daily", "two_hours", "promoter", "community" -> "2";
+            default -> "0";
+        };
     }
 
     // ==================== 推广转链 ====================
@@ -436,15 +592,20 @@ public class DtkTaobaoVendorClient extends AbstractDtkVendorClient
     }
 
     @Override
-    public CpsGoodsSelectionMeta getSelectionMeta(CpsVendorConfig config) {
+    public List<CpsGoodsSelectionOption> fetchCategories(CpsVendorConfig config) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("version", "v1.1.0");
         JsonNode response = executeRequest(SUPER_CATEGORY_PATH, params, config);
         if (response == null || !isSuccessResponse(response)) {
-            return CpsGoodsSelectionMeta.builder().metaSource(getVendorCode()).build();
+            return Collections.emptyList();
         }
+        return parseCategoryOptions(response.path("data"));
+    }
+
+    @Override
+    public CpsGoodsSelectionMeta getSelectionMeta(CpsVendorConfig config) {
         return CpsGoodsSelectionMeta.builder()
-                .categories(parseCategoryOptions(response.path("data")))
+                .categories(fetchCategories(config))
                 .metaSource(getVendorCode())
                 .build();
     }
@@ -649,14 +810,60 @@ public class DtkTaobaoVendorClient extends AbstractDtkVendorClient
         if (list == null || !list.isArray()) {
             return options;
         }
+        boolean hasAll = false;
         for (JsonNode item : list) {
             String value = firstText(item, "cid", "cids", "id");
             String label = firstText(item, "cname", "name", "label");
-            if (hasText(value) && hasText(label)) {
-                options.add(CpsGoodsSelectionOption.of(value, label));
+            if (!hasText(value) || !hasText(label)) {
+                continue;
             }
+            if ("0".equals(value.trim())) {
+                hasAll = true;
+            }
+            String imageUrl = firstText(item, "cpic", "pic", "icon", "imageUrl");
+            List<CpsGoodsSelectionOption> children = parseSubCategoryOptions(value,
+                    firstArray(item, "subcategories", "subCategories", "children", "list"));
+            options.add(CpsGoodsSelectionOption.builder()
+                    .value(value.trim())
+                    .label(label.trim())
+                    .imageUrl(imageUrl)
+                    .level(1)
+                    .queryType("cid")
+                    .children(children.isEmpty() ? null : children)
+                    .build());
+        }
+        if (!options.isEmpty() && !hasAll) {
+            options.add(0, CpsGoodsSelectionOption.builder()
+                    .value("0")
+                    .label("全部")
+                    .level(1)
+                    .queryType("cid")
+                    .build());
         }
         return options;
+    }
+
+    private List<CpsGoodsSelectionOption> parseSubCategoryOptions(String parentCid, JsonNode subList) {
+        if (subList == null || !subList.isArray()) {
+            return Collections.emptyList();
+        }
+        List<CpsGoodsSelectionOption> children = new ArrayList<>();
+        for (JsonNode sub : subList) {
+            String subVal = firstText(sub, "subcid", "cid", "id");
+            String subLabel = firstText(sub, "scname", "cname", "name", "label");
+            if (!hasText(subVal) || !hasText(subLabel)) {
+                continue;
+            }
+            children.add(CpsGoodsSelectionOption.builder()
+                    .value(subVal.trim())
+                    .label(subLabel.trim())
+                    .imageUrl(firstText(sub, "scpic", "cpic", "pic", "icon", "imageUrl"))
+                    .parentId(parentCid)
+                    .level(2)
+                    .queryType("subcid")
+                    .build());
+        }
+        return children;
     }
 
     private JsonNode firstArray(JsonNode node, String... fieldNames) {

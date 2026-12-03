@@ -72,4 +72,31 @@ public class CpsGoodsSquareMetaRespVO {
     @Schema(description = "分类是否回退到平台预设默认值")
     private Boolean usingDefaultCategories;
 
+    @Schema(description = "真实支持的搜索模式列表（keyword/goods_id/link_parse/dataoke_super/dataoke_image）")
+    private List<String> supportedSearchModes;
+
+    @Schema(description = "上游API真实透传生效的筛选字段白名单")
+    private List<String> supportedFilterKeys;
+
+    @Schema(description = "仅当前页轻量二次过滤的筛选字段列表")
+    private List<String> pageLocalFilterKeys;
+
+    @Schema(description = "当前平台/供应商可用的初始货源策略列表")
+    private List<CpsGoodsSquareMetaItemRespVO> initialFeedStrategies;
+
+    @Schema(description = "默认初始货源策略（AUTO/SELECTION_THEME/VENDOR_FEED/SEED_KEYWORD）")
+    private String defaultInitialStrategy;
+
+    @Schema(description = "是否支持上游热搜词接口")
+    private Boolean supportsHotKeywords;
+
+    @Schema(description = "是否支持广度超级搜索扩展模式")
+    private Boolean supportsSuperSearch;
+
+    @Schema(description = "联想词数据来源（vendor_api/local_derived/preset）")
+    private String suggestionsSource;
+
+    @Schema(description = "榜单/频道数据来源（vendor_api/none）")
+    private String rankingSource;
+
 }

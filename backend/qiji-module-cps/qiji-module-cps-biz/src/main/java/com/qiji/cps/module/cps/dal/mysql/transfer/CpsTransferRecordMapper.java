@@ -71,6 +71,21 @@ public interface CpsTransferRecordMapper extends BaseMapperX<CpsTransferRecordDO
                 .build());
     }
 
+    /**
+     * 查询近期转链记录的商品标题用于脱敏导购偏好聚合。
+     */
+    default List<CpsTransferRecordDO> selectRecentForPreference(String platformCode, LocalDateTime since, int limit) {
+        int safeLimit = Math.max(1, Math.min(limit, 200));
+        LambdaQueryWrapperX<CpsTransferRecordDO> wrapper = new LambdaQueryWrapperX<>();
+        wrapper.eqIfPresent(CpsTransferRecordDO::getPlatformCode, platformCode)
+                .eq(CpsTransferRecordDO::getStatus, 1)
+                .geIfPresent(CpsTransferRecordDO::getCreateTime, since);
+        wrapper.select(CpsTransferRecordDO::getPlatformCode, CpsTransferRecordDO::getItemTitle, CpsTransferRecordDO::getCreateTime)
+                .orderByDesc(CpsTransferRecordDO::getId)
+                .last("LIMIT " + safeLimit);
+        return selectList(wrapper);
+    }
+
     default List<CpsTransferRecordDO> selectValidAttributionTokenCandidates(String vendorCode,
                                                                             String platformCode,
                                                                             String attributionType,

@@ -16,7 +16,7 @@
       class="!w-240px"
       @change="emitDateRangePicker"
     />
-    <slot></slot>
+    <slot />
   </div>
 </template>
 <script lang="ts" setup>

@@ -57,7 +57,7 @@ defineExpose({
     @command="command"
     @visible-change="visibleChange"
   >
-    <slot></slot>
+    <slot />
     <template #dropdown>
       <ElDropdownMenu>
         <ElDropdownItem

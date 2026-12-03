@@ -10,7 +10,7 @@
       </div>
       <div>
         <!-- 右上：按钮 -->
-        <slot></slot>
+        <slot />
       </div>
     </div>
   </div>

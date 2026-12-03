@@ -433,6 +433,63 @@ class JdOfficialVendorClientTest {
         assertEquals("[2000] 已达接口调用上限，请0点后再试", result.getFallbackReason());
     }
 
+    @Test
+    void fetchCategories_callsOfficialCategoryGoodsGetAndReturnsLevelOneTree() {
+        CapturingClient client = new CapturingClient();
+        com.jd.open.api.sdk.response.kplunion.UnionOpenCategoryGoodsGetResponse response =
+                new com.jd.open.api.sdk.response.kplunion.UnionOpenCategoryGoodsGetResponse();
+        response.setCode("0");
+        com.jd.open.api.sdk.domain.kplunion.CategoryService.response.get.GetResult getResult =
+                new com.jd.open.api.sdk.domain.kplunion.CategoryService.response.get.GetResult();
+        getResult.setCode(200);
+        com.jd.open.api.sdk.domain.kplunion.CategoryService.response.get.CategoryResp cat =
+                new com.jd.open.api.sdk.domain.kplunion.CategoryService.response.get.CategoryResp();
+        cat.setId(670);
+        cat.setName("电脑、办公");
+        cat.setGrade(0);
+        cat.setParentId(0);
+        getResult.setData(new com.jd.open.api.sdk.domain.kplunion.CategoryService.response.get.CategoryResp[]{cat});
+        response.setGetResult(getResult);
+        client.nextResponse = response;
+
+        TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(client);
+        var categories = vendor.fetchCategories(config(Map.of()));
+
+        assertTrue(client.methods.contains("jd.union.open.category.goods.get"));
+        assertTrue(vendor.getSearchCapabilityProfile().isSupportsCategoriesApi());
+        assertTrue(vendor.getSearchCapabilityProfile().getSupportedFilterKeys().contains("categoryId"));
+        assertEquals(2, categories.size());
+        assertEquals("0", categories.get(0).getValue());
+        assertEquals("670", categories.get(1).getValue());
+        assertEquals("电脑、办公", categories.get(1).getLabel());
+        assertEquals("cid", categories.get(1).getQueryType());
+    }
+
+    @Test
+    void buildSearchParams_passesNumericCid1AndCid2ToJdGoodsQuery() {
+        TestJdOfficialVendorClient vendor = new TestJdOfficialVendorClient(new CapturingClient());
+        CpsGoodsSearchRequest req = new CpsGoodsSearchRequest();
+        req.setKeyword("笔记本");
+        req.setCategoryId("670");
+        req.setSubCategoryId("671");
+        req.setPageNo(1);
+        req.setPageSize(20);
+
+        Map<String, Object> params = vendor.buildSearchParams(req, config(Map.of()));
+        assertEquals(670L, params.get("cid1"));
+        assertEquals(671L, params.get("cid2"));
+        assertEquals("笔记本", params.get("keyword"));
+
+        // 非数字预设类目名兼容回退为 keyword
+        CpsGoodsSearchRequest presetReq = new CpsGoodsSearchRequest();
+        presetReq.setCategoryId("食品饮料");
+        presetReq.setPageNo(1);
+        presetReq.setPageSize(20);
+        Map<String, Object> presetParams = vendor.buildSearchParams(presetReq, config(Map.of()));
+        assertEquals("食品饮料", presetParams.get("keyword"));
+        org.junit.jupiter.api.Assertions.assertNull(presetParams.get("cid1"));
+    }
+
     private CpsGoodsSearchRequest request(String mode) {
         CpsGoodsSearchRequest request = new CpsGoodsSearchRequest();
         request.setSearchMode(mode);

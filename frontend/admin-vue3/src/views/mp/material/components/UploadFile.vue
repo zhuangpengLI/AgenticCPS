@@ -13,7 +13,7 @@
     <el-button type="primary" plain> 点击上传 </el-button>
     <template #tip>
       <span class="el-upload__tip" style="margin-left: 5px">
-        <slot></slot>
+        <slot />
       </span>
     </template>
   </el-upload>

@@ -158,4 +158,160 @@ class HdkTaobaoVendorClientTest {
         unknownChannelRequest.setChannelCode("unknown_channel");
         assertFalse(client.buildColumnSearchParams(unknownChannelRequest).containsKey("type"));
     }
+
+    @Test
+    @DisplayName("有关键词叠加天猫/类目筛选时必须保留关键词走 supersearch，不得丢词劫持到 column")
+    void keywordSearchWithFiltersShouldStayOnSuperSearch() throws Exception {
+        final String[] capturedPath = new String[1];
+        final Map<String, Object>[] capturedParams = new Map[1];
+        HdkTaobaoVendorClient client = new HdkTaobaoVendorClient() {
+            @Override
+            protected com.fasterxml.jackson.databind.JsonNode executeRequest(
+                    String path, Map<String, Object> params, CpsVendorConfig config) {
+                capturedPath[0] = path;
+                capturedParams[0] = params;
+                try {
+                    return OBJECT_MAPPER.readTree("""
+                            {"code": 1, "min_id": 2, "data": [{"itemid": "9988", "itemtitle": "天猫防晒霜"}]}
+                            """);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }
+        };
+        CpsVendorConfig config = CpsVendorConfig.builder().appKey("test-key").build();
+        CpsGoodsSearchRequest req = new CpsGoodsSearchRequest();
+        req.setKeyword("防晒霜");
+        req.setTmallOnly(true);
+        req.setCategoryId("4");
+        req.setHasCoupon(1);
+        req.setPageNo(1);
+        req.setPageSize(20);
+
+        CpsGoodsSearchResult result = client.searchGoods(req, config);
+
+        assertEquals("/supersearch", capturedPath[0]);
+        assertEquals("防晒霜", capturedParams[0].get("keyword"));
+        assertEquals(1, capturedParams[0].get("is_tmall"));
+        assertEquals(4, capturedParams[0].get("cid"));
+        assertEquals(1, capturedParams[0].get("is_coupon"));
+        assertEquals(1, result.getList().size());
+
+        // 无关键词时才路由到 /column 精选频道
+        CpsGoodsSearchRequest browseReq = new CpsGoodsSearchRequest();
+        browseReq.setCategoryId("4");
+        browseReq.setTmallOnly(true);
+        browseReq.setPageNo(1);
+        browseReq.setPageSize(20);
+        client.searchGoods(browseReq, config);
+        assertEquals("/column", capturedPath[0]);
+        assertEquals("B", capturedParams[0].get("shoptype"));
+    }
+
+    @Test
+    @DisplayName("fetchCategories - 完整解析好单库超级分类 general_classify 多级结构、图标与去重，且 getSelectionMeta 不再冗余调用 /column")
+    void fetchCategories_parsesGeneralClassifyTreeAndAvoidsRedundantColumnCall() throws Exception {
+        java.util.List<String> calledPaths = new java.util.ArrayList<>();
+        HdkTaobaoVendorClient client = new HdkTaobaoVendorClient() {
+            @Override
+            protected com.fasterxml.jackson.databind.JsonNode executeRequest(
+                    String path, Map<String, Object> params, CpsVendorConfig config) {
+                calledPaths.add(path);
+                try {
+                    if ("/super_classify".equals(path)) {
+                        return OBJECT_MAPPER.readTree("""
+                                {
+                                  "code": 1,
+                                  "general_classify": [
+                                    {
+                                      "cid": 1,
+                                      "main_name": "女装",
+                                      "data": [
+                                        {
+                                          "next_name": "裙装",
+                                          "info": [
+                                            {"son_name": "连衣裙", "imgurl": "https://img.hdk.com/dress.jpg"},
+                                            {"son_name": "半身裙", "imgurl": "https://img.hdk.com/skirt.jpg"},
+                                            {"son_name": "连衣裙", "imgurl": "https://img.hdk.com/dup.jpg"}
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                                """);
+                    }
+                    return OBJECT_MAPPER.readTree("{\"code\": 1, \"data\": [{\"keyword\": \"连衣裙\"}]}");
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }
+        };
+        CpsVendorConfig config = CpsVendorConfig.builder().appKey("test-key").build();
+
+        var meta = client.getSelectionMeta(config);
+
+        assertFalse(calledPaths.contains("/column"));
+        assertEquals(2, meta.getCategories().size());
+        assertEquals("0", meta.getCategories().get(0).getValue());
+        assertEquals("全部", meta.getCategories().get(0).getLabel());
+
+        var women = meta.getCategories().get(1);
+        assertEquals("1", women.getValue());
+        assertEquals("女装", women.getLabel());
+        assertEquals("https://img.hdk.com/dress.jpg", women.getImageUrl());
+        assertEquals(1, women.getLevel());
+        assertEquals("cid", women.getQueryType());
+        assertEquals(2, women.getChildren().size());
+        assertEquals("连衣裙", women.getChildren().get(0).getValue());
+        assertEquals("裙装", women.getChildren().get(0).getGroupName());
+        assertEquals("keyword", women.getChildren().get(0).getQueryType());
+    }
+
+    @Test
+    @DisplayName("parseSearchResponse & subCategoryId - 修复 fqcat 12~17 类目名映射且选子分类词时路由至 supersearch")
+    void fqcatMappingFixedAndSubCategoryRoutesToSuperSearch() throws Exception {
+        final String[] capturedPath = new String[1];
+        final Map<String, Object>[] capturedParams = new Map[1];
+        HdkTaobaoVendorClient client = new HdkTaobaoVendorClient() {
+            @Override
+            protected com.fasterxml.jackson.databind.JsonNode executeRequest(
+                    String path, Map<String, Object> params, CpsVendorConfig config) {
+                capturedPath[0] = path;
+                capturedParams[0] = params;
+                try {
+                    return OBJECT_MAPPER.readTree("""
+                            {
+                              "code": 1,
+                              "min_id": 2,
+                              "data": [
+                                {"itemid": "12", "itemtitle": "耳机", "fqcat": "12"},
+                                {"itemid": "13", "itemtitle": "电饭煲", "fqcat": "13"},
+                                {"itemid": "15", "itemtitle": "车载支架", "fqcat": "15"},
+                                {"itemid": "17", "itemtitle": "猫粮", "fqcat": "17"}
+                              ]
+                            }
+                            """);
+                } catch (Exception e) {
+                    throw new RuntimeException(e);
+                }
+            }
+        };
+
+        CpsGoodsSearchRequest subCatReq = new CpsGoodsSearchRequest();
+        subCatReq.setCategoryId("1");
+        subCatReq.setSubCategoryId("连衣裙");
+        subCatReq.setPageNo(1);
+        subCatReq.setPageSize(20);
+
+        CpsGoodsSearchResult result = client.searchGoods(subCatReq, CpsVendorConfig.builder().appKey("k").build());
+
+        assertEquals("/supersearch", capturedPath[0]);
+        assertEquals("连衣裙", capturedParams[0].get("keyword"));
+        assertEquals(1, capturedParams[0].get("cid"));
+        assertEquals("数码", result.getList().get(0).getCategoryName());
+        assertEquals("家电", result.getList().get(1).getCategoryName());
+        assertEquals("车品", result.getList().get(2).getCategoryName());
+        assertEquals("宠物", result.getList().get(3).getCategoryName());
+    }
 }
