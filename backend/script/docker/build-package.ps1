@@ -123,13 +123,56 @@ function Resolve-MallH5Dist {
     return (Join-Path $MallRoot "unpackage/dist/build/h5")
 }
 
+function Assert-BackendJavaVersion {
+    param(
+        [Parameter(Mandatory = $true)][string]$PomPath
+    )
+
+    [xml]$pom = Get-Content -LiteralPath $PomPath -Encoding UTF8
+    $requiredVersionRaw = $pom.project.properties.'java.version'
+    if (-not $requiredVersionRaw) {
+        return
+    }
+    $requiredMajor = [int]($requiredVersionRaw.ToString().Trim() -replace '[^\d].*$', '')
+
+    $javaExe = if ($env:JAVA_HOME -and (Test-Path -LiteralPath (Join-Path $env:JAVA_HOME "bin/java.exe") -PathType Leaf)) {
+        Join-Path $env:JAVA_HOME "bin/java.exe"
+    } else {
+        $cmd = Get-Command java -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+        if (-not $cmd) {
+            throw "未找到 java 可执行文件。后端 pom.xml 要求 JDK $requiredMajor+，请先配置 JAVA_HOME 与 PATH。"
+        }
+        $cmd.Source
+    }
+
+    $previousErrorAction = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $versionOutput = (& $javaExe -version 2>&1) | Out-String
+    } finally {
+        $ErrorActionPreference = $previousErrorAction
+    }
+    $match = [regex]::Match($versionOutput, 'version "(\d+)(?:\.(\d+))?')
+    if (-not $match.Success) {
+        return
+    }
+    $first = [int]$match.Groups[1].Value
+    $currentMajor = if ($first -eq 1 -and $match.Groups[2].Success) { [int]$match.Groups[2].Value } else { $first }
+    if ($currentMajor -lt $requiredMajor) {
+        $javaHomeInfo = if ($env:JAVA_HOME) { $env:JAVA_HOME } else { $javaExe }
+        throw "当前 JDK 版本过低: 检测到 JDK $currentMajor ($javaHomeInfo)，但 backend/pom.xml 要求 java.version=$requiredMajor。请将 JAVA_HOME 切换到 JDK $requiredMajor+ 后重试。"
+    }
+}
+
 # 1. 构建后端
 if ($Backend) {
     if ($SkipBuild) {
         Write-Host "[1/3] 跳过后端构建，使用已有制品 "
     } else {
         Write-Host "[1/3] 构建后端 JAR..."
-        Invoke-Checked mvn -f (Join-Path $BackendRoot "pom.xml") clean package -pl qiji-server -am -DskipTests
+        $BackendPom = Join-Path $BackendRoot "pom.xml"
+        Assert-BackendJavaVersion -PomPath $BackendPom
+        Invoke-Checked mvn -f $BackendPom clean package -pl qiji-server -am -DskipTests
     }
 }
 
@@ -209,7 +252,37 @@ if ($Mobile) {
     Write-Host "  [OK] 移动端 H5 产物已归集: $DeployMallH5Dist "
 }
 
-# 5. 校验部署目录
+function Ensure-LfLineEndings {
+    param(
+        [Parameter(Mandatory = $true)][string[]]$Paths
+    )
+
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    foreach ($filePath in $Paths) {
+        if (-not (Test-Path -LiteralPath $filePath -PathType Leaf)) {
+            continue
+        }
+        $bytes = [System.IO.File]::ReadAllBytes($filePath)
+        $hasUtf8Bom = $bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF
+        $hasCr = [Array]::IndexOf($bytes, [byte]13) -ge 0
+        if ($hasUtf8Bom -or $hasCr) {
+            $text = [System.Text.Encoding]::UTF8.GetString($bytes)
+            if ($text.Length -gt 0 -and $text[0] -eq [char]0xFEFF) {
+                $text = $text.Substring(1)
+            }
+            $normalized = $text.Replace("`r`n", "`n").Replace("`r", "`n")
+            [System.IO.File]::WriteAllText($filePath, $normalized, $utf8NoBom)
+        }
+    }
+}
+
+# 5. 规范化 Linux 脚本换行符并校验部署目录
+Ensure-LfLineEndings -Paths @(
+    (Join-Path $ScriptDir "deploy.sh"),
+    (Join-Path $ScriptDir "build-package.sh"),
+    (Join-Path $ScriptDir "docker.env")
+)
+
 if (Get-Command docker -ErrorAction SilentlyContinue) {
     & docker compose version *> $null
     if ($LASTEXITCODE -eq 0) {

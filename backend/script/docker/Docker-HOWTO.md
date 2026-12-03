@@ -236,8 +236,8 @@ $env:SHOPRO_H5_DIST = "F:\ai\AgenticCPS\frontend\mall-uniapp\unpackage\dist\buil
 
 
 ```powershell
-$env:JAVA_HOME = 'C:\Users\zhuangpengli\.jdks\ms-21.0.11'
-$env:MAVEN_HOME = 'D:\soft\IntelliJ IDEA 2025.3.3\plugins\maven\lib\maven3'
+$env:JAVA_HOME = 'C:\Users\zhuangpengli\.jdks\corretto-25.0.5'
+$env:MAVEN_HOME = 'D:\soft\IntelliJ IDEA 2025.3.3\plugins\maven-plugin\lib\maven3'
 $env:Path = "$env:JAVA_HOME\bin;$env:MAVEN_HOME\bin;$env:Path"
 $env:HBUILDERX_CLI_PATH = "D:\soft\HBuilderX\cli.exe"
 

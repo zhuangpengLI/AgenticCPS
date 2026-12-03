@@ -49,12 +49,44 @@ fi
 
 echo "==> 打包目标: 后端=${BUILD_BACKEND}, 管理前端=${BUILD_FRONTEND}, 移动端=${BUILD_MOBILE}"
 
+check_backend_java_version() {
+  local pom_path="$1"
+  local required_raw
+  required_raw="$(sed -n 's:.*<java\.version>\([^<]*\)</java\.version>.*:\1:p' "${pom_path}" | head -n 1 | tr -d '[:space:]')"
+  if [[ -z "${required_raw}" ]]; then
+    return 0
+  fi
+  local required_major="${required_raw%%[^0-9]*}"
+  local java_bin="java"
+  if [[ -n "${JAVA_HOME:-}" && -x "${JAVA_HOME}/bin/java" ]]; then
+    java_bin="${JAVA_HOME}/bin/java"
+  elif ! command -v java >/dev/null 2>&1; then
+    echo "未找到 java 可执行文件。后端 pom.xml 要求 JDK ${required_major}+，请先配置 JAVA_HOME 与 PATH。" >&2
+    exit 1
+  fi
+  local version_str current_major
+  version_str="$("${java_bin}" -version 2>&1 | sed -n 's/.*version "\([^"]*\)".*/\1/p' | head -n 1)"
+  if [[ -z "${version_str}" ]]; then
+    return 0
+  fi
+  if [[ "${version_str}" == 1.* ]]; then
+    current_major="$(echo "${version_str}" | cut -d. -f2)"
+  else
+    current_major="${version_str%%[^0-9]*}"
+  fi
+  if [[ -n "${current_major}" && "${current_major}" -lt "${required_major}" ]]; then
+    echo "当前 JDK 版本过低: 检测到 JDK ${current_major} (${JAVA_HOME:-${java_bin}})，但 backend/pom.xml 要求 java.version=${required_major}。请将 JAVA_HOME 切换到 JDK ${required_major}+ 后重试。" >&2
+    exit 1
+  fi
+}
+
 # 1. 后端构建
 if [[ "${BUILD_BACKEND}" -eq 1 ]]; then
   if [[ "${SKIP_BUILD}" -eq 1 ]]; then
     echo "[1/3] 跳过后端构建，使用已有制品"
   else
     echo "[1/3] 构建后端 JAR"
+    check_backend_java_version "${BACKEND_ROOT}/pom.xml"
     mvn -f "${BACKEND_ROOT}/pom.xml" clean package -pl qiji-server -am -DskipTests
   fi
 fi
