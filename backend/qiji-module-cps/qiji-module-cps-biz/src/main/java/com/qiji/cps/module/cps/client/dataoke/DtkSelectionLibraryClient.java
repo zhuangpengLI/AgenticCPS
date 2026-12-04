@@ -7,6 +7,7 @@ import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.qiji.cps.module.cps.client.dto.CpsGoodsSelectionOption;
 import com.qiji.cps.module.cps.client.dto.CpsThirdPartyActivity;
 import com.qiji.cps.module.cps.client.dto.CpsThirdPartyActivityRequest;
 import com.qiji.cps.module.cps.client.dto.CpsThirdPartyPage;
@@ -111,36 +112,104 @@ public class DtkSelectionLibraryClient {
 
     public List<CpsGoodsSquareGoodsRespVO> fetchThemeGoods(CpsSelectionRule rule, int pullCount,
                                                            CpsVendorConfig config) {
+        CpsThirdPartyPage<CpsGoodsSquareGoodsRespVO> page = fetchThemeGoodsPage(rule, pullCount, config);
+        List<CpsGoodsSquareGoodsRespVO> list = page == null || page.getList() == null ? List.of() : page.getList();
+        if (pullCount > 0 && list.size() > pullCount) {
+            return new ArrayList<>(list.subList(0, pullCount));
+        }
+        return list;
+    }
+
+    public CpsThirdPartyPage<CpsGoodsSquareGoodsRespVO> fetchThemeGoodsPage(CpsSelectionRule rule, int pullCount,
+                                                                            CpsVendorConfig config) {
         if (rule == null || !StringUtils.hasText(rule.getGoodsListUrl())) {
-            return List.of();
+            return CpsThirdPartyPage.<CpsGoodsSquareGoodsRespVO>builder()
+                    .list(List.of())
+                    .total(0L)
+                    .pageNo(1)
+                    .pageSize(Math.max(pullCount, 1))
+                    .build();
         }
         Map<String, Object> params = new LinkedHashMap<>();
         if (rule.getGoodsListParams() != null) {
             params.putAll(rule.getGoodsListParams());
         }
-        applyPageParams(params, rule.getGoodsListUrl(), pullCount);
+        int effectivePageSize = applyPageParams(params, rule.getGoodsListUrl(), pullCount);
+        int pageNo = resolveRequestedPageNo(params);
+        String requestedPageId = params.get("pageId") == null ? null : String.valueOf(params.get("pageId")).trim();
         JsonNode response = executeRequest(rule.getGoodsListUrl(), params, config);
         if (response == null || !isSuccessResponse(response)) {
             if (response != null) {
                 log.warn("[dataoke:selection] 拉取货盘/榜单商品失败: url={}, code={}, msg={}",
                         rule.getGoodsListUrl(), response.path("code").asText(), response.path("msg").asText());
             }
-            return List.of();
+            return CpsThirdPartyPage.<CpsGoodsSquareGoodsRespVO>builder()
+                    .list(List.of())
+                    .total(0L)
+                    .pageNo(pageNo)
+                    .pageSize(effectivePageSize)
+                    .rawPayload(toRawPayload(response))
+                    .build();
         }
-        JsonNode list = resolveListNode(response.path("data"));
+        JsonNode data = response.path("data");
+        JsonNode list = resolveListNode(data);
         List<CpsGoodsSquareGoodsRespVO> goodsList = new ArrayList<>();
+        int maxItems = Math.max(effectivePageSize, pullCount);
         if (list != null && list.isArray()) {
             for (JsonNode item : list) {
                 CpsGoodsSquareGoodsRespVO goods = parseGoods(item, rule);
                 if (goods != null) {
                     goodsList.add(goods);
                 }
-                if (goodsList.size() >= pullCount) {
+                if (maxItems > 0 && goodsList.size() >= maxItems) {
                     break;
                 }
             }
         }
-        return goodsList;
+        Long total = resolveGoodsPageTotal(data, goodsList);
+        String nextPageId = resolveGoodsNextPageId(data, goodsList, requestedPageId, pageNo, effectivePageSize, total);
+        return CpsThirdPartyPage.<CpsGoodsSquareGoodsRespVO>builder()
+                .list(goodsList)
+                .total(total)
+                .nextPageId(nextPageId)
+                .pageNo(pageNo)
+                .pageSize(effectivePageSize)
+                .rawPayload(toRawPayload(response))
+                .build();
+    }
+
+    /**
+     * 拉取大淘客官方爆品清单（接口 ID=132，/open-api/scene-pallet），用于爆品商品列表（ID=133）子场景切换。
+     */
+    public List<CpsGoodsSelectionOption> fetchScenePalletOptions(CpsVendorConfig config) {
+        if (config == null) {
+            return List.of();
+        }
+        JsonNode response = executeRequest("/open-api/scene-pallet", mapOf("version", "v1.0.0"), config);
+        if (response == null || !isSuccessResponse(response)) {
+            return List.of();
+        }
+        JsonNode list = resolveListNode(response.path("data"));
+        if (list == null || !list.isArray()) {
+            return List.of();
+        }
+        List<CpsGoodsSelectionOption> options = new ArrayList<>();
+        for (JsonNode item : list) {
+            String id = firstText(item, "id", "scenePalletId", "palletId");
+            String name = firstText(item, "name", "title");
+            if (!StringUtils.hasText(id) || !StringUtils.hasText(name)) {
+                continue;
+            }
+            options.add(CpsGoodsSelectionOption.builder()
+                    .value("SCENE_PALLET:" + id.trim())
+                    .label(name.trim())
+                    .tag("爆")
+                    .parentId("SCENE_PALLET")
+                    .level(2)
+                    .description("大淘客爆品商品列表场景")
+                    .build());
+        }
+        return options;
     }
 
     protected JsonNode executeRequest(String urlOrPath, Map<String, Object> params, CpsVendorConfig config) {
@@ -285,13 +354,13 @@ public class DtkSelectionLibraryClient {
         presets.put("DAILY_EXPLOSIVE", new DirectGoodsPreset("每日爆品推荐", "/api/goods/explosive-goods-list",
                 mapOf("version", "v1.0.0")));
         presets.put("NINE_NINE", new DirectGoodsPreset("9.9包邮精选", "/api/goods/nine/op-goods-list",
-                mapOf("version", "v1.0.0", "nineCid", -1)));
+                mapOf("version", "v3.0.0", "nineCid", -1)));
         presets.put("DDQ", new DirectGoodsPreset("咚咚抢", "/api/category/ddq-goods-list",
                 mapOf("version", "v1.0.0")));
         presets.put("RANKING", new DirectGoodsPreset("各大榜单", "/api/goods/get-ranking-list",
-                mapOf("version", "v1.0.0", "rankType", 1)));
+                mapOf("version", "v1.3.1", "rankType", 1)));
         presets.put("FRIENDS_CIRCLE", new DirectGoodsPreset("朋友圈素材", "/api/goods/friends-circle-list",
-                mapOf("version", "v1.0.0", "sort", 0)));
+                mapOf("version", "v1.3.0", "sort", 0)));
         presets.put("FEATURE_GOODS", new DirectGoodsPreset("特色货盘", "/open-api/goods/get-feature-goods",
                 mapOf("version", "v1.0.0", "pallet_type", 1)));
         presets.put("COLLECT_EXPLOSIVE", new DirectGoodsPreset("采集爆品商品列表",
@@ -401,7 +470,9 @@ public class DtkSelectionLibraryClient {
                     .divide(java.math.BigDecimal.valueOf(100), 2, java.math.RoundingMode.HALF_UP);
         }
         goods.setCommissionAmount(commissionAmount);
-        goods.setMonthSales(firstLong(item, "monthSales", "sales", "month_sales", 0L));
+        goods.setMonthSales(firstLong(item,
+                new String[]{"monthSales", "sales", "month_sales", "30daySales", "7daySales", "dailySales", "avgSales"},
+                0L));
         goods.setShopName(firstText(item, "storeName", "shopName", "sellerName"));
         goods.setItemLink(firstText(item, "goodsLink", "itemLink", "url", "urls", "link"));
         goods.setBrandName(firstText(item, "brandName", "brand"));
@@ -410,7 +481,7 @@ public class DtkSelectionLibraryClient {
         goods.setCategoryName(firstText(item, "categoryName", "cidName", "contentType"));
         goods.setCouponEndTime(firstText(item, "ticketEnd", "couponEndTime", "coupon_end_time"));
         goods.setRankTag(firstText(rule.getExternalThemeName(), rule.getVendorThemeSource()));
-        goods.setSellingPoint(firstText(item, "desc", "sellingPoint", "contentCopy", "content", "dTitle"));
+        goods.setSellingPoint(firstText(item, "label", "desc", "sellingPoint", "contentCopy", "content", "dTitle"));
         return goods;
     }
 
@@ -429,29 +500,149 @@ public class DtkSelectionLibraryClient {
         }
     }
 
-    private void applyPageParams(Map<String, Object> params, String goodsListUrl, int pullCount) {
+    private int applyPageParams(Map<String, Object> params, String goodsListUrl, int pullCount) {
         if (goodsListUrl != null && goodsListUrl.contains("group-goods")) {
             params.putIfAbsent("page", 1);
-            params.putIfAbsent("size", normalizeGroupGoodsSize(pullCount));
-            return;
+            int size = normalizeGroupGoodsSize(pullCount);
+            params.putIfAbsent("size", size);
+            return resolvePositiveInt(params.get("size"), size);
         }
         if (goodsListUrl != null && goodsListUrl.contains("activity/goods-list")) {
             params.putIfAbsent("pageId", 1);
-            params.putIfAbsent("pageSize", normalizeActivityGoodsPageSize(pullCount));
-            return;
+            int size = normalizeActivityGoodsPageSize(pullCount);
+            params.putIfAbsent("pageSize", size);
+            return resolvePositiveInt(params.get("pageSize"), size);
+        }
+        if (goodsListUrl != null && goodsListUrl.contains("get-ranking-list")) {
+            params.putIfAbsent("pageId", 1);
+            int size = normalizeRankingPageSize(pullCount);
+            params.putIfAbsent("pageSize", size);
+            return resolvePositiveInt(params.get("pageSize"), size);
+        }
+        if (goodsListUrl != null && goodsListUrl.contains("friends-circle-list")) {
+            params.putIfAbsent("pageId", 1);
+            int size = normalizeFriendsCirclePageSize(pullCount);
+            params.putIfAbsent("pageSize", size);
+            return resolvePositiveInt(params.get("pageSize"), size);
+        }
+        if (goodsListUrl != null && goodsListUrl.contains("explosive-goods-list")) {
+            params.putIfAbsent("pageId", 1);
+            int size = normalizeExplosivePageSize(pullCount);
+            params.putIfAbsent("pageSize", size);
+            return resolvePositiveInt(params.get("pageSize"), size);
         }
         if (goodsListUrl != null && isPageIdPageSizeUrl(goodsListUrl)) {
             params.putIfAbsent("pageId", 1);
-            params.putIfAbsent("pageSize", normalizeActivityGoodsPageSize(pullCount));
-            return;
+            int size = normalizeActivityGoodsPageSize(pullCount);
+            params.putIfAbsent("pageSize", size);
+            return resolvePositiveInt(params.get("pageSize"), size);
         }
         if (goodsListUrl != null && goodsListUrl.contains("get-feature-goods")) {
             params.putIfAbsent("page", 1);
-            params.putIfAbsent("size", normalizeGroupGoodsSize(pullCount));
-            return;
+            int size = normalizeGroupGoodsSize(pullCount);
+            params.putIfAbsent("size", size);
+            return resolvePositiveInt(params.get("size"), size);
         }
         params.putIfAbsent("page", 1);
-        params.putIfAbsent("page_size", normalizeDtkPageSize(pullCount));
+        int size = normalizeDtkPageSize(pullCount);
+        params.putIfAbsent("page_size", size);
+        return resolvePositiveInt(params.get("page_size"), size);
+    }
+
+    private int normalizeRankingPageSize(int pullCount) {
+        if (pullCount <= 10) {
+            return 10;
+        }
+        if (pullCount <= 20) {
+            return 20;
+        }
+        return 50;
+    }
+
+    private int normalizeFriendsCirclePageSize(int pullCount) {
+        if (pullCount <= 10) {
+            return 10;
+        }
+        if (pullCount <= 50) {
+            return 50;
+        }
+        return 100;
+    }
+
+    private int normalizeExplosivePageSize(int pullCount) {
+        if (pullCount <= 10) {
+            return 10;
+        }
+        if (pullCount <= 20) {
+            return 20;
+        }
+        if (pullCount <= 50) {
+            return 50;
+        }
+        return 100;
+    }
+
+    private Long resolveGoodsPageTotal(JsonNode data, List<CpsGoodsSquareGoodsRespVO> goodsList) {
+        if (data != null && data.isObject()) {
+            Long parsedTotal = firstLong(data, new String[]{"totalNum", "total", "totalCount", "count"}, null);
+            if (parsedTotal != null && parsedTotal >= 0) {
+                return parsedTotal;
+            }
+        }
+        return goodsList == null || goodsList.isEmpty() ? 0L : -1L;
+    }
+
+    private String resolveGoodsNextPageId(JsonNode data,
+                                          List<CpsGoodsSquareGoodsRespVO> goodsList,
+                                          String requestedPageId,
+                                          int pageNo,
+                                          int effectivePageSize,
+                                          Long total) {
+        if (data == null || !data.isObject() || goodsList == null || goodsList.isEmpty()) {
+            return null;
+        }
+        String returnedPageId = firstText(data, "pageId", "nextPageId");
+        if (!StringUtils.hasText(returnedPageId)) {
+            return null;
+        }
+        String trimmed = returnedPageId.trim();
+        if (trimmed.equals(requestedPageId)) {
+            return null;
+        }
+        if (total != null && total >= 0 && (long) pageNo * effectivePageSize >= total) {
+            if (trimmed.matches("^\\d+$") && Long.parseLong(trimmed) <= pageNo) {
+                return null;
+            }
+        }
+        return trimmed;
+    }
+
+    private int resolveRequestedPageNo(Map<String, Object> params) {
+        Object raw = params.containsKey("page") ? params.get("page") : params.get("pageId");
+        if (raw == null) {
+            return 1;
+        }
+        String text = String.valueOf(raw).trim();
+        if (text.matches("^\\d+$")) {
+            try {
+                return Math.max(1, Integer.parseInt(text));
+            } catch (NumberFormatException ignored) {
+                return 1;
+            }
+        }
+        return 1;
+    }
+
+    private int resolvePositiveInt(Object value, int fallback) {
+        if (value == null) {
+            return fallback;
+        }
+        try {
+            int parsed = Integer.parseInt(String.valueOf(value).trim());
+            return parsed > 0 ? parsed : fallback;
+        } catch (NumberFormatException ignored) {
+            return fallback;
+        }
     }
 
     private boolean isPageIdPageSizeUrl(String goodsListUrl) {

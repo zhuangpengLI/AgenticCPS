@@ -73,12 +73,44 @@
           :key="item.value"
           type="button"
           class="sq-mini-pill"
-          :class="{ 'is-active': selectedChannelCode === item.value }"
-          @click="emit('select-channel', item.value)"
+          :class="{ 'is-active': activeVendorFeedParent?.value === item.value }"
+          :title="item.description || item.label"
+          @click="handleVendorParentClick(item)"
         >
           {{ item.label }}
         </button>
       </div>
+    </div>
+
+    <!-- 供应商子榜/爆品场景行（如大淘客各大榜单 10 个子榜、爆品商品列表动态场景） -->
+    <div
+      v-if="!hasActiveKeyword && feedView === 'VENDOR_FEED' && activeVendorSubChannels.length > 0"
+      class="sq-cat-row sq-subcat-row"
+      data-testid="vendor-sub-channel-bar"
+    >
+      <span class="sq-row-label">{{ vendorSubChannelLabel }}</span>
+      <div class="sq-cat-list" :class="{ 'is-expanded': vendorSubExpanded }">
+        <button
+          v-for="sub in activeVendorSubChannels"
+          :key="sub.value"
+          type="button"
+          class="sq-cat-pill sq-subcat-pill"
+          :class="{ 'is-active': selectedChannelCode === sub.value }"
+          :title="sub.description || sub.label"
+          @click="emit('select-channel', sub.value)"
+        >
+          {{ sub.label }}
+        </button>
+      </div>
+      <el-button
+        v-if="activeVendorSubChannels.length > 12"
+        link
+        size="small"
+        type="info"
+        @click="vendorSubExpanded = !vendorSubExpanded"
+      >
+        {{ vendorSubExpanded ? '收起' : '更多' }}
+      </el-button>
     </div>
 
     <!-- 常驻精简筛选行：热门分类（单行可展开） -->
@@ -283,6 +315,38 @@ const emit = defineEmits<{
 
 const catExpanded = ref(false)
 const subCatExpanded = ref(false)
+const vendorSubExpanded = ref(false)
+
+const activeVendorFeedParent = computed<CpsGoodsSquareMetaItemVO | undefined>(() => {
+  const code = props.selectedChannelCode
+  if (!code) {
+    return props.vendorFeedItems[0]
+  }
+  return props.vendorFeedItems.find(
+    (item) => item.value === code || Boolean(item.children?.some((child) => child.value === code))
+  )
+})
+
+const activeVendorSubChannels = computed<CpsGoodsSquareMetaItemVO[]>(() => {
+  const parent = activeVendorFeedParent.value
+  return parent?.children?.length ? parent.children : []
+})
+
+const vendorSubChannelLabel = computed(() => {
+  if (activeVendorFeedParent.value?.value === 'SCENE_PALLET') {
+    return '场景'
+  }
+  return '子榜'
+})
+
+const handleVendorParentClick = (item: CpsGoodsSquareMetaItemVO) => {
+  if (item.children?.length) {
+    const alreadyInGroup = item.children.some((child) => child.value === props.selectedChannelCode)
+    emit('select-channel', alreadyInGroup && props.selectedChannelCode ? props.selectedChannelCode : item.children[0].value)
+    return
+  }
+  emit('select-channel', item.value)
+}
 
 const activeSubCategories = computed<CpsGoodsSquareMetaItemVO[]>(() => {
   if (!props.categoryId || props.categoryId === '0') {
@@ -296,6 +360,13 @@ watch(
   () => props.categoryId,
   () => {
     subCatExpanded.value = false
+  }
+)
+
+watch(
+  () => activeVendorFeedParent.value?.value,
+  () => {
+    vendorSubExpanded.value = false
   }
 )
 </script>

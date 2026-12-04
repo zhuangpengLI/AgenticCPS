@@ -6,7 +6,8 @@
         来源：{{ sourceLabel }}
       </span>
       <span class="sq-count-text">
-        共 <b>{{ total }}</b> 件
+        <template v-if="total >= 0">共 <b>{{ total }}</b> 件</template>
+        <template v-else>已加载 <b>{{ loadedCount ?? 0 }}</b> 件</template>
       </span>
       <span v-if="routeSummaryText" class="sq-route-text">{{ routeSummaryText }}</span>
       <el-tag
@@ -61,6 +62,7 @@ const props = defineProps<{
   sourceLabel: string
   sourceDetail?: string
   total: number
+  loadedCount?: number
   routeSummaryText?: string
   fallbackUsed?: boolean
   fallbackReason?: string

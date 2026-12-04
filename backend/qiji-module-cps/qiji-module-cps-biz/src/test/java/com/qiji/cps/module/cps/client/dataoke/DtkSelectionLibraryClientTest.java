@@ -528,4 +528,183 @@ class DtkSelectionLibraryClientTest {
         Map<?, ?> goodsParams = (Map<?, ?>) page.getList().get(0).getExtraFields().get("goodsListParams");
         org.junit.jupiter.api.Assertions.assertFalse(goodsParams.containsKey("PriceCid"));
     }
+
+    @Test
+    @DisplayName("fetchThemeGoodsPage - 每日爆品接口透传 totalNum 与 nextPageId 且规范 pageSize")
+    void fetchThemeGoodsPage_parsesTotalAndNextPageIdForExplosiveGoods() throws Exception {
+        JsonNode response = new ObjectMapper().readTree("""
+                {
+                  "code": 0,
+                  "data": {
+                    "totalNum": 81,
+                    "pageId": "0c77dcc68110f8ab",
+                    "list": [
+                      {
+                        "goodsId": "exp-1",
+                        "title": "每日爆品商品1",
+                        "actualPrice": 19.9,
+                        "commissionRate": 20
+                      }
+                    ]
+                  }
+                }
+                """);
+        TestDtkSelectionLibraryClient client = new TestDtkSelectionLibraryClient(response);
+        CpsSelectionRule rule = new CpsSelectionRule();
+        rule.setVendorCode("dataoke");
+        rule.setPlatforms(List.of("taobao"));
+        rule.setVendorThemeSource("DAILY_EXPLOSIVE");
+        rule.setExternalThemeName("爆品清单");
+        rule.setGoodsListUrl("/api/goods/explosive-goods-list");
+        rule.setGoodsListParams(Map.of("version", "v1.0.0", "pageId", 1));
+
+        var page = client.fetchThemeGoodsPage(rule, 20, CpsVendorConfig.builder().build());
+
+        assertEquals(20, client.requestedParams.get("pageSize"));
+        assertEquals(81L, page.getTotal());
+        assertEquals("0c77dcc68110f8ab", page.getNextPageId());
+        assertEquals(20, page.getPageSize());
+        assertEquals(1, page.getList().size());
+    }
+
+    @Test
+    @DisplayName("fetchThemeGoodsPage - 各大榜单数组响应无总数时返回 total=-1 且规范 pageSize<=50 并解析上榜理由")
+    void fetchThemeGoodsPage_returnsUnknownTotalForRankingArrayAndNormalizesPageSize() throws Exception {
+        JsonNode response = new ObjectMapper().readTree("""
+                {
+                  "code": 0,
+                  "data": [
+                    {
+                      "goodsId": "rank-9-1",
+                      "title": "必推榜商品",
+                      "actualPrice": 29.9,
+                      "couponPrice": 10,
+                      "commissionRate": 30,
+                      "ranking": 1,
+                      "label": "比去年同期降价11元",
+                      "7daySales": 12000
+                    }
+                  ]
+                }
+                """);
+        TestDtkSelectionLibraryClient client = new TestDtkSelectionLibraryClient(response);
+        CpsSelectionRule rule = new CpsSelectionRule();
+        rule.setVendorCode("dataoke");
+        rule.setPlatforms(List.of("taobao"));
+        rule.setVendorThemeSource("RANKING:9");
+        rule.setExternalThemeName("必推榜");
+        rule.setGoodsListUrl("/api/goods/get-ranking-list");
+        rule.setGoodsListParams(Map.of("version", "v1.3.1", "rankType", 9, "pageId", 1));
+
+        var page = client.fetchThemeGoodsPage(rule, 80, CpsVendorConfig.builder().build());
+
+        assertEquals(50, client.requestedParams.get("pageSize"));
+        assertEquals(-1L, page.getTotal());
+        org.junit.jupiter.api.Assertions.assertNull(page.getNextPageId());
+        assertEquals(50, page.getPageSize());
+        assertEquals(1, page.getList().size());
+        assertEquals("比去年同期降价11元", page.getList().get(0).getSellingPoint());
+        assertEquals(12000L, page.getList().get(0).getMonthSales());
+    }
+
+    @Test
+    @DisplayName("fetchThemeGoodsPage - 朋友圈素材仅支持 10/50/100，请求20自动升为50并忽略与当前页相同的pageId")
+    void fetchThemeGoodsPage_normalizesFriendsCirclePageSizeAndGuardsSamePageId() throws Exception {
+        JsonNode response = new ObjectMapper().readTree("""
+                {
+                  "code": 0,
+                  "data": {
+                    "totalNum": 8639,
+                    "pageId": "1",
+                    "list": [
+                      {
+                        "goodsId": "fc-1",
+                        "title": "朋友圈好物",
+                        "actualPrice": 9.9
+                      }
+                    ]
+                  }
+                }
+                """);
+        TestDtkSelectionLibraryClient client = new TestDtkSelectionLibraryClient(response);
+        CpsSelectionRule rule = new CpsSelectionRule();
+        rule.setVendorCode("dataoke");
+        rule.setPlatforms(List.of("taobao"));
+        rule.setVendorThemeSource("FRIENDS_CIRCLE");
+        rule.setExternalThemeName("朋友圈素材库");
+        rule.setGoodsListUrl("/api/goods/friends-circle-list");
+        rule.setGoodsListParams(Map.of("version", "v1.3.0", "pageId", 1));
+
+        var page = client.fetchThemeGoodsPage(rule, 20, CpsVendorConfig.builder().build());
+
+        assertEquals(50, client.requestedParams.get("pageSize"));
+        assertEquals(8639L, page.getTotal());
+        org.junit.jupiter.api.Assertions.assertNull(page.getNextPageId());
+        assertEquals(50, page.getPageSize());
+    }
+
+    @Test
+    @DisplayName("fetchThemeGoodsPage - 爆品商品列表 scene-pallet 使用 page/page_size(30/50/100) 并返回真实 total")
+    void fetchThemeGoodsPage_parsesScenePalletTotalAndNormalizedPageSize() throws Exception {
+        JsonNode response = new ObjectMapper().readTree("""
+                {
+                  "code": 0,
+                  "data": {
+                    "total": 982,
+                    "list": [
+                      {
+                        "sign": "sign-pallet-1",
+                        "title": "澳宝沐浴露3瓶装",
+                        "postRollPrice": 20.84,
+                        "ticketPrice": 18,
+                        "commission": 37.2,
+                        "storeName": "澳宝旗舰店"
+                      }
+                    ]
+                  }
+                }
+                """);
+        TestDtkSelectionLibraryClient client = new TestDtkSelectionLibraryClient(response);
+        CpsSelectionRule rule = new CpsSelectionRule();
+        rule.setVendorCode("dataoke");
+        rule.setPlatforms(List.of("taobao"));
+        rule.setVendorThemeSource("SCENE_PALLET:5");
+        rule.setExternalThemeName("实时爆单");
+        rule.setGoodsListUrl("/open-api/goods/scene-pallet");
+        rule.setGoodsListParams(Map.of("version", "v1.0.0", "id", 5L, "page", 2, "sortType", 4));
+
+        var page = client.fetchThemeGoodsPage(rule, 20, CpsVendorConfig.builder().build());
+
+        assertEquals(2, client.requestedParams.get("page"));
+        assertEquals(30, client.requestedParams.get("page_size"));
+        assertEquals(982L, page.getTotal());
+        assertEquals(30, page.getPageSize());
+        assertEquals(1, page.getList().size());
+        assertEquals("sign-pallet-1", page.getList().get(0).getGoodsId());
+    }
+
+    @Test
+    @DisplayName("fetchScenePalletOptions - 调用 /open-api/scene-pallet 解析爆品场景子项")
+    void fetchScenePalletOptions_parsesScenePalletList() throws Exception {
+        JsonNode response = new ObjectMapper().readTree("""
+                {
+                  "code": 0,
+                  "data": [
+                    { "id": 2, "name": "淘金币玩法" },
+                    { "id": 5, "name": "实时爆单" }
+                  ]
+                }
+                """);
+        TestDtkSelectionLibraryClient client = new TestDtkSelectionLibraryClient(response);
+
+        var options = client.fetchScenePalletOptions(CpsVendorConfig.builder().build());
+
+        assertEquals("/open-api/scene-pallet", client.requestedUrlOrPath);
+        assertEquals(2, options.size());
+        assertEquals("SCENE_PALLET:2", options.get(0).getValue());
+        assertEquals("淘金币玩法", options.get(0).getLabel());
+        assertEquals("SCENE_PALLET", options.get(0).getParentId());
+        assertEquals("SCENE_PALLET:5", options.get(1).getValue());
+        assertEquals("实时爆单", options.get(1).getLabel());
+    }
 }

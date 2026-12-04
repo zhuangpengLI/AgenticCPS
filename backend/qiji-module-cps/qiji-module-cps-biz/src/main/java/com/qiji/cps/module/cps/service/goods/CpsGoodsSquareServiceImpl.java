@@ -14,6 +14,7 @@ import com.qiji.cps.module.cps.client.dto.CpsGoodsSearchResult;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSelectionMeta;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSelectionOption;
 import com.qiji.cps.module.cps.client.dto.CpsPromotionLinkResult;
+import com.qiji.cps.module.cps.client.dto.CpsThirdPartyPage;
 import com.qiji.cps.module.cps.client.dto.CpsVendorConfig;
 import com.qiji.cps.module.cps.client.dto.CpsVendorSearchCapabilityProfile;
 import com.qiji.cps.module.cps.client.selection.CpsSearchAssistVendorClient;
@@ -55,6 +56,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 
 @Slf4j
 @Service
@@ -67,9 +69,13 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
     private static final String SEARCH_MODE_SUPER = "dataoke_super";
     private static final String LINK_STATUS_SUCCESS = "SUCCESS";
     private static final String LINK_STATUS_FAILED = "FAILED";
+    private static final long SCENE_PALLET_CACHE_TTL_MS = 10 * 60 * 1000L;
+    private static final long DEFAULT_SCENE_PALLET_ID = 5L;
 
     private static final CpsGoodsSquarePlatformPresetRegistry FALLBACK_PRESETS =
             new CpsGoodsSquarePlatformPresetRegistry();
+
+    private final Map<String, CachedScenePallets> scenePalletOptionsCache = new ConcurrentHashMap<>();
 
     @Resource
     private CpsGoodsService goodsService;
@@ -189,6 +195,12 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
                 : (!isEmpty(capability.getInitialFeedStrategies())
                         ? capability.getInitialFeedStrategies()
                         : presets.resolveActivities(effectivePlatformCode));
+        if (PLATFORM_TAOBAO.equals(effectivePlatformCode)
+                && DEFAULT_VENDOR_CODE.equals(effectiveVendorCode)
+                && vendorConfig != null
+                && !isEmpty(activities)) {
+            activities = enrichDataokeScenePalletActivities(activities, vendorConfig);
+        }
         List<CpsGoodsSelectionOption> hotKeywords = hasVendorHotKeywords
                 ? vendorHotKeywords : fallbackHot.items();
         List<CpsGoodsSelectionOption> categories = hasVendorCategories
@@ -641,15 +653,19 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
                     .build();
         }
         CpsSelectionRule rule = buildVendorGoodsRule(sourceCode, effectiveVendorCode, effectivePlatformCode);
-        List<CpsGoodsSquareGoodsRespVO> list = dtkSelectionLibraryClient.fetchThemeGoods(rule, pullCount, config);
-        if (list == null) {
-            list = Collections.emptyList();
-        }
+        CpsThirdPartyPage<CpsGoodsSquareGoodsRespVO> page = dtkSelectionLibraryClient.fetchThemeGoodsPage(rule, pullCount, config);
+        List<CpsGoodsSquareGoodsRespVO> list = page == null || page.getList() == null
+                ? Collections.emptyList() : page.getList();
+        int effectivePageSize = page != null && page.getPageSize() != null && page.getPageSize() > 0
+                ? page.getPageSize() : pullCount;
+        long total = page != null && page.getTotal() != null
+                ? page.getTotal() : (list.isEmpty() ? 0L : -1L);
         return CpsGoodsSquareSearchRespVO.builder()
                 .list(list)
-                .total((long) list.size())
+                .total(total)
+                .nextPageId(page != null ? page.getNextPageId() : null)
                 .pageNo(1)
-                .pageSize(pullCount)
+                .pageSize(effectivePageSize)
                 .requestedVendorCode(vendorCode)
                 .actualVendorCode(effectiveVendorCode)
                 .routeMode(routeMode)
@@ -1371,33 +1387,39 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
         CpsSelectionRule rule = buildVendorGoodsRule(sourceCode, effectiveVendor, platformCode);
         Map<String, Object> params = rule.getGoodsListParams();
         String goodsListUrl = rule.getGoodsListUrl();
-        if (goodsListUrl != null && (goodsListUrl.contains("get-feature-goods")
-                || goodsListUrl.contains("radar")
-                || goodsListUrl.contains("group-goods"))) {
+        if (isDataokePageNumberUrl(goodsListUrl)) {
             params.put("page", pageNo);
+        } else if (StringUtils.hasText(reqVO.getPageId())) {
+            params.put("pageId", reqVO.getPageId().trim());
         } else {
             params.put("pageId", pageNo);
         }
+        boolean nativeSorted = applyDataokeRankingSortParam(rule.getVendorThemeSource(), reqVO.getSortType(), params);
         applyDataokeRankingCategoryParam(rule.getVendorThemeSource(), reqVO.getCategoryId(), params);
 
         List<String> localFilterKeys = collectRankingLocalFilterKeys(reqVO);
         int pullCount = localFilterKeys.isEmpty() ? pageSize : Math.min(Math.max(pageSize, 50), 100);
-        List<CpsGoodsSquareGoodsRespVO> rawList = dtkSelectionLibraryClient.fetchThemeGoods(rule, pullCount, config);
-        if (rawList == null) {
-            rawList = Collections.emptyList();
+        CpsThirdPartyPage<CpsGoodsSquareGoodsRespVO> page = dtkSelectionLibraryClient.fetchThemeGoodsPage(rule, pullCount, config);
+        List<CpsGoodsSquareGoodsRespVO> rawList = page == null || page.getList() == null
+                ? Collections.emptyList() : page.getList();
+        int effectivePageSize = page != null && page.getPageSize() != null && page.getPageSize() > 0
+                ? page.getPageSize() : pageSize;
+        List<CpsGoodsSquareGoodsRespVO> processed = applyRankingLocalFiltersAndSort(
+                rawList, reqVO, localFilterKeys, !nativeSorted);
+        if (!localFilterKeys.isEmpty() && processed.size() > effectivePageSize) {
+            processed = processed.subList(0, effectivePageSize);
         }
-        List<CpsGoodsSquareGoodsRespVO> processed = applyRankingLocalFiltersAndSort(rawList, reqVO, localFilterKeys);
-        if (processed.size() > pageSize) {
-            processed = processed.subList(0, pageSize);
-        }
+        long total = resolveDataokeRankingTotal(page, rawList, processed, localFilterKeys);
+        String nextPageId = rawList.isEmpty() || page == null ? null : page.getNextPageId();
         String sourceDetail = localFilterKeys.isEmpty()
                 ? "大淘客官方榜单接口实时拉取"
                 : "大淘客官方榜单接口实时拉取（已应用当前页二次过滤：" + String.join("、", localFilterKeys) + "）";
         return CpsGoodsSquareSearchRespVO.builder()
                 .list(processed)
-                .total((long) processed.size())
+                .total(total)
+                .nextPageId(nextPageId)
                 .pageNo(pageNo)
-                .pageSize(pageSize)
+                .pageSize(effectivePageSize)
                 .requestedVendorCode(requestedVendor)
                 .actualVendorCode(effectiveVendor)
                 .routeMode(routeMode)
@@ -1410,8 +1432,64 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
                 .build();
     }
 
+    private boolean isDataokePageNumberUrl(String goodsListUrl) {
+        return goodsListUrl != null && (goodsListUrl.contains("get-feature-goods")
+                || goodsListUrl.contains("scene-pallet")
+                || goodsListUrl.contains("radar")
+                || goodsListUrl.contains("group-goods"));
+    }
+
+    private long resolveDataokeRankingTotal(CpsThirdPartyPage<CpsGoodsSquareGoodsRespVO> page,
+                                            List<CpsGoodsSquareGoodsRespVO> rawList,
+                                            List<CpsGoodsSquareGoodsRespVO> processed,
+                                            List<String> localFilterKeys) {
+        if (rawList.isEmpty()) {
+            return 0L;
+        }
+        if (page != null && page.getTotal() != null) {
+            if (page.getTotal() >= 0) {
+                return page.getTotal();
+            }
+            return -1L;
+        }
+        return processed.isEmpty() && localFilterKeys.isEmpty() ? 0L : -1L;
+    }
+
+    private boolean applyDataokeRankingSortParam(String sourceCode, Integer sortType, Map<String, Object> params) {
+        if (!StringUtils.hasText(sourceCode)) {
+            return false;
+        }
+        if (sourceCode.startsWith("SCENE_PALLET")) {
+            int mapped = sortType == null ? 4 : switch (sortType) {
+                case 1 -> 6;  // 月销量
+                case 2 -> 9;  // 券后价升序
+                case 3 -> 10; // 券后价降序
+                case 4 -> 5;  // 佣金比例
+                case 5 -> 8;  // 领券量
+                case 6 -> 1;  // 最新上架
+                default -> 4; // 综合排序
+            };
+            params.put("sortType", mapped);
+            return true;
+        }
+        if ("FRIENDS_CIRCLE".equals(sourceCode)) {
+            int mapped = sortType == null ? 0 : switch (sortType) {
+                case 1 -> 2; // 销量从高到低
+                case 2 -> 6; // 券后价从低到高
+                case 3 -> 5; // 券后价从高到低
+                case 4 -> 4; // 佣金比例从高到低
+                case 5 -> 3; // 领券量从高到低
+                case 6 -> 1; // 商品上架时间从高到低
+                default -> 0; // 综合排序
+            };
+            params.put("sort", mapped);
+            return true;
+        }
+        return false;
+    }
+
     private void applyDataokeRankingCategoryParam(String sourceCode, String categoryId, Map<String, Object> params) {
-        if (!StringUtils.hasText(categoryId)) {
+        if (!StringUtils.hasText(categoryId) || !StringUtils.hasText(sourceCode)) {
             return;
         }
         String trimmed = categoryId.trim();
@@ -1422,13 +1500,21 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
         if (cid <= 0) {
             return;
         }
+        if (isRankingSource(sourceCode)) {
+            // 大淘客各大榜单官方文档：cid 仅对 1-实时榜、2-全天榜有效
+            int rankType = resolveRankingType(sourceCode);
+            if (rankType == 1 || rankType == 2) {
+                params.put("cid", cid);
+            }
+            return;
+        }
         switch (sourceCode) {
-            case "RANKING", "HOT_SALE_RANK", "INDUSTRY_TREND_RANK", "FRIENDS_CIRCLE", "HIGH_COMMISSION" ->
+            case "FRIENDS_CIRCLE", "HIGH_COMMISSION" ->
                     params.put("cid", cid);
             case "DAILY_EXPLOSIVE", "HISTORY_LOW_PRICE", "SUPER_DISCOUNT" ->
                     params.put("cids", trimmed);
             default -> {
-                // Other Dataoke ranking endpoints (e.g. NINE_NINE uses nineCid) do not accept standard category cid
+                // Other Dataoke ranking endpoints (e.g. NINE_NINE uses nineCid, SCENE_PALLET uses id) do not accept standard category cid
             }
         }
     }
@@ -1449,7 +1535,8 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
     private List<CpsGoodsSquareGoodsRespVO> applyRankingLocalFiltersAndSort(
             List<CpsGoodsSquareGoodsRespVO> list,
             CpsGoodsSquareInitialFeedReqVO req,
-            List<String> localFilterKeys) {
+            List<String> localFilterKeys,
+            boolean applyLocalSort) {
         if (list.isEmpty()) {
             return list;
         }
@@ -1500,7 +1587,7 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
             });
         }
         Integer sortType = req.getSortType();
-        if (sortType != null && sortType > 0) {
+        if (applyLocalSort && sortType != null && sortType > 0) {
             stream = switch (sortType) {
                 case 1 -> stream.sorted(Comparator.comparing(CpsGoodsSquareGoodsRespVO::getMonthSales,
                         Comparator.nullsLast(Comparator.reverseOrder())));
@@ -1875,9 +1962,14 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
     }
 
     private String vendorGoodsUrl(String sourceCode) {
+        if (isRankingSource(sourceCode)) {
+            return "/api/goods/get-ranking-list";
+        }
+        if (isScenePalletSource(sourceCode)) {
+            return "/open-api/goods/scene-pallet";
+        }
         return switch (sourceCode) {
             case "FRIENDS_CIRCLE" -> "/api/goods/friends-circle-list";
-            case "RANKING", "HOT_SALE_RANK", "INDUSTRY_TREND_RANK" -> "/api/goods/get-ranking-list";
             case "HIGH_COMMISSION" -> "/api/goods/singlePage/list-height-commission";
             case "HISTORY_LOW_PRICE" -> "/api/goods/get-history-low-price-list";
             case "SUPER_DISCOUNT" -> "/api/goods/super-discount-goods";
@@ -1892,13 +1984,29 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
     private Map<String, Object> vendorGoodsParams(String sourceCode) {
         Map<String, Object> params = new LinkedHashMap<>();
         params.put("version", "v1.0.0");
+        if (isRankingSource(sourceCode)) {
+            params.put("version", "v1.3.1");
+            params.put("rankType", resolveRankingType(sourceCode));
+            return params;
+        }
+        if (isScenePalletSource(sourceCode)) {
+            params.put("version", "v1.0.0");
+            params.put("id", resolveScenePalletId(sourceCode));
+            params.put("sortType", 4);
+            return params;
+        }
         switch (sourceCode) {
-            case "FRIENDS_CIRCLE", "HISTORY_LOW_PRICE", "SUPER_DISCOUNT" -> params.put("sort", 0);
+            case "FRIENDS_CIRCLE" -> {
+                params.put("version", "v1.3.0");
+                params.put("sort", 0);
+            }
+            case "HISTORY_LOW_PRICE", "SUPER_DISCOUNT" -> params.put("sort", 0);
             case "HIGH_COMMISSION" -> params.put("sort", 3);
-            case "RANKING", "HOT_SALE_RANK" -> params.put("rankType", 1);
-            case "INDUSTRY_TREND_RANK" -> params.put("rankType", 2);
             case "TIP_OFF" -> params.put("platform", 0);
-            case "NINE_NINE" -> params.put("nineCid", -1);
+            case "NINE_NINE" -> {
+                params.put("version", "v3.0.0");
+                params.put("nineCid", -1);
+            }
             case "FEATURE_GOODS" -> params.put("pallet_type", 1);
             default -> {
                 // 每日爆品推荐等接口不再硬编码 PriceCid，返回全价格区间商品
@@ -1908,16 +2016,131 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
     }
 
     private String vendorGoodsTitle(String sourceCode) {
+        if (isRankingSource(sourceCode)) {
+            return switch (resolveRankingType(sourceCode)) {
+                case 1, 8 -> "实时榜";
+                case 2 -> "全天榜";
+                case 3 -> "热推榜";
+                case 7 -> "综合热搜榜";
+                case 9 -> "必推榜";
+                case 11 -> "昨日热销榜";
+                case 12 -> "7日热销榜";
+                case 13 -> "30日热销榜";
+                case 14 -> "去年同期热销榜";
+                case 15 -> "低价高佣榜";
+                default -> "商品热销榜";
+            };
+        }
+        if (isScenePalletSource(sourceCode)) {
+            return "爆品商品列表";
+        }
         return switch (sourceCode) {
             case "FRIENDS_CIRCLE" -> "朋友圈素材库";
-            case "RANKING", "HOT_SALE_RANK" -> "商品热销榜";
-            case "INDUSTRY_TREND_RANK" -> "行业趋势榜";
             case "TIP_OFF" -> "线报中心";
             case "NINE_NINE" -> "9.9包邮专区";
             case "EXPLOSIVE_RADAR" -> "爆品雷达";
             case "FEATURE_GOODS" -> "品牌优选";
             default -> "爆品清单";
         };
+    }
+
+    private boolean isRankingSource(String sourceCode) {
+        if (!StringUtils.hasText(sourceCode)) {
+            return false;
+        }
+        return "RANKING".equals(sourceCode)
+                || "HOT_SALE_RANK".equals(sourceCode)
+                || "INDUSTRY_TREND_RANK".equals(sourceCode)
+                || "ALL_DAY_RANK".equals(sourceCode)
+                || sourceCode.startsWith("RANKING:");
+    }
+
+    private int resolveRankingType(String sourceCode) {
+        if ("INDUSTRY_TREND_RANK".equals(sourceCode) || "ALL_DAY_RANK".equals(sourceCode)) {
+            return 2;
+        }
+        if (sourceCode != null && sourceCode.startsWith("RANKING:")) {
+            String raw = sourceCode.substring("RANKING:".length()).trim();
+            if (raw.matches("^\\d+$")) {
+                int parsed = Integer.parseInt(raw);
+                if (parsed > 0) {
+                    return parsed;
+                }
+            }
+        }
+        return 1;
+    }
+
+    private boolean isScenePalletSource(String sourceCode) {
+        return StringUtils.hasText(sourceCode)
+                && ("SCENE_PALLET".equals(sourceCode) || sourceCode.startsWith("SCENE_PALLET:"));
+    }
+
+    private long resolveScenePalletId(String sourceCode) {
+        if (sourceCode != null && sourceCode.startsWith("SCENE_PALLET:")) {
+            String raw = sourceCode.substring("SCENE_PALLET:".length()).trim();
+            if (raw.matches("^\\d+$")) {
+                long parsed = Long.parseLong(raw);
+                if (parsed > 0) {
+                    return parsed;
+                }
+            }
+        }
+        return DEFAULT_SCENE_PALLET_ID;
+    }
+
+    private List<CpsGoodsSelectionOption> enrichDataokeScenePalletActivities(
+            List<CpsGoodsSelectionOption> activities, CpsVendorConfig vendorConfig) {
+        List<CpsGoodsSelectionOption> dynamicPallets = loadDataokeScenePalletOptionsCached(vendorConfig);
+        if (isEmpty(dynamicPallets)) {
+            return activities;
+        }
+        List<CpsGoodsSelectionOption> enriched = new ArrayList<>(activities.size());
+        for (CpsGoodsSelectionOption opt : activities) {
+            if ("SCENE_PALLET".equals(opt.getValue())) {
+                enriched.add(CpsGoodsSelectionOption.builder()
+                        .value(opt.getValue())
+                        .label(opt.getLabel())
+                        .tag(opt.getTag())
+                        .imageUrl(opt.getImageUrl())
+                        .description(opt.getDescription())
+                        .parentId(opt.getParentId())
+                        .level(opt.getLevel())
+                        .queryType(opt.getQueryType())
+                        .groupName(opt.getGroupName())
+                        .children(dynamicPallets)
+                        .build());
+            } else {
+                enriched.add(opt);
+            }
+        }
+        return enriched;
+    }
+
+    private List<CpsGoodsSelectionOption> loadDataokeScenePalletOptionsCached(CpsVendorConfig vendorConfig) {
+        if (dtkSelectionLibraryClient == null || vendorConfig == null) {
+            return Collections.emptyList();
+        }
+        String cacheKey = StringUtils.hasText(vendorConfig.getAppKey()) ? vendorConfig.getAppKey().trim() : "default";
+        long now = System.currentTimeMillis();
+        CachedScenePallets cached = scenePalletOptionsCache.get(cacheKey);
+        if (cached != null && cached.expiresAt() > now) {
+            return cached.items();
+        }
+        try {
+            List<CpsGoodsSelectionOption> fetched = dtkSelectionLibraryClient.fetchScenePalletOptions(vendorConfig);
+            if (!isEmpty(fetched)) {
+                List<CpsGoodsSelectionOption> immutable = List.copyOf(fetched);
+                scenePalletOptionsCache.put(cacheKey, new CachedScenePallets(immutable, now + SCENE_PALLET_CACHE_TTL_MS));
+                return immutable;
+            }
+        } catch (Exception e) {
+            log.debug("[goods-square] 拉取大淘客爆品清单失败，使用默认爆品场景兜底: err={}", e.getMessage());
+        }
+        return Collections.emptyList();
+    }
+
+    private record CachedScenePallets(List<CpsGoodsSelectionOption> items, long expiresAt) {
     }
 
     private String haodankuChannelTitle(String channelCode) {

@@ -100,6 +100,7 @@
       :source-label="resolvedSourceLabel"
       :source-detail="lastSearchMeta?.sourceDetail"
       :total="total"
+      :loaded-count="goodsList.length"
       :route-summary-text="routeExecutionSummaryText"
       :fallback-used="lastSearchMeta?.fallbackUsed"
       :fallback-reason="lastSearchMeta?.fallbackReason"
@@ -645,6 +646,9 @@ const fetchCurrentPage = async (append: boolean) => {
 
     if (seq !== requestSeq) return
     const incoming = resp?.list || []
+    const effectivePageSize =
+      resp?.pageSize && resp.pageSize > 0 ? resp.pageSize : queryParams.pageSize || 20
+    const hasKnownTotal = typeof resp?.total === 'number' && resp.total >= 0
     if (append) {
       if (incoming.length === 0) {
         hasMore.value = false
@@ -653,15 +657,16 @@ const fetchCurrentPage = async (append: boolean) => {
       const prevCount = goodsList.value.length
       goodsList.value = dedupeGoods([...goodsList.value, ...incoming])
       const addedCount = goodsList.value.length - prevCount
-      total.value = Math.max(resp.total || 0, goodsList.value.length)
+      total.value = hasKnownTotal ? Math.max(resp.total, goodsList.value.length) : -1
       nextPageId.value = resp.nextPageId
       hasMore.value =
         addedCount > 0 &&
         (Boolean(resp.nextPageId) ||
-          (incoming.length >= queryParams.pageSize && goodsList.value.length < (resp.total || Infinity)))
+          (incoming.length >= effectivePageSize &&
+            (!hasKnownTotal || goodsList.value.length < resp.total)))
     } else {
       goodsList.value = dedupeGoods(incoming)
-      total.value = resp?.total ?? goodsList.value.length
+      total.value = hasKnownTotal ? resp.total : (resp?.total ?? goodsList.value.length)
       nextPageId.value = resp?.nextPageId
       lastSearchMeta.value = {
         platformCode: queryParams.platformCode,
@@ -679,8 +684,8 @@ const fetchCurrentPage = async (append: boolean) => {
       hasMore.value =
         goodsList.value.length > 0 &&
         (Boolean(resp?.nextPageId) ||
-          (incoming.length >= queryParams.pageSize &&
-            (resp?.total === undefined || resp.total < 0 || goodsList.value.length < resp.total)))
+          (incoming.length >= effectivePageSize &&
+            (!hasKnownTotal || goodsList.value.length < resp.total)))
     }
   } catch (err: any) {
     if (seq !== requestSeq) return
@@ -821,6 +826,11 @@ const handlePlatformChange = async (platformCode: string) => {
   void loadAiRecommendations()
 }
 
+const resolveDefaultVendorChannelCode = (item?: CpsGoodsSquareMetaItemVO) => {
+  if (!item) return undefined
+  return item.children?.length ? item.children[0].value : item.value
+}
+
 const handleVendorChange = async (vendorCode?: string) => {
   const seq = ++requestSeq
   queryParams.vendorCode = vendorCode
@@ -834,7 +844,7 @@ const handleVendorChange = async (vendorCode?: string) => {
   if (seq !== requestSeq) return
   if (feedView.value === 'VENDOR_FEED') {
     if (vendorFeedItems.value.length > 0) {
-      selectedChannelCode.value = vendorFeedItems.value[0].value
+      selectedChannelCode.value = resolveDefaultVendorChannelCode(vendorFeedItems.value[0])
     } else {
       feedView.value = 'AUTO'
     }
@@ -1019,7 +1029,7 @@ const handleFeedViewChange = (view: 'AUTO' | 'SELECTION_THEME' | 'VENDOR_FEED') 
     selectedThemeCode.value = goodsSquareThemeOptions.value[0].value
   }
   if (view === 'VENDOR_FEED' && !selectedChannelCode.value && vendorFeedItems.value.length > 0) {
-    selectedChannelCode.value = vendorFeedItems.value[0].value
+    selectedChannelCode.value = resolveDefaultVendorChannelCode(vendorFeedItems.value[0])
   }
   void fetchCurrentPage(false)
 }

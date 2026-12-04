@@ -82,7 +82,30 @@ public class DtkTaobaoVendorClient extends AbstractDtkVendorClient
                 .pageLocalFilterKeys(List.of("minCommissionAmount"))
                 .initialFeedStrategies(List.of(
                         CpsGoodsSelectionOption.builder().value("DAILY_EXPLOSIVE").label("大淘客爆品清单").tag("爆").description("高转化每日爆品").build(),
-                        CpsGoodsSelectionOption.builder().value("HOT_SALE_RANK").label("大淘客实时热销榜").tag("榜").description("实时热销商品排行").build(),
+                        CpsGoodsSelectionOption.builder().value("HOT_SALE_RANK").label("各大榜单").tag("榜").description("大淘客官方实时/全天/必推/周期热销榜")
+                                .children(List.of(
+                                        CpsGoodsSelectionOption.builder().value("RANKING:1").label("实时榜").tag("榜").parentId("HOT_SALE_RANK").level(2).description("实时热销排行（支持分类）").build(),
+                                        CpsGoodsSelectionOption.builder().value("RANKING:2").label("全天榜").tag("榜").parentId("HOT_SALE_RANK").level(2).description("全天热销排行（支持分类）").build(),
+                                        CpsGoodsSelectionOption.builder().value("RANKING:3").label("热推榜").tag("推").parentId("HOT_SALE_RANK").level(2).description("达人热推排行").build(),
+                                        CpsGoodsSelectionOption.builder().value("RANKING:7").label("综合热搜榜").tag("搜").parentId("HOT_SALE_RANK").level(2).description("综合热搜商品排行").build(),
+                                        CpsGoodsSelectionOption.builder().value("RANKING:9").label("必推榜").tag("必").parentId("HOT_SALE_RANK").level(2).description("高转化必推商品（带推荐理由）").build(),
+                                        CpsGoodsSelectionOption.builder().value("RANKING:11").label("昨日热销榜").tag("热").parentId("HOT_SALE_RANK").level(2).description("昨日销量排行").build(),
+                                        CpsGoodsSelectionOption.builder().value("RANKING:12").label("7日热销榜").tag("热").parentId("HOT_SALE_RANK").level(2).description("近7日销量排行").build(),
+                                        CpsGoodsSelectionOption.builder().value("RANKING:13").label("30日热销榜").tag("热").parentId("HOT_SALE_RANK").level(2).description("近30日销量排行").build(),
+                                        CpsGoodsSelectionOption.builder().value("RANKING:14").label("去年同期热销榜").tag("季").parentId("HOT_SALE_RANK").level(2).description("去年同期季节爆款").build(),
+                                        CpsGoodsSelectionOption.builder().value("RANKING:15").label("低价高佣榜").tag("佣").parentId("HOT_SALE_RANK").level(2).description("低价高佣优选商品").build()))
+                                .build(),
+                        CpsGoodsSelectionOption.builder().value("SCENE_PALLET").label("爆品商品列表").tag("爆").description("大淘客官方场景爆品货盘")
+                                .children(List.of(
+                                        CpsGoodsSelectionOption.builder().value("SCENE_PALLET:5").label("实时爆单").tag("爆").parentId("SCENE_PALLET").level(2).build(),
+                                        CpsGoodsSelectionOption.builder().value("SCENE_PALLET:2").label("淘金币玩法").tag("爆").parentId("SCENE_PALLET").level(2).build(),
+                                        CpsGoodsSelectionOption.builder().value("SCENE_PALLET:3").label("红包签到").tag("爆").parentId("SCENE_PALLET").level(2).build(),
+                                        CpsGoodsSelectionOption.builder().value("SCENE_PALLET:4").label("首单礼金").tag("爆").parentId("SCENE_PALLET").level(2).build(),
+                                        CpsGoodsSelectionOption.builder().value("SCENE_PALLET:6").label("大牛都在推").tag("爆").parentId("SCENE_PALLET").level(2).build(),
+                                        CpsGoodsSelectionOption.builder().value("SCENE_PALLET:7").label("社群疯抢").tag("爆").parentId("SCENE_PALLET").level(2).build(),
+                                        CpsGoodsSelectionOption.builder().value("SCENE_PALLET:17").label("国家补贴").tag("爆").parentId("SCENE_PALLET").level(2).build(),
+                                        CpsGoodsSelectionOption.builder().value("SCENE_PALLET:19").label("好价精选").tag("爆").parentId("SCENE_PALLET").level(2).build()))
+                                .build(),
                         CpsGoodsSelectionOption.builder().value("FEATURE_GOODS").label("品牌优选货盘").tag("品").description("高佣品牌严选商品").build(),
                         CpsGoodsSelectionOption.builder().value("NINE_NINE").label("9.9包邮专区").tag("惠").description("高性价比引流爆款").build(),
                         CpsGoodsSelectionOption.builder().value("FRIENDS_CIRCLE").label("朋友圈素材库").tag("推").description("带文案精选好货").build()))

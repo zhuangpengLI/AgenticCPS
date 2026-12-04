@@ -6,6 +6,8 @@ import com.qiji.cps.module.cps.client.dataoke.DtkTaobaoVendorClient;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsItem;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSearchRequest;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSearchResult;
+import com.qiji.cps.module.cps.client.dto.CpsGoodsSelectionOption;
+import com.qiji.cps.module.cps.client.dto.CpsThirdPartyPage;
 import com.qiji.cps.module.cps.client.dto.CpsVendorConfig;
 import com.qiji.cps.module.cps.client.haodanku.HdkTaobaoVendorClient;
 import com.qiji.cps.module.cps.client.official.pdd.PddOfficialVendorClient;
@@ -232,8 +234,13 @@ class CpsGoodsSquareInitialFeedAndFallbackTest {
         item.setCouponPrice(new BigDecimal("10.00"));
         item.setCommissionRate(new BigDecimal("25.00"));
         item.setMonthSales(5000L);
-        when(dtkSelectionLibraryClient.fetchThemeGoods(any(CpsSelectionRule.class), eq(20), eq(config)))
-                .thenReturn(List.of(item));
+        when(dtkSelectionLibraryClient.fetchThemeGoodsPage(any(CpsSelectionRule.class), eq(20), eq(config)))
+                .thenReturn(CpsThirdPartyPage.<CpsGoodsSquareGoodsRespVO>builder()
+                        .list(List.of(item))
+                        .total(-1L)
+                        .pageNo(1)
+                        .pageSize(20)
+                        .build());
 
         CpsGoodsSquareInitialFeedReqVO req = new CpsGoodsSquareInitialFeedReqVO();
         req.setPlatformCode("taobao");
@@ -248,12 +255,14 @@ class CpsGoodsSquareInitialFeedAndFallbackTest {
         var resp = service.getInitialFeed(req);
 
         ArgumentCaptor<CpsSelectionRule> ruleCaptor = ArgumentCaptor.forClass(CpsSelectionRule.class);
-        verify(dtkSelectionLibraryClient).fetchThemeGoods(ruleCaptor.capture(), eq(20), eq(config));
+        verify(dtkSelectionLibraryClient).fetchThemeGoodsPage(ruleCaptor.capture(), eq(20), eq(config));
         assertEquals("/api/goods/get-ranking-list", ruleCaptor.getValue().getGoodsListUrl());
+        assertEquals("v1.3.1", ruleCaptor.getValue().getGoodsListParams().get("version"));
         assertEquals(1, ruleCaptor.getValue().getGoodsListParams().get("rankType"));
         assertEquals(1, ruleCaptor.getValue().getGoodsListParams().get("pageId"));
         assertEquals("VENDOR_RANKING", resp.getSourceType());
-        assertEquals("淘宝 · 大淘客商品热销榜", resp.getSourceLabel());
+        assertEquals("淘宝 · 大淘客实时榜", resp.getSourceLabel());
+        assertEquals(-1L, resp.getTotal());
         assertEquals(1, resp.getList().size());
         assertEquals("dtk-rank-1", resp.getList().get(0).getGoodsId());
     }
@@ -287,8 +296,13 @@ class CpsGoodsSquareInitialFeedAndFallbackTest {
         midSales.setCouponPrice(new BigDecimal("3.00"));
         midSales.setMonthSales(3000L);
 
-        when(dtkSelectionLibraryClient.fetchThemeGoods(any(CpsSelectionRule.class), eq(50), eq(config)))
-                .thenReturn(List.of(lowSales, midSales, highSales));
+        when(dtkSelectionLibraryClient.fetchThemeGoodsPage(any(CpsSelectionRule.class), eq(50), eq(config)))
+                .thenReturn(CpsThirdPartyPage.<CpsGoodsSquareGoodsRespVO>builder()
+                        .list(List.of(lowSales, midSales, highSales))
+                        .total(-1L)
+                        .pageNo(2)
+                        .pageSize(50)
+                        .build());
 
         CpsGoodsSquareInitialFeedReqVO req = new CpsGoodsSquareInitialFeedReqVO();
         req.setPlatformCode("taobao");
@@ -304,7 +318,7 @@ class CpsGoodsSquareInitialFeedAndFallbackTest {
         var resp = service.getInitialFeed(req);
 
         ArgumentCaptor<CpsSelectionRule> ruleCaptor = ArgumentCaptor.forClass(CpsSelectionRule.class);
-        verify(dtkSelectionLibraryClient).fetchThemeGoods(ruleCaptor.capture(), eq(50), eq(config));
+        verify(dtkSelectionLibraryClient).fetchThemeGoodsPage(ruleCaptor.capture(), eq(50), eq(config));
         assertEquals(2, ruleCaptor.getValue().getGoodsListParams().get("pageId"));
         assertEquals(11, ruleCaptor.getValue().getGoodsListParams().get("cid"));
         assertEquals(2, resp.getList().size());
@@ -407,8 +421,14 @@ class CpsGoodsSquareInitialFeedAndFallbackTest {
         item.setGoodsId("dtk-exp-1");
         item.setPlatformCode("taobao");
         item.setTitle("高价全区间爆品");
-        when(dtkSelectionLibraryClient.fetchThemeGoods(any(CpsSelectionRule.class), eq(20), eq(config)))
-                .thenReturn(List.of(item));
+        when(dtkSelectionLibraryClient.fetchThemeGoodsPage(any(CpsSelectionRule.class), eq(20), eq(config)))
+                .thenReturn(CpsThirdPartyPage.<CpsGoodsSquareGoodsRespVO>builder()
+                        .list(List.of(item))
+                        .total(81L)
+                        .nextPageId("cursor-page-2")
+                        .pageNo(1)
+                        .pageSize(20)
+                        .build());
 
         CpsGoodsSquareInitialFeedReqVO req = new CpsGoodsSquareInitialFeedReqVO();
         req.setPlatformCode("taobao");
@@ -421,11 +441,126 @@ class CpsGoodsSquareInitialFeedAndFallbackTest {
         var resp = service.getInitialFeed(req);
 
         ArgumentCaptor<CpsSelectionRule> ruleCaptor = ArgumentCaptor.forClass(CpsSelectionRule.class);
-        verify(dtkSelectionLibraryClient).fetchThemeGoods(ruleCaptor.capture(), eq(20), eq(config));
+        verify(dtkSelectionLibraryClient).fetchThemeGoodsPage(ruleCaptor.capture(), eq(20), eq(config));
         assertEquals("/api/goods/explosive-goods-list", ruleCaptor.getValue().getGoodsListUrl());
         assertFalse(ruleCaptor.getValue().getGoodsListParams().containsKey("PriceCid"));
         assertEquals("VENDOR_RANKING", resp.getSourceType());
+        assertEquals(81L, resp.getTotal());
+        assertEquals("cursor-page-2", resp.getNextPageId());
         assertEquals(1, resp.getList().size());
+    }
+
+    @Test
+    @DisplayName("getInitialFeed - 翻页携带游标 pageId 时透传给大淘客并支持各大榜单任意 rankType（非实时/全天不传 cid）")
+    void getInitialFeed_forwardsPageIdCursorAndSupportsAllRankingTypes() {
+        CpsVendorConfig config = CpsVendorConfig.builder().appKey("k").appSecret("s").build();
+        when(platformClientFactory.getVendorConfig("dataoke", "taobao")).thenReturn(config);
+        CpsGoodsSquareGoodsRespVO item = new CpsGoodsSquareGoodsRespVO();
+        item.setGoodsId("dtk-rank-9");
+        item.setPlatformCode("taobao");
+        item.setTitle("必推榜商品");
+        when(dtkSelectionLibraryClient.fetchThemeGoodsPage(any(CpsSelectionRule.class), eq(20), eq(config)))
+                .thenReturn(CpsThirdPartyPage.<CpsGoodsSquareGoodsRespVO>builder()
+                        .list(List.of(item))
+                        .total(-1L)
+                        .pageNo(2)
+                        .pageSize(20)
+                        .build());
+
+        CpsGoodsSquareInitialFeedReqVO req = new CpsGoodsSquareInitialFeedReqVO();
+        req.setPlatformCode("taobao");
+        req.setVendorCode("dataoke");
+        req.setFeedStrategy("VENDOR_FEED");
+        req.setChannelCode("RANKING:9");
+        req.setCategoryId("6");
+        req.setPageNo(2);
+        req.setPageId("2");
+        req.setPageSize(20);
+
+        var resp = service.getInitialFeed(req);
+
+        ArgumentCaptor<CpsSelectionRule> ruleCaptor = ArgumentCaptor.forClass(CpsSelectionRule.class);
+        verify(dtkSelectionLibraryClient).fetchThemeGoodsPage(ruleCaptor.capture(), eq(20), eq(config));
+        assertEquals("/api/goods/get-ranking-list", ruleCaptor.getValue().getGoodsListUrl());
+        assertEquals("v1.3.1", ruleCaptor.getValue().getGoodsListParams().get("version"));
+        assertEquals(9, ruleCaptor.getValue().getGoodsListParams().get("rankType"));
+        assertEquals("2", ruleCaptor.getValue().getGoodsListParams().get("pageId"));
+        assertFalse(ruleCaptor.getValue().getGoodsListParams().containsKey("cid"));
+        assertEquals("淘宝 · 大淘客必推榜", resp.getSourceLabel());
+        assertEquals(-1L, resp.getTotal());
+    }
+
+    @Test
+    @DisplayName("getInitialFeed - 适配大淘客爆品商品列表 SCENE_PALLET:<id>（page/page_size/sortType 与真实 total）")
+    void getInitialFeed_supportsDataokeScenePalletWithPaginationAndNativeSort() {
+        CpsVendorConfig config = CpsVendorConfig.builder().appKey("k").appSecret("s").build();
+        when(platformClientFactory.getVendorConfig("dataoke", "taobao")).thenReturn(config);
+        CpsGoodsSquareGoodsRespVO item = new CpsGoodsSquareGoodsRespVO();
+        item.setGoodsId("pallet-sign-1");
+        item.setPlatformCode("taobao");
+        item.setTitle("实时爆单沐浴露");
+        when(dtkSelectionLibraryClient.fetchThemeGoodsPage(any(CpsSelectionRule.class), eq(20), eq(config)))
+                .thenReturn(CpsThirdPartyPage.<CpsGoodsSquareGoodsRespVO>builder()
+                        .list(List.of(item))
+                        .total(982L)
+                        .pageNo(2)
+                        .pageSize(30)
+                        .build());
+
+        CpsGoodsSquareInitialFeedReqVO req = new CpsGoodsSquareInitialFeedReqVO();
+        req.setPlatformCode("taobao");
+        req.setVendorCode("dataoke");
+        req.setFeedStrategy("VENDOR_FEED");
+        req.setChannelCode("SCENE_PALLET:5");
+        req.setSortType(1); // 月销量 -> scene-pallet sortType=6
+        req.setPageNo(2);
+        req.setPageSize(20);
+
+        var resp = service.getInitialFeed(req);
+
+        ArgumentCaptor<CpsSelectionRule> ruleCaptor = ArgumentCaptor.forClass(CpsSelectionRule.class);
+        verify(dtkSelectionLibraryClient).fetchThemeGoodsPage(ruleCaptor.capture(), eq(20), eq(config));
+        assertEquals("/open-api/goods/scene-pallet", ruleCaptor.getValue().getGoodsListUrl());
+        assertEquals(5L, ruleCaptor.getValue().getGoodsListParams().get("id"));
+        assertEquals(2, ruleCaptor.getValue().getGoodsListParams().get("page"));
+        assertEquals(6, ruleCaptor.getValue().getGoodsListParams().get("sortType"));
+        assertEquals(982L, resp.getTotal());
+        assertEquals(30, resp.getPageSize());
+        assertEquals("VENDOR_RANKING", resp.getSourceType());
+    }
+
+    @Test
+    @DisplayName("getMeta - 大淘客供应商榜单包含各大榜单全部子榜与动态拉取的爆品商品列表场景")
+    void getMeta_includesDataokeAllRankingsAndDynamicScenePalletChildren() {
+        CpsVendorConfig config = CpsVendorConfig.builder().appKey("k").appSecret("s").build();
+        DtkTaobaoVendorClient dtkClient = new DtkTaobaoVendorClient() {
+            @Override
+            public List<CpsGoodsSelectionOption> fetchCategories(CpsVendorConfig cfg) {
+                return List.of(CpsGoodsSelectionOption.of("0", "全部"));
+            }
+        };
+        when(platformClientFactory.getVendorClient("dataoke", "taobao")).thenReturn(dtkClient);
+        when(platformClientFactory.getVendorConfig("dataoke", "taobao")).thenReturn(config);
+        when(dtkSelectionLibraryClient.fetchScenePalletOptions(config)).thenReturn(List.of(
+                CpsGoodsSelectionOption.builder().value("SCENE_PALLET:2").label("淘金币玩法").parentId("SCENE_PALLET").level(2).build(),
+                CpsGoodsSelectionOption.builder().value("SCENE_PALLET:5").label("实时爆单").parentId("SCENE_PALLET").level(2).build()
+        ));
+
+        var meta = service.getMeta("taobao", "dataoke");
+
+        var rankingGroup = meta.getActivities().stream()
+                .filter(a -> "HOT_SALE_RANK".equals(a.getValue()))
+                .findFirst().orElseThrow();
+        assertTrue(rankingGroup.getChildren() != null && rankingGroup.getChildren().size() >= 10);
+        assertTrue(rankingGroup.getChildren().stream().anyMatch(c -> "RANKING:9".equals(c.getValue())));
+        assertTrue(rankingGroup.getChildren().stream().anyMatch(c -> "RANKING:15".equals(c.getValue())));
+
+        var scenePalletGroup = meta.getActivities().stream()
+                .filter(a -> "SCENE_PALLET".equals(a.getValue()))
+                .findFirst().orElseThrow();
+        assertEquals(2, scenePalletGroup.getChildren().size());
+        assertEquals("SCENE_PALLET:2", scenePalletGroup.getChildren().get(0).getValue());
+        assertEquals("淘金币玩法", scenePalletGroup.getChildren().get(0).getLabel());
     }
 
 }

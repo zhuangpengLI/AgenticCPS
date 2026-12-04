@@ -5,6 +5,7 @@ import com.qiji.cps.module.cps.client.dto.CpsGoodsSelectionMeta;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSelectionOption;
 import com.qiji.cps.module.cps.client.dto.CpsGoodsSearchResult;
 import com.qiji.cps.module.cps.client.dto.CpsPromotionLinkResult;
+import com.qiji.cps.module.cps.client.dto.CpsThirdPartyPage;
 import com.qiji.cps.module.cps.client.dto.CpsVendorConfig;
 import com.qiji.cps.module.cps.client.dataoke.DtkSelectionLibraryClient;
 import com.qiji.cps.module.cps.client.selection.CpsTaobaoSelectionVendorClient;
@@ -216,35 +217,52 @@ class CpsGoodsSquareServiceImplTest {
     }
 
     @Test
-    @DisplayName("getVendorGoods - 朋友圈素材应复用大淘客 friends-circle-list 清单")
+    @DisplayName("getVendorGoods - 朋友圈素材应复用大淘客 friends-circle-list 清单并透传分页信息")
     void getVendorGoods_usesDataokeFriendsCircleList() {
         CpsVendorConfig config = CpsVendorConfig.builder().build();
         when(platformClientFactory.getVendorConfig("dataoke", "taobao")).thenReturn(config);
-        when(dtkSelectionLibraryClient.fetchThemeGoods(any(), eq(20), eq(config))).thenReturn(List.of(buildSquareGoods("goods-1")));
+        when(dtkSelectionLibraryClient.fetchThemeGoodsPage(any(), eq(20), eq(config))).thenReturn(
+                CpsThirdPartyPage.<CpsGoodsSquareGoodsRespVO>builder()
+                        .list(List.of(buildSquareGoods("goods-1")))
+                        .total(8639L)
+                        .nextPageId("fc-next-cursor")
+                        .pageNo(1)
+                        .pageSize(50)
+                        .build());
 
         var result = service.getVendorGoods("FRIENDS_CIRCLE", "taobao", "dataoke", 20);
 
         ArgumentCaptor<CpsSelectionRule> captor = ArgumentCaptor.forClass(CpsSelectionRule.class);
-        verify(dtkSelectionLibraryClient).fetchThemeGoods(captor.capture(), eq(20), eq(config));
+        verify(dtkSelectionLibraryClient).fetchThemeGoodsPage(captor.capture(), eq(20), eq(config));
         assertEquals("/api/goods/friends-circle-list", captor.getValue().getGoodsListUrl());
+        assertEquals("v1.3.0", captor.getValue().getGoodsListParams().get("version"));
         assertEquals(0, captor.getValue().getGoodsListParams().get("sort"));
+        assertEquals(8639L, result.getTotal());
+        assertEquals("fc-next-cursor", result.getNextPageId());
         assertEquals("dataoke:FRIENDS_CIRCLE", result.getList().get(0).getSource());
     }
 
     @Test
-    @DisplayName("getVendorGoods - 爆品榜单应复用大淘客 ranking-list 清单")
+    @DisplayName("getVendorGoods - 爆品榜单应复用大淘客 ranking-list v1.3.1 清单并在无总数时返回 -1")
     void getVendorGoods_usesDataokeRankingList() {
         CpsVendorConfig config = CpsVendorConfig.builder().build();
         when(platformClientFactory.getVendorConfig("dataoke", "taobao")).thenReturn(config);
-        when(dtkSelectionLibraryClient.fetchThemeGoods(any(), eq(30), eq(config))).thenReturn(List.of(buildSquareGoods("rank-1")));
+        when(dtkSelectionLibraryClient.fetchThemeGoodsPage(any(), eq(30), eq(config))).thenReturn(
+                CpsThirdPartyPage.<CpsGoodsSquareGoodsRespVO>builder()
+                        .list(List.of(buildSquareGoods("rank-1")))
+                        .total(-1L)
+                        .pageNo(1)
+                        .pageSize(50)
+                        .build());
 
         var result = service.getVendorGoods("RANKING", "taobao", "dataoke", 30);
 
         ArgumentCaptor<CpsSelectionRule> captor = ArgumentCaptor.forClass(CpsSelectionRule.class);
-        verify(dtkSelectionLibraryClient).fetchThemeGoods(captor.capture(), eq(30), eq(config));
+        verify(dtkSelectionLibraryClient).fetchThemeGoodsPage(captor.capture(), eq(30), eq(config));
         assertEquals("/api/goods/get-ranking-list", captor.getValue().getGoodsListUrl());
+        assertEquals("v1.3.1", captor.getValue().getGoodsListParams().get("version"));
         assertEquals(1, captor.getValue().getGoodsListParams().get("rankType"));
-        assertEquals(1L, result.getTotal());
+        assertEquals(-1L, result.getTotal());
     }
 
     @Test
