@@ -1,7 +1,7 @@
 <template>
   <el-card v-if="result" shadow="never" class="mt-12px">
     <template #header>检查结果</template>
-    <el-alert :type="result.success ? 'success' : 'error'" :title="result.success ? '检查成功' : '检查失败'" show-icon />
+    <el-alert :type="alertType" :title="alertTitle" show-icon />
     <el-table v-if="result.items?.length" :data="result.items" class="mt-12px" size="small">
       <el-table-column prop="section" label="供应商 / 检测能力" min-width="160" />
       <el-table-column label="成功或失败" min-width="110"><template #default="{ row }">{{ isItemPassed(row.code) ? '成功' : '失败' }}</template></el-table-column>
@@ -15,11 +15,35 @@
   </el-card>
 </template>
 <script lang="ts" setup>
+import { computed } from 'vue'
 import type { OnboardingCheckResult } from '@/api/cps/platformOnboarding'
 
 const props = defineProps<{ result?: OnboardingCheckResult }>()
 
 const isItemPassed = (code?: string) => code === 'VENDOR_CONNECTION_OK'
+
+const isPartialSuccess = computed(() => {
+  if (props.result?.success !== true || !props.result.items?.length) {
+    return false
+  }
+  const hasPassed = props.result.items.some((item) => isItemPassed(item.code))
+  const hasFailed = props.result.items.some((item) => !isItemPassed(item.code))
+  return hasPassed && hasFailed
+})
+
+const alertType = computed(() => {
+  if (!props.result?.success) {
+    return 'error'
+  }
+  return isPartialSuccess.value ? 'warning' : 'success'
+})
+
+const alertTitle = computed(() => {
+  if (!props.result?.success) {
+    return '检查失败'
+  }
+  return isPartialSuccess.value ? '部分供应商连接成功，可继续发布并启用' : '检查成功'
+})
 
 const suggestionText = (code?: string) => {
   if (props.result?.success === true && isItemPassed(code)) {

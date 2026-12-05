@@ -860,6 +860,27 @@ class CpsGoodsSquareServiceImplTest {
         @Override public boolean testConnection(CpsVendorConfig config) { return true; }
     }
 
+    @Test
+    @DisplayName("classifyEmptyReason - 淘宝官方 IP 白名单拦截与推广位异常应归类为 UPSTREAM_ERROR")
+    void classifyEmptyReason_classifiesIpWhitelistAndAdzoneAsUpstreamError() {
+        String whitelistReason = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                service, "classifyEmptyReason",
+                "淘宝官方接口被 IP 白名单拦截（当前出口 IP: 223.74.98.44），请在淘宝联盟开放平台应用管理中将其加入白名单",
+                "taobao", "official");
+        String adzoneReason = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                service, "classifyEmptyReason",
+                "淘宝官方推广位无效或不属于当前 AppKey，请填写该应用所属账号的 PID/adzoneId",
+                "taobao", "official");
+        String permissionReason = org.springframework.test.util.ReflectionTestUtils.invokeMethod(
+                service, "classifyEmptyReason",
+                "淘宝官方应用缺少搜索接口权限，请在淘宝联盟开放平台申请对应权限",
+                "taobao", "official");
+
+        assertEquals("UPSTREAM_ERROR", whitelistReason);
+        assertEquals("UPSTREAM_ERROR", adzoneReason);
+        assertEquals("PERMISSION_DENIED", permissionReason);
+    }
+
     private static class TestSearchAssistVendorClient implements CpsApiVendorClient, CpsSearchAssistVendorClient {
 
         private Integer hotKeywordType;

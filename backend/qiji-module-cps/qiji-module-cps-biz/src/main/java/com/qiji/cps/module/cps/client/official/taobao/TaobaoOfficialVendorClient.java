@@ -9,6 +9,7 @@ import com.qiji.cps.module.cps.client.CpsVendorException;
 import com.qiji.cps.module.cps.client.common.AbstractOfficialVendorClient;
 import com.qiji.cps.module.cps.client.dto.*;
 import com.qiji.cps.module.cps.client.official.eleme.TaobaoTopSigner;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
@@ -24,18 +25,24 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 /**
  * 淘宝联盟官方搜索和指定会场同步。淘口令生成不能代替带归因的转链。
  */
+@Slf4j
 @Component
 public class TaobaoOfficialVendorClient extends AbstractOfficialVendorClient implements CpsThirdPartyActivityVendorClient {
+    public static final String UPSTREAM_CODE_IP_WHITELIST_LIMIT = "TOP_IP_WHITELIST_LIMIT";
     private static final String SEARCH_API = "/taobao.tbk.dg.material.optional.upgrade";
     private static final String RESPONSE_KEY = "tbk_dg_material_optional_upgrade_response";
     private static final String DEFAULT_GATEWAY = "https://eco.taobao.com/router/rest";
     private static final String ACTIVITY_API = "/taobao.tbk.activity.info.get";
+    private static final Pattern SOURCE_IP_PATTERN = Pattern.compile("(?i)source\\s+ip\\s+([0-9a-fA-F:.]{3,45})");
     private static final Set<String> FATAL_ACTIVITY_ERROR_CODES = Set.of(
-            "4", "11", "TOP_CREDENTIALS_REQUIRED", "TOP_GATEWAY_INVALID", "TOP_CONFIG_INVALID", "TOP_INTERRUPTED");
+            "4", "11", UPSTREAM_CODE_IP_WHITELIST_LIMIT,
+            "TOP_CREDENTIALS_REQUIRED", "TOP_GATEWAY_INVALID", "TOP_CONFIG_INVALID", "TOP_INTERRUPTED");
     private static final int MAX_WARNING_SAMPLE_IDS = 3;
     private HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(5)).build();
 
@@ -432,9 +439,15 @@ public class TaobaoOfficialVendorClient extends AbstractOfficialVendorClient imp
             JsonNode root = objectMapper.readTree(response.body());
             if (root != null && root.has("error_response")) {
                 JsonNode error = root.path("error_response");
-                String code = "4".equals(error.path("sub_code").asText()) ? "4"
-                        : error.path("code").asInt() == 11 ? "11" : "TOP_REJECTED";
-                throw upstreamFailure(code);
+                int topCode = error.path("code").asInt(-1);
+                String subCode = text(error, "sub_code");
+                String requestId = text(error, "request_id");
+                String code = classifyTopErrorCode(topCode, subCode);
+                String sourceIp = UPSTREAM_CODE_IP_WHITELIST_LIMIT.equals(code)
+                        ? extractSourceIp(text(error, "sub_msg")) : null;
+                log.warn("[official:taobao] TOP 接口调用被拒绝: method={}, code={}, subCode={}, sourceIp={}, requestId={}",
+                        path.substring(1), topCode, subCode, sourceIp, requestId);
+                throw upstreamFailure(code, sourceIp);
             }
             return root;
         } catch (InterruptedException exception) {
@@ -448,9 +461,70 @@ public class TaobaoOfficialVendorClient extends AbstractOfficialVendorClient imp
         }
     }
 
+    private String classifyTopErrorCode(int topCode, String subCode) {
+        if ("4".equals(subCode)) {
+            return "4";
+        }
+        if (isIpWhitelistError(topCode, subCode)) {
+            return UPSTREAM_CODE_IP_WHITELIST_LIMIT;
+        }
+        return topCode == 11 ? "11" : "TOP_REJECTED";
+    }
+
+    private boolean isIpWhitelistError(int topCode, String subCode) {
+        if (!StringUtils.hasText(subCode)) {
+            return false;
+        }
+        String normalized = subCode.trim().toLowerCase(Locale.ROOT);
+        return "isv.permission-ip-whitelist-limit".equals(normalized)
+                || (topCode == 11 && (normalized.contains("ip-whitelist") || normalized.contains("ip_whitelist")));
+    }
+
+    private String extractSourceIp(String subMsg) {
+        if (!StringUtils.hasText(subMsg)) {
+            return null;
+        }
+        Matcher matcher = SOURCE_IP_PATTERN.matcher(subMsg);
+        if (!matcher.find()) {
+            return null;
+        }
+        String candidate = matcher.group(1);
+        return isValidIpLiteral(candidate) ? candidate : null;
+    }
+
+    private boolean isValidIpLiteral(String candidate) {
+        if (!StringUtils.hasText(candidate)) {
+            return false;
+        }
+        if (candidate.contains(".")) {
+            String[] parts = candidate.split("\\.");
+            if (parts.length != 4) {
+                return false;
+            }
+            for (String part : parts) {
+                if (!part.matches("[0-9]{1,3}")) {
+                    return false;
+                }
+                int octet = Integer.parseInt(part);
+                if (octet < 0 || octet > 255) {
+                    return false;
+                }
+            }
+            return true;
+        }
+        return candidate.contains(":") && candidate.matches("[0-9a-fA-F:]{3,45}");
+    }
+
     private CpsVendorException upstreamFailure(String code) {
+        return upstreamFailure(code, null);
+    }
+
+    private CpsVendorException upstreamFailure(String code, String sourceIp) {
         String message = switch (code) {
             case "4" -> "淘宝官方推广位无效或不属于当前 AppKey，请填写该应用所属账号的 PID/adzoneId";
+            case UPSTREAM_CODE_IP_WHITELIST_LIMIT -> StringUtils.hasText(sourceIp)
+                    ? "淘宝官方接口被 IP 白名单拦截（当前出口 IP: " + sourceIp + "），请在淘宝联盟开放平台应用管理中将其加入白名单"
+                    : "淘宝官方接口被 IP 白名单拦截，请在淘宝联盟开放平台应用管理中将当前服务器出口 IP 加入白名单";
             case "11" -> "淘宝官方应用缺少搜索接口权限，请在淘宝联盟开放平台申请对应权限";
             case "TOP_CREDENTIALS_REQUIRED" -> "淘宝官方配置缺少 AppKey 或 AppSecret";
             case "TOP_GATEWAY_INVALID" -> "淘宝官方网关地址应为 https://eco.taobao.com/router/rest";

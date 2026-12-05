@@ -23,6 +23,7 @@ import com.qiji.cps.module.cps.client.dto.CpsThirdPartyActivityRequest;
 import com.qiji.cps.module.cps.client.dto.CpsThirdPartyPage;
 import com.qiji.cps.module.cps.client.dto.CpsVendorConfig;
 import com.qiji.cps.module.cps.client.jutuike.JutuikeUnionVendorClient;
+import com.qiji.cps.module.cps.client.zhetaoke.activity.ZtkActivityVendorClient;
 import com.qiji.cps.module.cps.dal.dataobject.activity.CpsRebateActivityDO;
 import com.qiji.cps.module.cps.dal.mysql.activity.CpsRebateActivityMapper;
 import com.qiji.cps.module.cps.enums.CpsPlatformCodeEnum;
@@ -86,6 +87,9 @@ public class CpsRebateActivitySyncServiceImpl {
     private TaobaoOfficialVendorClient taobaoOfficialVendorClient;
 
     @Resource
+    private ZtkActivityVendorClient ztkActivityVendorClient;
+
+    @Resource
     private CpsPlatformClientFactory platformClientFactory;
 
     @Resource
@@ -119,8 +123,7 @@ public class CpsRebateActivitySyncServiceImpl {
             result.setSkippedCount(1);
             return result;
         }
-        CpsVendorConfig config = platformClientFactory.getVendorConfig(vendorClient.getVendorCode(),
-                vendorClient.getPlatformCode());
+        CpsVendorConfig config = resolveActivityVendorConfig(vendorClient, request.getPlatformCode());
         if (config == null && requiresVendorConfig(vendorClient)) {
             result.setSkippedCount(1);
             if (vendorClient instanceof TaobaoOfficialVendorClient) {
@@ -377,6 +380,12 @@ public class CpsRebateActivitySyncServiceImpl {
             mergeResult(aggregate, syncThirdPartyActivities(request.toBuilder()
                     .vendorCode(CpsVendorCodeEnum.CSJ.getCode())
                     .platformCode(CpsPlatformCodeEnum.DOUYIN.getCode())
+                    .build()));
+        }
+        if (ztkActivityVendorClient != null) {
+            mergeResult(aggregate, syncThirdPartyActivities(request.toBuilder()
+                    .vendorCode(CpsVendorCodeEnum.ZHETAOKE.getCode())
+                    .platformCode(targetPlatform)
                     .build()));
         }
         return aggregate;
@@ -707,6 +716,9 @@ public class CpsRebateActivitySyncServiceImpl {
         if (CpsVendorCodeEnum.JUTUIKE.getCode().equalsIgnoreCase(normalizedVendorCode)) {
             return jutuikeUnionVendorClient;
         }
+        if (CpsVendorCodeEnum.ZHETAOKE.getCode().equalsIgnoreCase(normalizedVendorCode)) {
+            return ztkActivityVendorClient;
+        }
         if (CpsVendorCodeEnum.OFFICIAL.getCode().equalsIgnoreCase(normalizedVendorCode)) {
             if (CpsPlatformCodeEnum.TAOBAO.getCode().equalsIgnoreCase(platformCode)) {
                 return taobaoOfficialVendorClient;
@@ -744,9 +756,39 @@ public class CpsRebateActivitySyncServiceImpl {
         return truncate(cleaned, REBATE_DESC_MAX_LENGTH);
     }
 
+    private CpsVendorConfig resolveActivityVendorConfig(CpsThirdPartyActivityVendorClient vendorClient,
+                                                        String requestedPlatformCode) {
+        if (vendorClient instanceof ZtkActivityVendorClient) {
+            if (StringUtils.hasText(requestedPlatformCode)
+                    && !"all".equalsIgnoreCase(requestedPlatformCode)
+                    && !"hot".equalsIgnoreCase(requestedPlatformCode)) {
+                CpsVendorConfig specific = platformClientFactory.getVendorConfig(
+                        CpsVendorCodeEnum.ZHETAOKE.getCode(), requestedPlatformCode.trim().toLowerCase(Locale.ROOT));
+                if (specific != null) {
+                    return specific;
+                }
+            }
+            for (String candidate : List.of(
+                    CpsPlatformCodeEnum.TAOBAO.getCode(),
+                    CpsPlatformCodeEnum.JD.getCode(),
+                    CpsPlatformCodeEnum.MEITUAN.getCode(),
+                    CpsPlatformCodeEnum.ELEME.getCode(),
+                    CpsPlatformCodeEnum.DOUYIN.getCode())) {
+                CpsVendorConfig found = platformClientFactory.getVendorConfig(
+                        CpsVendorCodeEnum.ZHETAOKE.getCode(), candidate);
+                if (found != null) {
+                    return found;
+                }
+            }
+            return null;
+        }
+        return platformClientFactory.getVendorConfig(vendorClient.getVendorCode(), vendorClient.getPlatformCode());
+    }
+
     private boolean requiresVendorConfig(CpsThirdPartyActivityVendorClient vendorClient) {
         return CpsVendorCodeEnum.DATAOKE.getCode().equalsIgnoreCase(vendorClient.getVendorCode())
                 || CpsVendorCodeEnum.JUTUIKE.getCode().equalsIgnoreCase(vendorClient.getVendorCode())
+                || CpsVendorCodeEnum.ZHETAOKE.getCode().equalsIgnoreCase(vendorClient.getVendorCode())
                 || (CpsVendorCodeEnum.OFFICIAL.getCode().equalsIgnoreCase(vendorClient.getVendorCode())
                     && (CpsPlatformCodeEnum.JD.getCode().equalsIgnoreCase(vendorClient.getPlatformCode())
                     || CpsPlatformCodeEnum.TAOBAO.getCode().equalsIgnoreCase(vendorClient.getPlatformCode())));

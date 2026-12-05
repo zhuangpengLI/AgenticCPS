@@ -35,7 +35,9 @@ public class CpsPlatformOnboardingValidator {
     private static final Map<String, String> KNOWN_VENDOR_API_HOSTS = Map.of(
             "dataoke.com", "dataoke",
             "haodanku.com", "haodanku",
-            "dingdanxia.com", "dingdanxia");
+            "dingdanxia.com", "dingdanxia",
+            "zhetaoke.com", "zhetaoke",
+            "zhetaoke.cn", "zhetaoke");
 
     private final CpsPlatformClientFactory clientFactory;
     private final ObjectMapper objectMapper;

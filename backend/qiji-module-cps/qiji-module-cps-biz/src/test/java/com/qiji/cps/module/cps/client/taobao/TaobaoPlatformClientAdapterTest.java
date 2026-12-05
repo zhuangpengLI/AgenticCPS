@@ -186,6 +186,54 @@ class TaobaoPlatformClientAdapterTest {
     }
 
     @Test
+    void searchGoods_strictModePreservesOfficialIpWhitelistReasonInsteadOfGenericError() {
+        CpsVendorConfig primaryConfig = CpsVendorConfig.builder().vendorCode("official").platformCode("taobao").build();
+        CpsGoodsSearchRequest request = new CpsGoodsSearchRequest();
+        request.setKeyword("今日精选");
+        request.setStrictVendor(true);
+
+        when(factory.getActiveVendorClient("taobao")).thenReturn(primaryVendor);
+        when(factory.getActiveVendorConfig("taobao")).thenReturn(primaryConfig);
+        when(primaryVendor.getVendorCode()).thenReturn("official");
+        when(primaryVendor.searchGoods(request, primaryConfig)).thenThrow(
+                com.qiji.cps.module.cps.client.CpsVendorException.upstreamRejected(
+                        "official", "taobao", com.qiji.cps.module.cps.client.CpsVendorCapability.GOODS_SEARCH,
+                        "TOP_IP_WHITELIST_LIMIT",
+                        "淘宝官方接口被 IP 白名单拦截（当前出口 IP: 223.74.98.44），请在淘宝联盟开放平台应用管理中将其加入白名单"));
+
+        CpsGoodsSearchResult result = adapter.searchGoods(request);
+
+        assertNotNull(result);
+        assertTrue(result.getList().isEmpty());
+        assertEquals("STRICT", result.getRouteMode());
+        assertNotNull(result.getFallbackReason());
+        assertTrue(result.getFallbackReason().contains("白名单"));
+        assertTrue(result.getFallbackReason().contains("223.74.98.44"));
+        assertNotEquals("PRIMARY_SEARCH_ERROR", result.getFallbackReason());
+    }
+
+    @Test
+    void searchGoods_strictModeKeepsPrimarySearchErrorForUnexpectedException() {
+        CpsVendorConfig primaryConfig = CpsVendorConfig.builder().vendorCode("official").platformCode("taobao").build();
+        CpsGoodsSearchRequest request = new CpsGoodsSearchRequest();
+        request.setKeyword("今日精选");
+        request.setStrictVendor(true);
+
+        when(factory.getActiveVendorClient("taobao")).thenReturn(primaryVendor);
+        when(factory.getActiveVendorConfig("taobao")).thenReturn(primaryConfig);
+        when(primaryVendor.getVendorCode()).thenReturn("official");
+        when(primaryVendor.searchGoods(request, primaryConfig))
+                .thenThrow(new IllegalStateException("raw-secret transport error"));
+
+        CpsGoodsSearchResult result = adapter.searchGoods(request);
+
+        assertNotNull(result);
+        assertTrue(result.getList().isEmpty());
+        assertEquals("PRIMARY_SEARCH_ERROR", result.getFallbackReason());
+        assertFalse(result.getFallbackReason().contains("raw-secret"));
+    }
+
+    @Test
     void generatePromotionLink_strictModeDoesNotFallbackWhenOfficialLacksCapability() {
         CpsVendorConfig officialConfig = CpsVendorConfig.builder().vendorCode("official").platformCode("taobao").build();
         CpsPromotionLinkRequest request = new CpsPromotionLinkRequest();

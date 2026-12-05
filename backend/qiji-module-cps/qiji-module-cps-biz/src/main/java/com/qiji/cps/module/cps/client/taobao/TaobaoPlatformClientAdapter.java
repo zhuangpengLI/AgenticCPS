@@ -64,6 +64,10 @@ public class TaobaoPlatformClientAdapter implements CpsPlatformClient {
         if (supportsCapability(vendor, CpsVendorCapability.GOODS_SEARCH)) {
             try {
                 result = vendor.searchGoods(request, config);
+            } catch (CpsVendorException e) {
+                primaryFailureReason = resolvePrimarySearchFailureReason(primaryVendorCode, e);
+                log.warn("[淘宝适配器] 主供应商 {} 搜索异常: code={}, upstreamCode={}, msg={}",
+                        primaryVendorCode, e.getCode(), e.getUpstreamCode(), e.getMessage());
             } catch (Exception e) {
                 primaryFailureReason = "PRIMARY_SEARCH_ERROR";
                 log.warn("[淘宝适配器] 主供应商 {} 搜索异常: {}", primaryVendorCode, e.getMessage());
@@ -236,6 +240,17 @@ public class TaobaoPlatformClientAdapter implements CpsPlatformClient {
         result.setFallbackReason(fallbackReason);
     }
 
+    private String resolvePrimarySearchFailureReason(String primaryVendorCode, CpsVendorException e) {
+        if (e == null || !CpsVendorCodeEnum.OFFICIAL.getCode().equals(primaryVendorCode)) {
+            return "PRIMARY_SEARCH_ERROR";
+        }
+        String upstreamCode = e.getUpstreamCode();
+        if ("TOP_IP_WHITELIST_LIMIT".equals(upstreamCode) || "11".equals(upstreamCode) || "4".equals(upstreamCode)) {
+            return firstNonBlank(e.getMessage(), "PRIMARY_SEARCH_ERROR");
+        }
+        return "PRIMARY_SEARCH_ERROR";
+    }
+
     private String firstNonBlank(String... values) {
         for (String value : values) {
             if (value != null && !value.isBlank()) {
@@ -247,16 +262,23 @@ public class TaobaoPlatformClientAdapter implements CpsPlatformClient {
 
     private List<String> resolveFallbackVendorCodes(String activeVendorCode) {
         if (CpsVendorCodeEnum.DATAOKE.getCode().equals(activeVendorCode)) {
-            return List.of(CpsVendorCodeEnum.HAODANKU.getCode(), CpsVendorCodeEnum.DINGDANXIA.getCode());
+            return List.of(CpsVendorCodeEnum.HAODANKU.getCode(), CpsVendorCodeEnum.DINGDANXIA.getCode(),
+                    CpsVendorCodeEnum.ZHETAOKE.getCode());
         }
         if (CpsVendorCodeEnum.HAODANKU.getCode().equals(activeVendorCode)) {
-            return List.of(CpsVendorCodeEnum.DATAOKE.getCode(), CpsVendorCodeEnum.DINGDANXIA.getCode());
+            return List.of(CpsVendorCodeEnum.DATAOKE.getCode(), CpsVendorCodeEnum.DINGDANXIA.getCode(),
+                    CpsVendorCodeEnum.ZHETAOKE.getCode());
         }
         if (CpsVendorCodeEnum.DINGDANXIA.getCode().equals(activeVendorCode)) {
-            return List.of(CpsVendorCodeEnum.DATAOKE.getCode(), CpsVendorCodeEnum.HAODANKU.getCode());
+            return List.of(CpsVendorCodeEnum.DATAOKE.getCode(), CpsVendorCodeEnum.HAODANKU.getCode(),
+                    CpsVendorCodeEnum.ZHETAOKE.getCode());
+        }
+        if (CpsVendorCodeEnum.ZHETAOKE.getCode().equals(activeVendorCode)) {
+            return List.of(CpsVendorCodeEnum.DATAOKE.getCode(), CpsVendorCodeEnum.HAODANKU.getCode(),
+                    CpsVendorCodeEnum.DINGDANXIA.getCode());
         }
         return List.of(CpsVendorCodeEnum.DATAOKE.getCode(), CpsVendorCodeEnum.HAODANKU.getCode(),
-                CpsVendorCodeEnum.DINGDANXIA.getCode());
+                CpsVendorCodeEnum.DINGDANXIA.getCode(), CpsVendorCodeEnum.ZHETAOKE.getCode());
     }
 
     private CpsPromotionLinkRequest buildFallbackPromotionRequest(CpsPromotionLinkRequest request,

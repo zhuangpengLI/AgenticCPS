@@ -2,6 +2,7 @@ package com.qiji.cps.module.cps.service.cpx;
 
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxArticleSaveReqVO;
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxDashboardRespVO;
+import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformOnboardingGuideVO;
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformProfileSaveReqVO;
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxTaskSaveReqVO;
 import com.qiji.cps.module.cps.controller.app.cpx.vo.AppCpxTrackingLinkCreateReqVO;
@@ -245,6 +246,39 @@ class CpxTaskServiceImplTest {
         assertEquals(50L, captor.getValue().getId());
         assertEquals("mock_union", captor.getValue().getPlatformCode());
         assertEquals("CPS,CPA,CPL,CPM,CPC,OCPA,OCPC", captor.getValue().getSupportedMethods());
+    }
+
+    @Test
+    @DisplayName("createPlatformProfile - 结构化接入向导会合并写入 extraConfig 并保留原有字段")
+    void createPlatformProfile_mergesOnboardingGuideIntoExtraConfig() {
+        CpxPlatformProfileSaveReqVO request = new CpxPlatformProfileSaveReqVO();
+        request.setPlatformCode("taobao");
+        request.setPlatformName("淘宝联盟");
+        request.setSupportedMethods("CPS,CPA");
+        request.setExtraConfig("{\"customKey\":\"preserved\"}");
+        request.setOnboardingGuide(CpxPlatformOnboardingGuideVO.builder()
+                .templateCode("taobao")
+                .whitelistConfig(CpxPlatformOnboardingGuideVO.WhitelistConfig.builder()
+                        .serverOutboundIps(List.of("203.0.113.10"))
+                        .whitelistConfirmed(true)
+                        .build())
+                .build());
+        when(platformProfileMapper.insert(any(CpxPlatformProfileDO.class))).thenAnswer(invocation -> {
+            CpxPlatformProfileDO entity = invocation.getArgument(0);
+            entity.setId(55L);
+            return 1;
+        });
+
+        Long id = taskService.createPlatformProfile(request);
+
+        assertEquals(55L, id);
+        ArgumentCaptor<CpxPlatformProfileDO> captor = ArgumentCaptor.forClass(CpxPlatformProfileDO.class);
+        verify(platformProfileMapper).insert(captor.capture());
+        String savedExtra = captor.getValue().getExtraConfig();
+        assertNotNull(savedExtra);
+        assertTrue(savedExtra.contains("\"customKey\":\"preserved\""));
+        assertTrue(savedExtra.contains("\"onboardingGuide\""));
+        assertTrue(savedExtra.contains("203.0.113.10"));
     }
 
     @Test

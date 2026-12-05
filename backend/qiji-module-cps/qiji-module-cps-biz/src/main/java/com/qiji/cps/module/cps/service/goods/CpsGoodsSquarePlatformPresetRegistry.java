@@ -225,6 +225,7 @@ public class CpsGoodsSquarePlatformPresetRegistry {
             case "haodanku" -> "好单库";
             case "official" -> "官方联盟";
             case "dingdanxia" -> "订单侠";
+            case "zhetaoke" -> "折淘客";
             case "csj" -> "穿山甲";
             case "jutuike" -> "聚推客";
             default -> vendorCode;

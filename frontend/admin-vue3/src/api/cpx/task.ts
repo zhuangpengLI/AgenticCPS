@@ -13,6 +13,115 @@ export const CPX_PROMOTION_METHOD_OPTIONS = [
   { label: 'MIXED 混合展示', value: 'MIXED' }
 ]
 
+export type CpxEligibilityStatus = 'PENDING' | 'APPLYING' | 'SATISFIED' | 'NOT_APPLICABLE'
+export type CpxMaterialStatus = 'NOT_READY' | 'READY' | 'VERIFIED'
+export type CpxPreflightLevel = 'PASS' | 'WARN' | 'BLOCK'
+
+export interface CpxPlatformEligibilityItem {
+  key: string
+  title: string
+  category: string
+  description?: string
+  officialGuideUrl?: string
+  required: boolean
+  status: CpxEligibilityStatus
+  remark?: string
+  custom?: boolean
+}
+
+export interface CpxPlatformMaterialItem {
+  key: string
+  title: string
+  description?: string
+  obtainPath?: string
+  required: boolean
+  sensitive?: boolean
+  status: CpxMaterialStatus
+  referenceHint?: string
+  remark?: string
+  custom?: boolean
+}
+
+export interface CpxPlatformWhitelistConfig {
+  serverOutboundIps: string[]
+  platformCallbackIps: string[]
+  oauthRedirectDomains: string[]
+  safeDomains: string[]
+  callbackSignAlgorithm?: string
+  callbackSignHeader?: string
+  whitelistConfirmed: boolean
+  remark?: string
+}
+
+export interface CpxPlatformLastPreflight {
+  checkedAt?: string
+  passed?: boolean
+  readinessPercent?: number
+  blockingCount?: number
+  warningCount?: number
+  summary?: string
+}
+
+export interface CpxPlatformOnboardingGuide {
+  schemaVersion?: number
+  templateCode?: string
+  eligibilityItems: CpxPlatformEligibilityItem[]
+  materialItems: CpxPlatformMaterialItem[]
+  whitelistConfig: CpxPlatformWhitelistConfig
+  lastPreflight?: CpxPlatformLastPreflight
+}
+
+export interface CpxPlatformTemplateVO {
+  templateCode: string
+  platformCode: string
+  platformName: string
+  category: string
+  tagline: string
+  recommendedMethods: string
+  defaultApiBaseUrl: string
+  recommendedCallbackPath: string
+  defaultImportTemplate: string
+  officialPortalName?: string
+  officialPortalUrl?: string
+  whitelistGuide?: string
+  defaultSignAlgorithm?: string
+  defaultSignHeader?: string
+  systemOutboundIps: string[]
+  systemCallbackBaseUrl?: string
+  eligibilityItems: CpxPlatformEligibilityItem[]
+  materialItems: CpxPlatformMaterialItem[]
+}
+
+export interface CpxPlatformPreflightCheckItem {
+  code: string
+  category: string
+  stepIndex: number
+  title: string
+  level: CpxPreflightLevel
+  message: string
+  actionLabel?: string
+}
+
+export interface CpxPlatformPreflightRespVO {
+  passed: boolean
+  readinessPercent: number
+  onboardingStage: string
+  onboardingStageLabel: string
+  blockingCount: number
+  warningCount: number
+  passedCount: number
+  checkedAt: string
+  summary: string
+  eligibilityDoneCount: number
+  eligibilityTotalCount: number
+  materialDoneCount: number
+  materialTotalCount: number
+  whitelistConfigured: boolean
+  callbackConfigured: boolean
+  missingItems: string[]
+  items: CpxPlatformPreflightCheckItem[]
+}
+
 export interface CpxTaskVO {
   id: number
   taskNo: string
@@ -76,6 +185,27 @@ export interface CpxPlatformProfileSaveVO {
   status?: number
   remark?: string
   extraConfig?: string
+  onboardingGuide?: CpxPlatformOnboardingGuide
+}
+
+export interface CpxPlatformProfileRespVO extends CpxPlatformProfileSaveVO {
+  id: number
+  createTime?: string
+  updateTime?: string
+  onboardingGuide: CpxPlatformOnboardingGuide
+  onboardingStage: string
+  onboardingStageLabel: string
+  readinessPercent: number
+  blockingCount: number
+  warningCount: number
+  eligibilityDoneCount: number
+  eligibilityTotalCount: number
+  materialDoneCount: number
+  materialTotalCount: number
+  whitelistConfigured: boolean
+  callbackConfigured: boolean
+  preflightPassed: boolean
+  missingItems: string[]
 }
 
 export interface CpxDashboardRespVO {
@@ -109,11 +239,17 @@ export const CpxTaskApi = {
     limit?: number
   }) => request.get({ url: '/cpx/article/list', params }),
   createPlatformProfile: (data: CpxPlatformProfileSaveVO) =>
-    request.post({ url: '/cpx/platform-profile/create', data }),
+    request.post<number>({ url: '/cpx/platform-profile/create', data }),
   updatePlatformProfile: (data: CpxPlatformProfileSaveVO) =>
-    request.put({ url: '/cpx/platform-profile/update', data }),
+    request.put<boolean>({ url: '/cpx/platform-profile/update', data }),
   getPlatformProfile: (id: number) =>
-    request.get({ url: '/cpx/platform-profile/get', params: { id } }),
-  listPlatformProfiles: () => request.get({ url: '/cpx/platform-profile/list' }),
-  listEnabledPlatformProfiles: () => request.get({ url: '/cpx/platform-profile/list-enabled' })
+    request.get<CpxPlatformProfileRespVO>({ url: '/cpx/platform-profile/get', params: { id } }),
+  listPlatformProfiles: () =>
+    request.get<CpxPlatformProfileRespVO[]>({ url: '/cpx/platform-profile/list' }),
+  listEnabledPlatformProfiles: () =>
+    request.get<CpxPlatformProfileRespVO[]>({ url: '/cpx/platform-profile/list-enabled' }),
+  listPlatformTemplates: () =>
+    request.get<CpxPlatformTemplateVO[]>({ url: '/cpx/platform-profile/templates' }),
+  preflightPlatformProfile: (data: Partial<CpxPlatformProfileSaveVO>) =>
+    request.post<CpxPlatformPreflightRespVO>({ url: '/cpx/platform-profile/preflight', data })
 }

@@ -92,7 +92,7 @@ async function mockAdminBootstrapAndMenu(page: Page, permissions = [
   }))
 }
 
-async function mockOnboardingApi(page: Page, options: { testStatus?: 'FAILED' | 'SUCCESS'; runtimeVendor?: string; draftVendor?: string; staleConflict?: boolean; nullRuntimeDefaultAdzone?: boolean; disabledPrimary?: boolean; savedVendorStatuses?: number[]; trace?: string[]; extraVendors?: any[]; platformCode?: string } = {}) {
+async function mockOnboardingApi(page: Page, options: { testStatus?: 'FAILED' | 'SUCCESS' | 'PARTIAL'; runtimeVendor?: string; draftVendor?: string; staleConflict?: boolean; nullRuntimeDefaultAdzone?: boolean; disabledPrimary?: boolean; savedVendorStatuses?: number[]; trace?: string[]; extraVendors?: any[]; platformCode?: string } = {}) {
   let current = detail(options.draftVendor || options.runtimeVendor || 'dataoke', { status: 'DRAFT' }, options.platformCode || 'taobao')
   if (options.extraVendors) {
     const p = { ...(current as any).payload }
@@ -197,6 +197,28 @@ async function mockOnboardingApi(page: Page, options: { testStatus?: 'FAILED' | 
     if (path.endsWith('/test')) {
       const body = route.request().postDataJSON() as { platformCode?: string }
       options.trace?.push(`test:${body.platformCode}`)
+      if (options.testStatus === 'PARTIAL') {
+        return route.fulfill({
+          contentType: 'application/json',
+          body: JSON.stringify(ok({
+            success: true,
+            items: [
+              {
+                section: '淘宝联盟官方（主供应商，official）',
+                code: 'VENDOR_CONNECTION_FAILED',
+                fieldPath: 'vendors.official',
+                message: '淘宝官方接口被 IP 白名单拦截'
+              },
+              {
+                section: '大淘客-淘宝（备用供应商，dataoke）',
+                code: 'VENDOR_CONNECTION_OK',
+                fieldPath: 'vendors.dataoke',
+                message: '供应商连接检测通过'
+              }
+            ]
+          }))
+        })
+      }
       const success = options.testStatus !== 'FAILED'
       return route.fulfill({
         contentType: 'application/json',
@@ -329,6 +351,21 @@ test.describe('CPS platform onboarding', () => {
     await expect(page.getByText('检查结果', { exact: true })).toHaveCount(1)
     await expect(page.getByRole('button', { name: '连接测试' })).toBeVisible()
     await expect(page.getByRole('button', { name: '发布并启用' })).toBeDisabled()
+  })
+
+  test('enables publish and enable when at least one of multiple vendors passes connection test', async ({ page }) => {
+    const trace: string[] = []
+    await mockAdminBootstrapAndMenu(page)
+    await mockOnboardingApi(page, { testStatus: 'PARTIAL', trace })
+    await openReconfigureWorkspace(page)
+    await page.getByText('检测与启用', { exact: true }).click()
+    await page.getByRole('button', { name: '连接测试' }).click()
+    await expect(page.getByText('已有供应商连接测试通过，可发布并启用')).toBeVisible()
+    await expect(page.getByText('部分供应商连接成功，可继续发布并启用')).toBeVisible()
+    await expect(page.getByRole('button', { name: '发布并启用' })).toBeEnabled()
+    await page.getByRole('button', { name: '发布并启用' }).click()
+    await expect(page.getByText('已发布并启用')).toBeVisible()
+    expect(trace).toEqual(['test:taobao', 'publish:taobao:true'])
   })
 
   test('keeps runtime summary until a reconfiguration draft is published', async ({ page }) => {

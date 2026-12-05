@@ -17,6 +17,7 @@ export const VENDOR_CODE_OPTIONS = [
   { label: '聚推客联盟', value: 'jutuike', type: 'aggregator' },
   { label: '喵有卷', value: 'miaoyouquan', type: 'aggregator' },
   { label: '实惠猪', value: 'shihuizhu', type: 'aggregator' },
+  { label: '折淘客', value: 'zhetaoke', type: 'aggregator' },
   { label: '官方API', value: 'official', type: 'official' }
 ]
 

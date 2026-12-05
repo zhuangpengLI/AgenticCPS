@@ -1,8 +1,13 @@
 package com.qiji.cps.module.cps.controller.admin.cpx;
 
 import com.qiji.cps.framework.common.pojo.CommonResult;
+import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformPreflightReqVO;
+import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformPreflightRespVO;
+import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformProfileRespVO;
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformProfileSaveReqVO;
-import com.qiji.cps.module.cps.dal.dataobject.cpx.CpxPlatformProfileDO;
+import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformTemplateRespVO;
+import com.qiji.cps.module.cps.service.cpx.CpxPlatformOnboardingEvaluator;
+import com.qiji.cps.module.cps.service.cpx.CpxPlatformTemplateRegistry;
 import com.qiji.cps.module.cps.service.cpx.CpxTaskService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -30,6 +35,10 @@ public class CpxPlatformProfileController {
 
     @Resource
     private CpxTaskService taskService;
+    @Resource
+    private CpxPlatformTemplateRegistry templateRegistry;
+    @Resource
+    private CpxPlatformOnboardingEvaluator onboardingEvaluator;
 
     @PostMapping("/create")
     @Operation(summary = "创建平台对接档案")
@@ -49,21 +58,40 @@ public class CpxPlatformProfileController {
     @GetMapping("/get")
     @Operation(summary = "获取平台对接档案详情")
     @PreAuthorize("@ss.hasPermission('cpx:platform:query')")
-    public CommonResult<CpxPlatformProfileDO> getPlatformProfile(@RequestParam("id") Long id) {
-        return success(taskService.getPlatformProfile(id));
+    public CommonResult<CpxPlatformProfileRespVO> getPlatformProfile(@RequestParam("id") Long id) {
+        return success(onboardingEvaluator.toProfileResp(taskService.getPlatformProfile(id)));
     }
 
     @GetMapping("/list")
     @Operation(summary = "查询平台对接档案")
     @PreAuthorize("@ss.hasPermission('cpx:platform:query')")
-    public CommonResult<List<CpxPlatformProfileDO>> listPlatformProfiles() {
-        return success(taskService.listPlatformProfiles());
+    public CommonResult<List<CpxPlatformProfileRespVO>> listPlatformProfiles() {
+        return success(taskService.listPlatformProfiles().stream()
+                .map(onboardingEvaluator::toProfileResp)
+                .toList());
     }
 
     @GetMapping("/list-enabled")
     @Operation(summary = "查询可用平台对接档案")
     @PreAuthorize("@ss.hasPermission('cpx:platform:query')")
-    public CommonResult<List<CpxPlatformProfileDO>> listEnabledPlatformProfiles() {
-        return success(taskService.listEnabledPlatformProfiles());
+    public CommonResult<List<CpxPlatformProfileRespVO>> listEnabledPlatformProfiles() {
+        return success(taskService.listEnabledPlatformProfiles().stream()
+                .map(onboardingEvaluator::toProfileResp)
+                .toList());
+    }
+
+    @GetMapping("/templates")
+    @Operation(summary = "查询平台接入引导模板")
+    @PreAuthorize("@ss.hasAnyPermissions('cpx:platform:query','cpx:platform:create','cpx:platform:update')")
+    public CommonResult<List<CpxPlatformTemplateRespVO>> listPlatformTemplates() {
+        return success(templateRegistry.listTemplates());
+    }
+
+    @PostMapping("/preflight")
+    @Operation(summary = "执行平台接入就绪度预检")
+    @PreAuthorize("@ss.hasAnyPermissions('cpx:platform:query','cpx:platform:create','cpx:platform:update')")
+    public CommonResult<CpxPlatformPreflightRespVO> preflightPlatformProfile(
+            @Valid @RequestBody CpxPlatformPreflightReqVO reqVO) {
+        return success(onboardingEvaluator.preflight(reqVO));
     }
 }

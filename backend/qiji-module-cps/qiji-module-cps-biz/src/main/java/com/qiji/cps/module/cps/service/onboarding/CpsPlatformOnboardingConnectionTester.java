@@ -61,7 +61,7 @@ public class CpsPlatformOnboardingConnectionTester {
         String normalizedPlatform = normalize(payload.getPlatform().getPlatformCode());
         String normalizedPrimaryVendor = normalize(payload.getPrimaryVendorCode());
         List<CpsPlatformOnboardingCheckRespVO.Item> items = new ArrayList<>();
-        boolean allPassed = true;
+        boolean anyPassed = false;
         for (CpsOnboardingVendor vendor : safeList(payload.getVendors())) {
             if (vendor == null || !Integer.valueOf(1).equals(vendor.getStatus())) {
                 continue;
@@ -69,7 +69,7 @@ public class CpsPlatformOnboardingConnectionTester {
             String vendorCode = normalize(vendor.getVendorCode());
             ConnectionCheck check = testVendor(vendor, vendorCode, normalizedPlatform);
             boolean passed = check.passed();
-            allPassed &= passed;
+            anyPassed |= passed;
             items.add(CpsPlatformOnboardingCheckRespVO.Item.builder()
                     .code(passed ? "VENDOR_CONNECTION_OK" : "VENDOR_CONNECTION_FAILED")
                     .fieldPath("vendors." + vendorCode)
@@ -79,8 +79,8 @@ public class CpsPlatformOnboardingConnectionTester {
         }
 
         CpsPlatformOnboardingCheckRespVO response =
-                CpsPlatformOnboardingCheckRespVO.of(allPassed, items);
-        if (allPassed) {
+                CpsPlatformOnboardingCheckRespVO.of(anyPassed, items);
+        if (anyPassed) {
             draftService.markChecked(snapshot.id(), draftVersion,
                     CpsPlatformOnboardingStatusEnum.READY.getCode(),
                     validatedFingerprint, summarize(response), LocalDateTime.now());
@@ -178,6 +178,7 @@ public class CpsPlatformOnboardingConnectionTester {
             if ("official".equals(vendorCode) && "taobao".equals(platformCode)) {
                 String message = switch (failure.getUpstreamCode() == null ? "" : failure.getUpstreamCode()) {
                     case "4" -> "淘宝官方推广位无效或不属于当前 AppKey，请填写该应用所属账号的 PID/adzoneId";
+                    case "TOP_IP_WHITELIST_LIMIT" -> "淘宝官方接口被 IP 白名单拦截，请在淘宝联盟开放平台应用管理中将当前服务器出口 IP 加入白名单";
                     case "11" -> "淘宝官方应用缺少搜索接口权限，请在淘宝联盟开放平台申请对应权限";
                     default -> connectionMessage(false, vendorCode, platformCode);
                 };
@@ -203,6 +204,19 @@ public class CpsPlatformOnboardingConnectionTester {
                     case "DDX_AUTH_EXPIRED" -> "订单侠对应联盟账号授权已过期，请在订单侠后台重新授权";
                     case "DDX_PID_INVALID" -> "订单侠推广位 PID 配置异常，请检查淘宝/联盟推广位配置";
                     case "DDX_ACCOUNT_RESTRICTED" -> "订单侠账号状态异常，请求被拒绝，请联系订单侠平台处理";
+                    default -> connectionMessage(false, vendorCode, platformCode);
+                };
+                return new ConnectionCheck(false, message);
+            }
+            if ("zhetaoke".equals(vendorCode)) {
+                String message = switch (failure.getUpstreamCode() == null ? "" : failure.getUpstreamCode()) {
+                    case "ZTK_APPKEY_INVALID" -> "折淘客 appkey 未配置或无效，请在折淘客开放平台核对 appkey";
+                    case "ZTK_AUTH_EXPIRED" -> "折淘客对应联盟账号授权 SID 无效或已过期，请在折淘客后台重新授权";
+                    case "ZTK_PID_OR_UNION_INVALID" -> "折淘客推广位 PID 或京东 unionId 配置异常，请检查授权绑定";
+                    case "ZTK_RATE_LIMITED" -> "折淘客接口调用频率超限，请稍后重试并避免高并发";
+                    case "ZTK_QUOTA_EXCEEDED" -> "折淘客账号额度或服务套餐不足，请前往折淘客后台核查";
+                    case "ZTK_NO_PERMISSION" -> "折淘客当前账号无权调用该接口，请检查对应平台授权状态";
+                    case "ZTK_UPSTREAM_REJECTED" -> "折淘客上游接口拒绝请求，请检查 appkey、SID 与附加参数配置";
                     default -> connectionMessage(false, vendorCode, platformCode);
                 };
                 return new ConnectionCheck(false, message);

@@ -19,6 +19,7 @@
             <el-option label="大淘客" value="dataoke" />
             <el-option label="好单库" value="haodanku" />
             <el-option label="聚推客" value="jutuike" />
+            <el-option label="折淘客" value="zhetaoke" />
           </el-select>
         </div>
         <el-button
@@ -299,6 +300,7 @@
                 <el-option label="大淘客" value="dataoke" />
                 <el-option label="好单库" value="haodanku" />
                 <el-option label="聚推客" value="jutuike" />
+                <el-option label="折淘客" value="zhetaoke" />
               </el-select>
             </el-form-item>
           </el-col>
@@ -633,6 +635,7 @@ const sourceFilterOptions = computed(() => {
     { label: '大淘客', value: 'dataoke' },
     { label: '好单库', value: 'haodanku' },
     { label: '聚推客', value: 'jutuike' },
+    { label: '折淘客', value: 'zhetaoke' },
     { label: '运营配置', value: 'configured' }
   ]
 })
@@ -939,7 +942,8 @@ const sourceLabelMap: Record<string, string> = {
   douyin: '穿山甲',
   dataoke: '大淘客',
   haodanku: '好单库',
-  jutuike: '聚推客'
+  jutuike: '聚推客',
+  zhetaoke: '折淘客'
 }
 
 const sourceLabel = (sourceType?: string, platformCode?: string) => {
@@ -971,7 +975,8 @@ const sourceTagType = (sourceType?: string, platformCode?: string) => {
     douyin: 'danger',
     dataoke: 'success',
     haodanku: 'warning',
-    jutuike: 'primary'
+    jutuike: 'primary',
+    zhetaoke: 'success'
   }
   return sourceType ? map[sourceType] || 'info' : 'info'
 }

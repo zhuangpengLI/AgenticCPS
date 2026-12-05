@@ -104,7 +104,25 @@ test('a successful response and explicit connection OK code recommend publishing
     success: true,
     items: [{ code: 'VENDOR_CONNECTION_OK', message: '连接正常' }]
   })
+  expect(html).toContain('检查成功')
+  expect(html).toContain('data-type="success"')
   expect(html).toContain('已通过，可继续发布')
   expect(html).toContain('>成功<')
   expect(html).not.toContain('请修正后重新检查')
+})
+
+test('a partial success response highlights publishability while keeping failed rows actionable', async () => {
+  const html = await renderResult({
+    success: true,
+    items: [
+      { code: 'VENDOR_CONNECTION_FAILED', section: '淘宝联盟官方（主供应商，official）', message: 'IP 白名单拦截' },
+      { code: 'VENDOR_CONNECTION_OK', section: '大淘客-淘宝（备用供应商，dataoke）', message: '供应商连接检测通过' }
+    ]
+  })
+  expect(html).toContain('部分供应商连接成功，可继续发布并启用')
+  expect(html).toContain('data-type="warning"')
+  expect(html).toContain('已通过，可继续发布')
+  expect(html).toContain('请修正后重新检查')
+  expect(html).toContain('>成功<')
+  expect(html).toContain('>失败<')
 })

@@ -23,6 +23,7 @@ import com.qiji.cps.module.cps.client.dto.CpsVendorConfig;
 import com.qiji.cps.module.cps.client.haodanku.activity.HaodankuActivityVendorClient;
 import com.qiji.cps.module.cps.client.haodanku.activity.HdkActivityClient;
 import com.qiji.cps.module.cps.client.jutuike.JutuikeUnionVendorClient;
+import com.qiji.cps.module.cps.client.zhetaoke.activity.ZtkActivityVendorClient;
 import com.qiji.cps.module.cps.client.official.eleme.ElemeOfficialVendorClient;
 import com.qiji.cps.module.cps.client.official.jd.JdOfficialVendorClient;
 import com.qiji.cps.module.cps.client.official.meituan.MeituanOfficialVendorClient;
@@ -74,11 +75,13 @@ public class CpsRebateActivityServiceImpl implements CpsRebateActivityService {
     private static final String SOURCE_DATAOKE = "dataoke";
     private static final String SOURCE_HAODANKU = "haodanku";
     private static final String SOURCE_JUTUIKE = "jutuike";
+    private static final String SOURCE_ZHETAOKE = "zhetaoke";
     private static final String SOURCE_OFFICIAL = "official";
     private static final String SOURCE_CSJ = "csj";
     private static final String VENDOR_DATAOKE = "dataoke";
     private static final String VENDOR_HAODANKU = "haodanku";
     private static final String VENDOR_JUTUIKE = "jutuike";
+    private static final String VENDOR_ZHETAOKE = "zhetaoke";
     private static final String VENDOR_OFFICIAL = "official";
     private static final String VENDOR_CSJ = "csj";
     private static final String PLATFORM_DIDI = "didi";
@@ -115,6 +118,9 @@ public class CpsRebateActivityServiceImpl implements CpsRebateActivityService {
 
     @Resource
     private DtkActivityVendorClient dtkActivityVendorClient;
+
+    @Resource
+    private ZtkActivityVendorClient ztkActivityVendorClient;
 
     @Resource
     private HdkActivityClient hdkActivityClient;
@@ -273,6 +279,9 @@ public class CpsRebateActivityServiceImpl implements CpsRebateActivityService {
         }
         if (SOURCE_JUTUIKE.equalsIgnoreCase(firstText(activity.getSourceType(), ""))) {
             return generateJutuikeActivityLink(activity, reqVO, memberId);
+        }
+        if (SOURCE_ZHETAOKE.equalsIgnoreCase(firstText(activity.getSourceType(), ""))) {
+            return generateZtkActivityLink(activity, reqVO, memberId);
         }
         if (PLATFORM_DIDI.equalsIgnoreCase(firstText(activity.getPlatformCode(), ""))) {
             return generateDidiActivityLink(activity, reqVO, memberId);
@@ -648,6 +657,70 @@ public class CpsRebateActivityServiceImpl implements CpsRebateActivityService {
                 : "当前链接没有可信会员归因标识，下单后可通过订单号申请找回";
         return buildExternalPromotion(activity, reqVO, actualAdzoneId, promotionUrl, linkResult.getTpwd(), null,
                 "聚推客官方活动推广链接已生成", attributionStatus, attributionMessage);
+    }
+
+    private CpsRebateActivityPromotionRespVO generateZtkActivityLink(CpsRebateActivityDO activity,
+                                                                      CpsRebateActivityPromotionReqVO reqVO,
+                                                                      Long memberId) {
+        String platformCode = normalizePlatformCode(activity.getPlatformCode());
+        if ("xianbao".equalsIgnoreCase(activity.getActivityType())) {
+            if (isSafeExternalUrl(activity.getJumpUrl())) {
+                return buildExternalPromotion(activity, reqVO, reqVO.getAdzoneId(), activity.getJumpUrl(), null, null,
+                        "折淘客线报直达链接已生成", ATTRIBUTION_UNTRACKED,
+                        "线报活动仅用于推荐展示，如需返利跟踪请通过商品转链下单");
+            }
+            return buildInternalPromotion(activity, reqVO, reqVO.getAdzoneId(), "已生成站内商品搜索落地页");
+        }
+        String promotionId = firstText(activity.getPromotionActivityId(), activity.getExternalActivityId());
+        if (!StringUtils.hasText(promotionId) || ztkActivityVendorClient == null) {
+            return buildFailedPromotion(activity, reqVO, reqVO.getAdzoneId(), "折淘客活动缺少官方转链活动 ID");
+        }
+        CpsVendorConfig config = platformClientFactory.getVendorConfig(VENDOR_ZHETAOKE, platformCode);
+        if (config == null) {
+            config = platformClientFactory.getVendorConfig(VENDOR_ZHETAOKE, PLATFORM_TAOBAO);
+        }
+        if (config == null) {
+            return buildFailedPromotion(activity, reqVO, reqVO.getAdzoneId(), "未配置折淘客供应商，无法生成官方活动链接");
+        }
+        String actualAdzoneId = firstText(reqVO.getAdzoneId(), config.getDefaultAdzoneId());
+        CpsPromotionLinkRequest request = new CpsPromotionLinkRequest();
+        request.setGoodsId(promotionId);
+        request.setItemLink(activity.getJumpUrl());
+        request.setAdzoneId(actualAdzoneId);
+        boolean memberTracked = false;
+        if (memberId != null && PLATFORM_TAOBAO.equals(platformCode)) {
+            CpsAdzoneDO memberAdzone = adzoneService.getMemberAdzone(PLATFORM_TAOBAO, memberId);
+            if (memberAdzone != null && memberId.equals(memberAdzone.getRelationId())
+                    && StringUtils.hasText(memberAdzone.getExternalRelationId())) {
+                request.setRelationId(memberAdzone.getExternalRelationId());
+                if (StringUtils.hasText(memberAdzone.getAdzoneId())) {
+                    actualAdzoneId = memberAdzone.getAdzoneId();
+                    request.setAdzoneId(actualAdzoneId);
+                }
+                memberTracked = true;
+            }
+        } else if (memberId != null) {
+            request.setExternalId(String.valueOf(memberId));
+            memberTracked = true;
+        } else if (StringUtils.hasText(reqVO.getChannelTag())) {
+            request.setExternalId(reqVO.getChannelTag());
+        }
+        CpsPromotionLinkResult linkResult = ztkActivityVendorClient.generateActivityLink(platformCode, request, config);
+        String promotionUrl = linkResult == null ? null : firstText(linkResult.getShortUrl(), linkResult.getLongUrl());
+        if (!isSafeExternalUrl(promotionUrl)) {
+            return buildFailedPromotion(activity, reqVO, actualAdzoneId, "折淘客官方活动转链暂不可用：未返回有效公网链接");
+        }
+        String attributionStatus = memberTracked
+                ? ATTRIBUTION_MEMBER_TRACKED
+                : (StringUtils.hasText(reqVO.getChannelTag()) || StringUtils.hasText(actualAdzoneId)
+                ? ATTRIBUTION_CHANNEL_TRACKED : ATTRIBUTION_UNTRACKED);
+        String attributionMessage = ATTRIBUTION_MEMBER_TRACKED.equals(attributionStatus)
+                ? "已使用可信会员归因标识，订单同步后可自动绑定会员"
+                : ATTRIBUTION_CHANNEL_TRACKED.equals(attributionStatus)
+                ? "当前链接仅支持渠道跟踪，不能自动绑定具体会员"
+                : "当前链接没有可信会员归因标识，下单后可通过订单号申请找回";
+        return buildExternalPromotion(activity, reqVO, actualAdzoneId, promotionUrl, linkResult.getTpwd(), null,
+                "折淘客官方活动推广链接已生成", attributionStatus, attributionMessage);
     }
 
     private CpsRebateActivityPromotionRespVO generateDtkActivityLink(CpsRebateActivityDO activity,
@@ -1360,6 +1433,7 @@ public class CpsRebateActivityServiceImpl implements CpsRebateActivityService {
         String sourceType = firstText(activity.getSourceType(), SOURCE_CONFIGURED);
         boolean defaultValue = SOURCE_DATAOKE.equalsIgnoreCase(sourceType)
                 || SOURCE_JUTUIKE.equalsIgnoreCase(sourceType)
+                || SOURCE_ZHETAOKE.equalsIgnoreCase(sourceType)
                 || SOURCE_HAODANKU.equalsIgnoreCase(sourceType)
                 && HaodankuActivityVendorClient.supportsOfficialActivityPromotionLink(activity.getPlatformCode())
                 || SOURCE_OFFICIAL.equalsIgnoreCase(sourceType)
@@ -1371,6 +1445,7 @@ public class CpsRebateActivityServiceImpl implements CpsRebateActivityService {
     private boolean supportsOrders(CpsRebateActivityDO activity) {
         String sourceType = firstText(activity.getSourceType(), SOURCE_CONFIGURED);
         boolean defaultValue = SOURCE_JUTUIKE.equalsIgnoreCase(sourceType)
+                || SOURCE_ZHETAOKE.equalsIgnoreCase(sourceType)
                 || SOURCE_OFFICIAL.equalsIgnoreCase(sourceType)
                 || SOURCE_CSJ.equalsIgnoreCase(sourceType)
                 || SOURCE_HAODANKU.equalsIgnoreCase(sourceType) && PLATFORM_ELEME.equals(normalizePlatformCode(activity.getPlatformCode()));

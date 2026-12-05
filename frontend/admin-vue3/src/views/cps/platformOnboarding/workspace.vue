@@ -108,8 +108,12 @@ const runTest = async () => {
     draft.value.checkResult = result
     draft.value.status = result.success ? 'READY' : 'FAILED'
     draft.value.validatedFingerprint = result.success ? draft.value.configFingerprint : undefined
-    if (result.success) ElMessage.success('连接测试通过')
-    else ElMessage.error('连接测试失败')
+    if (result.success) {
+      const hasFailed = Boolean(result.items?.some((item) => item.code !== 'VENDOR_CONNECTION_OK'))
+      ElMessage.success(hasFailed ? '已有供应商连接测试通过，可发布并启用' : '连接测试通过')
+    } else {
+      ElMessage.error('连接测试失败')
+    }
   } finally {
     testing.value = false
   }

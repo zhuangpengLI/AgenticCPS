@@ -61,7 +61,16 @@ const FIELD_LABELS: Record<string, string> = {
   tradeType: '交易类型',
   cookie: 'Cookie凭证',
   jdBonusOptType: '奖励订单时间类型',
-  customToken: '自定义Token'
+  customToken: '自定义Token',
+  zjkApiBaseUrl: '折京客接口地址',
+  jdAppKey: '京东应用Key',
+  jdAppSecret: '京东应用密钥',
+  jdOrderKey: '京东订单授权Key',
+  pddAppKey: '拼多多应用Key',
+  pddAppSecret: '拼多多应用密钥',
+  chainType: '转链类型',
+  enableXianbao: '启用实时线报同步',
+  xianbaoGroupIds: '线报群号列表'
 }
 const FIELD_PLACEHOLDERS: Record<string, string> = {
   promotionMode: '例如：common(普通) / social(社交) / tool(工具商)',
@@ -69,7 +78,11 @@ const FIELD_PLACEHOLDERS: Record<string, string> = {
   unionId: '请输入联盟ID',
   apiBaseUrl: '请输入接口基础地址',
   defaultAdzoneId: '请输入备用推广位ID',
-  timeoutMs: '请求超时时间，单位毫秒'
+  timeoutMs: '请求超时时间，单位毫秒',
+  zjkApiBaseUrl: '默认 http://api.zhetaoke.com:20000',
+  chainType: '1-长链 / 2-短链 / 3-长短链（默认3）',
+  enableXianbao: 'true 或 false（默认 false）',
+  xianbaoGroupIds: '多个群号用英文逗号分隔'
 }
 const fieldPlaceholder = (name: string) => FIELD_PLACEHOLDERS[name] || `请输入${fieldLabel(name)}`
 const fieldLabel = (name: string) => FIELD_LABELS[name] || name

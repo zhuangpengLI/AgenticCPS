@@ -8,7 +8,7 @@ import lombok.Data;
 @Data
 public class CpsRebateActivitySyncReqVO {
 
-    @Schema(description = "供应商编码：all/dataoke/haodanku/jutuike，all 表示同步大淘客和好单库", requiredMode = Schema.RequiredMode.REQUIRED,
+    @Schema(description = "供应商编码：all/dataoke/haodanku/jutuike/zhetaoke，all 表示聚合同步全部支持的第三方活动源", requiredMode = Schema.RequiredMode.REQUIRED,
             example = "all")
     @NotBlank(message = "供应商编码不能为空")
     private String vendorCode;

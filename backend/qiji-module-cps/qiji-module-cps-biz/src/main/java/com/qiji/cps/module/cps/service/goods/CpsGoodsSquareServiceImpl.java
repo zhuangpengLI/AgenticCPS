@@ -1864,7 +1864,9 @@ public class CpsGoodsSquareServiceImpl implements CpsGoodsSquareService {
             if (upper.contains("PERMISSION") || upper.contains("AUTH") || upper.contains("403") || upper.contains("权限")) {
                 return "PERMISSION_DENIED";
             }
-            if (upper.contains("TIMEOUT") || upper.contains("ERROR") || upper.contains("FAIL") || upper.contains("REJECT")) {
+            if (upper.contains("TIMEOUT") || upper.contains("ERROR") || upper.contains("FAIL") || upper.contains("REJECT")
+                    || upper.contains("WHITELIST") || upper.contains("白名单") || upper.contains("拦截")
+                    || upper.contains("ADZONE") || upper.contains("推广位")) {
                 return "UPSTREAM_ERROR";
             }
         }

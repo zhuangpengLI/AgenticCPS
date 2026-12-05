@@ -23,6 +23,7 @@ public enum CpsVendorCodeEnum implements ArrayValuable<String> {
     JUTUIKE("jutuike", "聚推客", "aggregator"),
     MIAOYOUQUAN("miaoyouquan", "喵有卷", "aggregator"),
     SHIHUIZHU("shihuizhu", "实惠猪", "aggregator"),
+    ZHETAOKE("zhetaoke", "折淘客", "aggregator"),
     OFFICIAL("official", "官方API", "official"),
     CSJ("csj", "穿山甲", "aggregator"),
     ;

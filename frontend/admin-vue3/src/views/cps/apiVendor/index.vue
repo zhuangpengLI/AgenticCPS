@@ -340,7 +340,10 @@ const formRules = computed(() => ({
   platformCode: [{ required: true, message: '所属平台不能为空', trigger: 'change' }],
   appKey: [{ required: true, message: 'AppKey 不能为空', trigger: 'blur' }],
   appSecret:
-    formData.id || formData.vendorCode === 'haodanku' || formData.vendorCode === 'dingdanxia'
+    formData.id ||
+    formData.vendorCode === 'haodanku' ||
+    formData.vendorCode === 'dingdanxia' ||
+    formData.vendorCode === 'zhetaoke'
       ? []
       : [{ required: true, message: 'AppSecret 不能为空', trigger: 'blur' }],
   apiBaseUrl: [{ required: true, message: 'API基础地址不能为空', trigger: 'blur' }],
@@ -372,6 +375,12 @@ const handleVendorCodeChange = (code: string) => {
   }
   if (code === 'dingdanxia' && !formData.apiBaseUrl) {
     formData.apiBaseUrl = 'https://api.tbk.dingdanxia.com'
+  }
+  if (code === 'zhetaoke' && !formData.apiBaseUrl) {
+    formData.apiBaseUrl =
+      formData.platformCode === 'jd'
+        ? 'http://api.zhetaoke.com:20000'
+        : 'https://api.zhetaoke.com:10001'
   }
 }
 

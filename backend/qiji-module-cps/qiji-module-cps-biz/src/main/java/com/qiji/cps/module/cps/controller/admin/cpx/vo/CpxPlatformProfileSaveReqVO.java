@@ -20,4 +20,5 @@ public class CpxPlatformProfileSaveReqVO {
     private Integer status;
     private String remark;
     private String extraConfig;
+    private CpxPlatformOnboardingGuideVO onboardingGuide;
 }

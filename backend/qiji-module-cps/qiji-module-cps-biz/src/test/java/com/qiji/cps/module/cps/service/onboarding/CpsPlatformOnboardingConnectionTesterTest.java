@@ -70,7 +70,7 @@ class CpsPlatformOnboardingConnectionTesterTest {
     }
 
     @Test
-    void test_shouldUseExactSnapshotAndMarkReadyOnlyAfterAllEnabledVendorsPass() {
+    void test_shouldUseExactSnapshotAndMarkReadyWhenEnabledVendorsPass() {
         when(validator.validateNormalized(payload)).thenReturn(validated(payload));
         when(clientFactory.getVendorClient("dataoke", "taobao")).thenReturn(primaryClient);
         when(clientFactory.getVendorClient("official", "taobao")).thenReturn(backupClient);
@@ -100,6 +100,49 @@ class CpsPlatformOnboardingConnectionTesterTest {
         assertEquals("official-secret", backupConfig.getValue().getAppSecret());
         assertEquals("adzone-primary", backupConfig.getValue().getDefaultAdzoneId());
         assertEquals("official", backupConfig.getValue().getExtraConfig().get("vendor"));
+    }
+
+    @Test
+    void test_shouldMarkReadyWhenAnyEnabledVendorPassesEvenIfPrimaryFails() {
+        when(validator.validateNormalized(payload)).thenReturn(validated(payload));
+        when(clientFactory.getVendorClient("dataoke", "taobao")).thenReturn(primaryClient);
+        when(clientFactory.getVendorClient("official", "taobao")).thenReturn(backupClient);
+        when(primaryClient.testConnection(any())).thenReturn(false);
+        when(backupClient.testConnection(any())).thenReturn(true);
+
+        CpsPlatformOnboardingCheckRespVO result = tester.test("taobao", 5L);
+
+        assertTrue(result.isSuccess());
+        assertEquals(2, result.getItems().size());
+        assertEquals("VENDOR_CONNECTION_FAILED", result.getItems().get(0).getCode());
+        assertEquals("VENDOR_CONNECTION_OK", result.getItems().get(1).getCode());
+        verify(draftService).markValidating(7L, 5L);
+        verify(draftService).markChecked(eq(7L), eq(5L),
+                eq(CpsPlatformOnboardingStatusEnum.READY.getCode()),
+                eq(snapshotFingerprint), any(String.class), any(LocalDateTime.class));
+    }
+
+    @Test
+    void test_shouldMarkReadyWhenPrimaryPassesEvenIfBackupFails() {
+        when(validator.validateNormalized(payload)).thenReturn(validated(payload));
+        when(clientFactory.getVendorClient("dataoke", "taobao")).thenReturn(primaryClient);
+        when(clientFactory.getVendorClient("official", "taobao")).thenReturn(backupClient);
+        when(primaryClient.testConnection(any())).thenReturn(true);
+        when(backupClient.testConnection(any())).thenThrow(CpsVendorException.upstreamRejected(
+                "official", "taobao", CpsVendorCapability.GOODS_SEARCH,
+                "TOP_IP_WHITELIST_LIMIT", "raw-secret ip 1.2.3.4"));
+
+        CpsPlatformOnboardingCheckRespVO result = tester.test("taobao", 5L);
+
+        assertTrue(result.isSuccess());
+        assertEquals(2, result.getItems().size());
+        assertEquals("VENDOR_CONNECTION_OK", result.getItems().get(0).getCode());
+        assertEquals("VENDOR_CONNECTION_FAILED", result.getItems().get(1).getCode());
+        assertTrue(result.getItems().get(1).getMessage().contains("白名单"));
+        assertFalse(result.toString().contains("raw-secret"));
+        verify(draftService).markChecked(eq(7L), eq(5L),
+                eq(CpsPlatformOnboardingStatusEnum.READY.getCode()),
+                eq(snapshotFingerprint), any(String.class), any(LocalDateTime.class));
     }
 
     @Test
@@ -206,6 +249,21 @@ class CpsPlatformOnboardingConnectionTesterTest {
         assertFalse(result.isSuccess());
         assertTrue(result.getItems().get(0).getMessage().contains("推广位"));
         assertTrue(result.getItems().get(0).getMessage().contains("AppKey"));
+        assertFalse(result.toString().contains("raw-secret"));
+    }
+
+    @Test
+    void testVendor_taobaoIpWhitelistFailure_shouldExplainWhitelistWithoutRawResponse() {
+        when(clientFactory.getVendorClient("official", "taobao")).thenReturn(backupClient);
+        when(backupClient.testConnection(any())).thenThrow(CpsVendorException.upstreamRejected(
+                "official", "taobao", CpsVendorCapability.GOODS_SEARCH,
+                "TOP_IP_WHITELIST_LIMIT", "raw-secret source ip 223.74.98.44"));
+
+        var result = tester.testVendor("taobao", 5L, "official");
+
+        assertFalse(result.isSuccess());
+        assertTrue(result.getItems().get(0).getMessage().contains("白名单"));
+        assertFalse(result.getItems().get(0).getMessage().contains("缺少搜索接口权限"));
         assertFalse(result.toString().contains("raw-secret"));
     }
 

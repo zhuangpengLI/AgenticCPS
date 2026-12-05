@@ -277,6 +277,66 @@ class TaobaoOfficialVendorClientTest {
     }
 
     @Test
+    void ipWhitelistRejectionIsDistinguishedFromApiPermissionAndExtractsOnlySourceIp() throws Exception {
+        mockHttp("""
+                {"error_response":{"code":11,"msg":"Insufficient isv permissions",
+                "sub_code":"isv.permission-ip-whitelist-limit",
+                "sub_msg":"The appkey test-key is only allowed to call from its ip white list, but the source ip 223.74.98.44 is not included",
+                "request_id":"15rihqv2o3tyd"}}
+                """);
+        var error = assertThrows(CpsVendorException.class,
+                () -> client.searchGoods(new CpsGoodsSearchRequest(), config("123")));
+        assertEquals("TOP_IP_WHITELIST_LIMIT", error.getUpstreamCode());
+        assertTrue(error.getMessage().contains("白名单"));
+        assertTrue(error.getMessage().contains("223.74.98.44"));
+        assertFalse(error.getMessage().contains("缺少搜索接口权限"));
+        assertFalse(error.getMessage().contains("test-key"));
+        assertFalse(error.getMessage().contains("test-secret"));
+
+        mockHttp("""
+                {"error_response":{"code":11,"msg":"Insufficient isv permissions",
+                "sub_code":"isv.permission-ip-whitelist-limit",
+                "sub_msg":"The appkey test-key failed with test-secret"}}
+                """);
+        var noIpError = assertThrows(CpsVendorException.class, () -> client.testConnection(config("123")));
+        assertEquals("TOP_IP_WHITELIST_LIMIT", noIpError.getUpstreamCode());
+        assertTrue(noIpError.getMessage().contains("白名单"));
+        assertFalse(noIpError.getMessage().contains("test-key"));
+        assertFalse(noIpError.getMessage().contains("test-secret"));
+
+        HttpClient http = mockHttp("""
+                {"error_response":{"code":11,"msg":"Insufficient isv permissions",
+                "sub_code":"isv.permission-ip-whitelist-limit",
+                "sub_msg":"The appkey test-key is only allowed to call from its ip white list, but the source ip 223.74.98.44 is not included"}}
+                """);
+        var activityError = assertThrows(CpsVendorException.class, () -> client.fetchActivities(
+                CpsThirdPartyActivityRequest.builder()
+                        .activityMaterialIds(List.of("venue-1", "venue-2"))
+                        .continueOnItemFailure(true).build(), config("123")));
+        assertEquals(CpsVendorCapability.ACTIVITY_PULL, activityError.getCapability());
+        assertEquals("TOP_IP_WHITELIST_LIMIT", activityError.getUpstreamCode());
+        assertTrue(activityError.getMessage().contains("白名单"));
+        assertTrue(activityError.getMessage().contains("223.74.98.44"));
+        assertFalse(activityError.getMessage().contains("test-key"));
+        verify(http, times(1)).send(any(HttpRequest.class), any());
+    }
+
+    @Test
+    void apiPackagePermissionFailureRemainsCode11WithoutLeakingSubMsg() throws Exception {
+        mockHttp("""
+                {"error_response":{"code":11,"msg":"Insufficient isv permissions",
+                "sub_code":"isv.permission-api-package-limit",
+                "sub_msg":"test-secret package required"}}
+                """);
+        var error = assertThrows(CpsVendorException.class,
+                () -> client.searchGoods(new CpsGoodsSearchRequest(), config("123")));
+        assertEquals("11", error.getUpstreamCode());
+        assertTrue(error.getMessage().contains("缺少搜索接口权限"));
+        assertFalse(error.getMessage().contains("白名单"));
+        assertFalse(error.getMessage().contains("test-secret"));
+    }
+
+    @Test
     void unsupportedPromotionAndOrdersFailExplicitly() {
         assertEquals("CAPABILITY_UNSUPPORTED", assertThrows(CpsVendorException.class,
                 () -> client.generatePromotionLink(new CpsPromotionLinkRequest(), config("123"))).getCode());

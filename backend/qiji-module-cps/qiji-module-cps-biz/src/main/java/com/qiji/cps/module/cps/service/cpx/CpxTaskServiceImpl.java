@@ -1,5 +1,6 @@
 package com.qiji.cps.module.cps.service.cpx;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.qiji.cps.framework.common.util.object.BeanUtils;
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxArticleSaveReqVO;
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxDashboardRespVO;
@@ -23,6 +24,7 @@ import com.qiji.cps.module.cps.dal.mysql.cpx.CpxTaskMapper;
 import com.qiji.cps.module.cps.dal.mysql.cpx.CpxTrackingLinkMapper;
 import com.qiji.cps.module.cps.enums.CpxPromotionMethodEnum;
 import jakarta.annotation.Resource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 import org.springframework.validation.annotation.Validated;
@@ -59,6 +61,8 @@ public class CpxTaskServiceImpl implements CpxTaskService {
     private CpxPlatformProfileMapper platformProfileMapper;
     @Resource
     private CpxSettlementRecordMapper settlementRecordMapper;
+    @Autowired(required = false)
+    private CpxPlatformOnboardingEvaluator platformOnboardingEvaluator;
 
     @Override
     public Long createTask(CpxTaskSaveReqVO createReqVO) {
@@ -202,6 +206,10 @@ public class CpxTaskServiceImpl implements CpxTaskService {
     @Override
     public Long createPlatformProfile(CpxPlatformProfileSaveReqVO createReqVO) {
         CpxPlatformProfileDO profile = BeanUtils.toBean(createReqVO, CpxPlatformProfileDO.class);
+        if (createReqVO.getOnboardingGuide() != null) {
+            profile.setExtraConfig(resolveOnboardingEvaluator()
+                    .mergeExtraConfig(createReqVO.getExtraConfig(), createReqVO.getOnboardingGuide()));
+        }
         profile.setStatus(createReqVO.getStatus() == null ? CpxTaskConstants.STATUS_ONLINE : createReqVO.getStatus());
         platformProfileMapper.insert(profile);
         return profile.getId();
@@ -210,7 +218,27 @@ public class CpxTaskServiceImpl implements CpxTaskService {
     @Override
     public void updatePlatformProfile(CpxPlatformProfileSaveReqVO updateReqVO) {
         CpxPlatformProfileDO profile = BeanUtils.toBean(updateReqVO, CpxPlatformProfileDO.class);
+        if (updateReqVO.getOnboardingGuide() != null) {
+            String baseExtraConfig = updateReqVO.getExtraConfig();
+            if (!StringUtils.hasText(baseExtraConfig) && updateReqVO.getId() != null) {
+                CpxPlatformProfileDO existing = platformProfileMapper.selectById(updateReqVO.getId());
+                if (existing != null) {
+                    baseExtraConfig = existing.getExtraConfig();
+                }
+            }
+            profile.setExtraConfig(resolveOnboardingEvaluator()
+                    .mergeExtraConfig(baseExtraConfig, updateReqVO.getOnboardingGuide()));
+        }
         platformProfileMapper.updateById(profile);
+    }
+
+    private CpxPlatformOnboardingEvaluator resolveOnboardingEvaluator() {
+        if (platformOnboardingEvaluator != null) {
+            return platformOnboardingEvaluator;
+        }
+        return new CpxPlatformOnboardingEvaluator(
+                new ObjectMapper(),
+                new CpxPlatformTemplateRegistry("", "https://your-domain.example.com"));
     }
 
     @Override
