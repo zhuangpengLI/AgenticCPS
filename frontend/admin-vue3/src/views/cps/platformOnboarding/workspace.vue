@@ -5,7 +5,7 @@
     <WorkspaceSummary :runtime-payload="runtimePayload" :draft-payload="draftPayload" />
     <el-card class="mt-12px" shadow="never">
       <PlatformStep v-if="currentStep === 0" ref="platformRef" :draft="draft" :mode="draft.mode" />
-      <VendorStep v-else-if="currentStep === 1" ref="vendorRef" :draft="draft" :descriptors="descriptors" :test-result="vendorTestResult" :testing-vendor-code="testingVendorCode" @test-vendor="runVendorTest" />
+      <VendorStep v-else-if="currentStep === 1" ref="vendorRef" :draft="draft" :descriptors="descriptors" :test-result="vendorTestResult" :testing-vendor-code="testingVendorCode" :focus-vendor-code="props.focusVendorCode" @test-vendor="runVendorTest" />
       <AdzoneStep v-else-if="currentStep === 2" ref="adzoneRef" :draft="draft" />
       <RebateStep v-else-if="currentStep === 3" ref="rebateRef" :draft="draft" />
       <ReviewStep v-else ref="reviewRef" :draft="draft" />
@@ -32,10 +32,18 @@ import ReviewStep from './components/ReviewStep.vue'
 import CheckResultPanel from './components/CheckResultPanel.vue'
 import WorkspaceSummary from './components/WorkspaceSummary.vue'
 
-const props = withDefaults(defineProps<{ platformCode?: string; mode?: 'create' | 'edit' }>(), { mode: 'create' })
+const props = withDefaults(defineProps<{ platformCode?: string; mode?: 'create' | 'edit'; initialStep?: string; focusVendorCode?: string }>(), { mode: 'create' })
 const emit = defineEmits<{ close: []; published: [PlatformOnboardingDraft] }>()
 const steps = [{ title: '平台信息' }, { title: 'API供应商' }, { title: '推广位' }, { title: '返利配置' }, { title: '检测与启用' }]
-const currentStep = ref(0)
+const resolveInitialStep = (step?: string) => {
+  const key = (step || '').toLowerCase()
+  if (key === 'vendor' || key === '1') return 1
+  if (key === 'adzone' || key === '2') return 2
+  if (key === 'rebate' || key === '3') return 3
+  if (key === 'review' || key === '4') return 4
+  return 0
+}
+const currentStep = ref(resolveInitialStep(props.initialStep))
 const originalDraft = shallowRef<PlatformOnboardingDraft>()
 const draft = ref<PlatformOnboardingDraft>(createEmptyDraft(props.platformCode || ''))
 const runtimePayload = shallowRef<PlatformOnboardingPayload>()

@@ -3,6 +3,8 @@
     v-if="route.query.mode"
     :platform-code="typeof route.query.platformCode === 'string' ? route.query.platformCode : undefined"
     :mode="route.query.mode === 'edit' ? 'edit' : 'create'"
+    :initial-step="typeof route.query.step === 'string' ? route.query.step : undefined"
+    :focus-vendor-code="typeof route.query.vendorCode === 'string' ? route.query.vendorCode : undefined"
     @close="closeWorkspace"
     @published="handlePublished"
   />

@@ -1,6 +1,23 @@
 <template>
   <!-- eslint-disable vue/no-mutating-props -->
   <div>
+    <div
+      v-if="props.focusVendorCode"
+      data-testid="vendor-focus-banner"
+      class="mb-12px flex flex-wrap items-center justify-between gap-8px rounded-6px border border-blue-200 bg-blue-50 px-12px py-10px text-13px text-blue-900"
+    >
+      <span>
+        来自「平台对接中心」快捷定位：目标 API 供应商 <strong>{{ props.focusVendorCode }}</strong>
+        {{ focusedVendorIndex >= 0 ? '已存在于当前平台配置中' : '尚未添加到当前平台' }}
+      </span>
+      <el-button
+        size="small"
+        type="primary"
+        @click="openFocusedVendor"
+      >
+        {{ focusedVendorIndex >= 0 ? '编辑该供应商凭证' : '添加该供应商' }}
+      </el-button>
+    </div>
     <el-alert title="主供应商用于运行时请求；备用供应商仅保存为候选配置，当前不自动故障切换" type="info" show-icon class="mb-12px" />
     <el-button type="primary" @click="openEditor()">添加供应商</el-button>
     <el-table :data="draft.vendors" class="mt-12px" border>
@@ -24,9 +41,40 @@ import type { PlatformOnboardingDraft, VendorDescriptor, VendorForm, OnboardingC
 import CheckResultPanel from './CheckResultPanel.vue'
 import VendorEditorDialog from './VendorEditorDialog.vue'
 
-const props = defineProps<{ draft: PlatformOnboardingDraft; descriptors?: VendorDescriptor[]; testResult?: OnboardingCheckResult; testingVendorCode?: string }>()
+const props = defineProps<{ draft: PlatformOnboardingDraft; descriptors?: VendorDescriptor[]; testResult?: OnboardingCheckResult; testingVendorCode?: string; focusVendorCode?: string }>()
 const emit = defineEmits<{ 'test-vendor': [VendorForm] }>()
 const availableDescriptors = computed(() => props.descriptors?.filter((item) => !props.draft.platform.platformCode || item.platformCode === props.draft.platform.platformCode) || [])
+const focusedVendorIndex = computed(() => {
+  if (!props.focusVendorCode) return -1
+  const code = props.focusVendorCode.toLowerCase()
+  return props.draft.vendors.findIndex((vendor) => (vendor.vendorCode || '').toLowerCase() === code)
+})
+const openFocusedVendor = () => {
+  if (!props.focusVendorCode) return
+  if (focusedVendorIndex.value >= 0) {
+    openEditor(props.draft.vendors[focusedVendorIndex.value], focusedVendorIndex.value)
+    return
+  }
+  const code = props.focusVendorCode
+  const desc = availableDescriptors.value.find((item) => item.vendorCode === code)
+  const resolvedType: 'official' | 'aggregator' =
+    desc?.vendorType === 'official' || code === 'official' ? 'official' : 'aggregator'
+  openEditor({
+    vendorCode: code,
+    vendorName: code,
+    vendorType: resolvedType,
+    platformCode: props.draft.platform.platformCode || props.draft.platformCode,
+    appKeyConfigured: false,
+    apiKeyConfigured: false,
+    appSecretConfigured: false,
+    authTokenConfigured: false,
+    apiBaseUrlConfigured: false,
+    extraConfigConfigured: false,
+    configuredFields: [],
+    priority: props.draft.vendors.length + 1,
+    status: 1
+  }, -1)
+}
 const dialogVisible = ref(false)
 const editingVendor = ref<VendorForm>()
 const editingIndex = ref(-1)

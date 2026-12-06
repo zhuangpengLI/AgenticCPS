@@ -6,9 +6,11 @@ import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformPreflightRespV
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformProfileRespVO;
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformProfileSaveReqVO;
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformTemplateRespVO;
+import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxVendorGuideRespVO;
 import com.qiji.cps.module.cps.service.cpx.CpxPlatformOnboardingEvaluator;
 import com.qiji.cps.module.cps.service.cpx.CpxPlatformTemplateRegistry;
 import com.qiji.cps.module.cps.service.cpx.CpxTaskService;
+import com.qiji.cps.module.cps.service.cpx.CpxVendorRuntimeStatusReader;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.annotation.Resource;
@@ -39,6 +41,8 @@ public class CpxPlatformProfileController {
     private CpxPlatformTemplateRegistry templateRegistry;
     @Resource
     private CpxPlatformOnboardingEvaluator onboardingEvaluator;
+    @Resource
+    private CpxVendorRuntimeStatusReader runtimeStatusReader;
 
     @PostMapping("/create")
     @Operation(summary = "创建平台对接档案")
@@ -85,6 +89,19 @@ public class CpxPlatformProfileController {
     @PreAuthorize("@ss.hasAnyPermissions('cpx:platform:query','cpx:platform:create','cpx:platform:update')")
     public CommonResult<List<CpxPlatformTemplateRespVO>> listPlatformTemplates() {
         return success(templateRegistry.listTemplates());
+    }
+
+    @GetMapping("/vendor-guides")
+    @Operation(summary = "按 API 供应商维度查询平台接入引导与平台侧配置入口")
+    @PreAuthorize("@ss.hasAnyPermissions('cpx:platform:query','cpx:platform:create','cpx:platform:update')")
+    public CommonResult<List<CpxVendorGuideRespVO>> listVendorGuides() {
+        List<CpxPlatformProfileRespVO> profiles = taskService.listPlatformProfiles().stream()
+                .map(onboardingEvaluator::toProfileResp)
+                .toList();
+        return success(templateRegistry.listVendorGuides(
+                runtimeStatusReader.listVendorDescriptors(),
+                runtimeStatusReader,
+                profiles));
     }
 
     @PostMapping("/preflight")

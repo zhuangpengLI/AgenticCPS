@@ -1,39 +1,99 @@
 import type {
+  CpxConfigScope,
   CpxEligibilityStatus,
   CpxMaterialStatus,
   CpxPlatformOnboardingGuide,
   CpxPlatformProfileRespVO,
   CpxPlatformProfileSaveVO,
-  CpxPlatformTemplateVO
+  CpxPlatformRuntimeEntryVO,
+  CpxVendorGuideRespVO
 } from '@/api/cpx/task'
 
 export const ONBOARDING_ROADMAP_STEPS = [
   {
     index: 0,
-    title: '选择平台与计费模式',
-    shortDesc: '套用平台模板，明确编码、API 地址与 CPS/CPA/CPL 计费模型'
+    title: '选供应商与目标平台',
+    shortDesc: '选定聚合商或官方直连通道，勾选拟开通平台，自动套用预设模板零手填'
   },
   {
     index: 1,
-    title: '接入资格自查',
-    shortDesc: '核对主体营业执照、媒体备案、高佣/API 权限是否获批'
+    title: '外部准备与白名单指引',
+    shortDesc: '按指引完成账号资料、接口权限、官方授权、PID 申请与 API 白名单，一键复制模板'
   },
   {
     index: 2,
-    title: '准备接入材料',
-    shortDesc: '对照清单备齐凭证、推广位与对账导入模板（密钥在配置中心托管）'
-  },
-  {
-    index: 3,
-    title: '白名单与回调配置',
-    shortDesc: '互换服务端出口 IP、配置回调来源 IP、安全域名与验签方式'
-  },
-  {
-    index: 4,
-    title: '预检验收与启用',
-    shortDesc: '执行就绪度预检并修复阻断项，启用后衔接平台配置中心'
+    title: '平台配置中心录入与验收',
+    shortDesc: '直达平台配置中心加密录入凭证与 PID 测试连通性，自动同步进度并启用'
   }
 ] as const
+
+export interface QuickStartScenario {
+  key: string
+  title: string
+  badge: string
+  badgeType: 'success' | 'primary' | 'warning' | 'info'
+  desc: string
+  vendorCode: string
+  platformCodes: string[]
+}
+
+export const QUICK_START_SCENARIOS: QuickStartScenario[] = [
+  {
+    key: 'ecommerce_fast',
+    title: '新手全电商快速上线',
+    badge: '首选 · 约15-30分钟',
+    badgeType: 'success',
+    desc: '通过折淘客一站式接入淘宝、京东、拼多多与淘宝闪购，无需逐家折腾官方资质',
+    vendorCode: 'zhetaoke',
+    platformCodes: ['taobao', 'jd', 'pdd', 'eleme']
+  },
+  {
+    key: 'search_high_commission',
+    title: '高佣选品与超级搜索',
+    badge: '选品推荐',
+    badgeType: 'primary',
+    desc: '通过大淘客快速获得全网爆品选品库、超级搜索与淘宝高佣转链能力',
+    vendorCode: 'dataoke',
+    platformCodes: ['taobao', 'jd', 'pdd']
+  },
+  {
+    key: 'local_life',
+    title: '本地生活高转化接入',
+    badge: '免繁琐资质',
+    badgeType: 'warning',
+    desc: '通过聚推客快速开通美团外卖/到店、滴滴打车与淘宝闪购活动取链',
+    vendorCode: 'jutuike',
+    platformCodes: ['meituan', 'didi', 'eleme']
+  },
+  {
+    key: 'official_direct',
+    title: '官方联盟直连方案',
+    badge: '零中间费',
+    badgeType: 'info',
+    desc: '具备企业主体与已备案载体时，直接对接淘宝/京东/拼多多等官方开放平台',
+    vendorCode: 'official',
+    platformCodes: ['taobao', 'jd', 'pdd']
+  }
+]
+
+export const VENDOR_TYPE_META: Record<
+  string,
+  { label: string; tagType: 'primary' | 'success' | 'warning' | 'info' }
+> = {
+  aggregator: { label: '聚合 API 供应商', tagType: 'primary' },
+  official: { label: '官方直连 API', tagType: 'success' },
+  custom: { label: '自定义 CPX 平台', tagType: 'warning' }
+}
+
+export const CONFIG_SCOPE_META: Record<
+  CpxConfigScope,
+  { label: string; shortLabel: string; tagType: 'warning' | 'primary' | 'success' | 'info' }
+> = {
+  EXTERNAL_VENDOR: { label: '第三方供应商后台配置', shortLabel: '供应商后台', tagType: 'warning' },
+  EXTERNAL_ALLIANCE: { label: '下游联盟官方后台配置', shortLabel: '联盟后台', tagType: 'info' },
+  PLATFORM_INTEGRATION: { label: '本系统 · 平台对接中心配置', shortLabel: '对接中心配置', tagType: 'primary' },
+  PLATFORM_ONBOARDING: { label: '本系统 · 平台配置中心配置', shortLabel: '平台侧配置', tagType: 'success' }
+}
 
 export const ELIGIBILITY_STATUS_OPTIONS: Array<{
   label: string
@@ -108,6 +168,45 @@ export function healthLabel(status?: string): string {
   return '待检测'
 }
 
+export function runtimeEntryMeta(entry?: CpxPlatformRuntimeEntryVO): {
+  label: string
+  tagType: 'success' | 'warning' | 'danger' | 'info' | 'primary'
+} {
+  if (!entry) return { label: '未配置', tagType: 'info' }
+  if (entry.runtimeEnabled && entry.connectionStatus === 'CONNECTED') {
+    return { label: '已启用', tagType: 'success' }
+  }
+  if (entry.credentialsConfigured && entry.adzoneConfigured) {
+    return { label: '待测试发布', tagType: 'primary' }
+  }
+  if (entry.credentialsConfigured) {
+    return { label: '待配推广位', tagType: 'warning' }
+  }
+  if (entry.vendorRegisteredInPlatform) {
+    return { label: '待补凭证', tagType: 'danger' }
+  }
+  return { label: '待平台配置', tagType: 'info' }
+}
+
+export function buildPlatformOnboardingQuery(
+  platformCode?: string,
+  vendorCode?: string,
+  step?: string
+): Record<string, string> {
+  const query: Record<string, string> = {}
+  if (platformCode) {
+    query.mode = 'edit'
+    query.platformCode = platformCode === 'taobao_flash' ? 'eleme' : platformCode
+  }
+  if (vendorCode && vendorCode !== 'custom') {
+    query.vendorCode = vendorCode
+  }
+  if (step) {
+    query.step = step
+  }
+  return query
+}
+
 const IPV4_CIDR_REGEX = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/
 const DOMAIN_REGEX = /^(?:\*\.)?(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,61}[a-zA-Z0-9])?\.)+[a-zA-Z]{2,63}$/
 
@@ -172,10 +271,14 @@ export function splitBatchEntries(raw: string): string[] {
     .filter(Boolean)
 }
 
-export function createEmptyGuide(templateCode = 'custom'): CpxPlatformOnboardingGuide {
+export function createEmptyGuide(vendorCode = 'custom'): CpxPlatformOnboardingGuide {
   return {
-    schemaVersion: 1,
-    templateCode,
+    schemaVersion: 2,
+    templateCode: vendorCode,
+    vendorCode,
+    vendorName: vendorCode === 'custom' ? '自定义 CPX 平台' : vendorCode,
+    vendorType: vendorCode === 'custom' ? 'custom' : 'aggregator',
+    targetPlatformCodes: [],
     eligibilityItems: [],
     materialItems: [],
     whitelistConfig: {
@@ -194,8 +297,12 @@ export function createEmptyGuide(templateCode = 'custom'): CpxPlatformOnboarding
 export function cloneGuide(guide?: CpxPlatformOnboardingGuide): CpxPlatformOnboardingGuide {
   if (!guide) return createEmptyGuide()
   return {
-    schemaVersion: guide.schemaVersion ?? 1,
-    templateCode: guide.templateCode ?? 'custom',
+    schemaVersion: guide.schemaVersion ?? 2,
+    templateCode: guide.templateCode ?? guide.vendorCode ?? 'custom',
+    vendorCode: guide.vendorCode ?? guide.templateCode ?? 'custom',
+    vendorName: guide.vendorName ?? '',
+    vendorType: guide.vendorType ?? 'aggregator',
+    targetPlatformCodes: [...(guide.targetPlatformCodes || [])],
     eligibilityItems: (guide.eligibilityItems || []).map((item) => ({ ...item })),
     materialItems: (guide.materialItems || []).map((item) => ({ ...item })),
     whitelistConfig: {
@@ -212,34 +319,52 @@ export function cloneGuide(guide?: CpxPlatformOnboardingGuide): CpxPlatformOnboa
   }
 }
 
-export function buildSaveModelFromTemplate(template?: CpxPlatformTemplateVO): CpxPlatformProfileSaveVO {
-  const baseCallback = template?.systemCallbackBaseUrl?.replace(/\/+$/, '') || 'https://your-domain.example.com'
-  const callbackPath = template?.recommendedCallbackPath || '/openapi/cpx/events/callback/custom'
+export function buildSaveModelFromVendorGuide(
+  vendor?: CpxVendorGuideRespVO,
+  overrideTargetPlatforms?: string[]
+): CpxPlatformProfileSaveVO {
+  const requiresCallback = vendor?.requiresCallback === true || vendor?.vendorCode === 'custom'
+  const baseCallback =
+    vendor?.systemCallbackBaseUrl?.replace(/\/+$/, '') || 'https://your-domain.example.com'
+  const callbackPath = vendor?.recommendedCallbackPath || '/openapi/cpx/events/callback/custom'
+  const allSupported = (vendor?.supportedPlatforms || []).map((sp) => sp.platformCode)
+  const defaultSelected =
+    vendor?.defaultSelectedPlatforms && vendor.defaultSelectedPlatforms.length > 0
+      ? vendor.defaultSelectedPlatforms.filter((code) => allSupported.includes(code))
+      : allSupported
+  const targetPlatformCodes =
+    overrideTargetPlatforms && overrideTargetPlatforms.length > 0
+      ? overrideTargetPlatforms.filter((code) => allSupported.length === 0 || allSupported.includes(code))
+      : defaultSelected
   return {
     id: undefined,
-    platformCode: template?.platformCode || '',
-    platformName: template?.platformName || '',
+    platformCode: vendor?.vendorCode === 'custom' ? '' : vendor?.vendorCode || '',
+    platformName: vendor?.vendorName || '',
     platformLogo: '',
-    supportedMethods: template?.recommendedMethods || 'CPS,CPA',
-    apiBaseUrl: template?.defaultApiBaseUrl || '',
-    callbackUrl: `${baseCallback}${callbackPath}`,
-    importTemplate: template?.defaultImportTemplate || '',
+    supportedMethods: vendor?.recommendedMethods || 'CPS,CPA',
+    apiBaseUrl: vendor?.defaultApiBaseUrl || '',
+    callbackUrl: requiresCallback ? `${baseCallback}${callbackPath}` : '',
+    importTemplate: vendor?.defaultImportTemplate || '',
     healthStatus: 'unknown',
     status: 0,
-    remark: template?.tagline || '',
+    remark: vendor?.tagline || '',
     extraConfig: '',
     onboardingGuide: {
-      schemaVersion: 1,
-      templateCode: template?.templateCode || 'custom',
-      eligibilityItems: (template?.eligibilityItems || []).map((item) => ({ ...item })),
-      materialItems: (template?.materialItems || []).map((item) => ({ ...item })),
+      schemaVersion: 2,
+      templateCode: vendor?.vendorCode || 'custom',
+      vendorCode: vendor?.vendorCode || 'custom',
+      vendorName: vendor?.vendorName || '自定义 CPX 平台',
+      vendorType: vendor?.vendorType || 'custom',
+      targetPlatformCodes,
+      eligibilityItems: (vendor?.eligibilityItems || []).map((item) => ({ ...item })),
+      materialItems: (vendor?.materialItems || []).map((item) => ({ ...item })),
       whitelistConfig: {
-        serverOutboundIps: [...(template?.systemOutboundIps || [])],
+        serverOutboundIps: [...(vendor?.systemOutboundIps || [])],
         platformCallbackIps: [],
         oauthRedirectDomains: [],
         safeDomains: [],
-        callbackSignAlgorithm: template?.defaultSignAlgorithm || 'HMAC_SHA256',
-        callbackSignHeader: template?.defaultSignHeader || 'X-Signature',
+        callbackSignAlgorithm: vendor?.defaultSignAlgorithm || 'HMAC_SHA256',
+        callbackSignHeader: vendor?.defaultSignHeader || 'X-Signature',
         whitelistConfirmed: false,
         remark: ''
       }

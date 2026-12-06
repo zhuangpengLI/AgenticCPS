@@ -17,10 +17,24 @@ import java.util.List;
 @AllArgsConstructor
 public class CpxPlatformOnboardingGuideVO {
 
-    public static final int CURRENT_SCHEMA_VERSION = 1;
+    public static final int CURRENT_SCHEMA_VERSION = 2;
 
     private Integer schemaVersion;
     private String templateCode;
+    /**
+     * 主接入 API 供应商编码：dataoke / haodanku / zhetaoke / dingdanxia / jutuike / miaoyouquan / shihuizhu / csj / official / custom
+     */
+    private String vendorCode;
+    private String vendorName;
+    /**
+     * aggregator / official / custom
+     */
+    private String vendorType;
+    /**
+     * 该供应商本次计划开通/覆盖的下游平台编码列表（如 taobao, jd, pdd, douyin, meituan, eleme）
+     */
+    @Builder.Default
+    private List<String> targetPlatformCodes = new ArrayList<>();
 
     @Builder.Default
     private List<EligibilityItem> eligibilityItems = new ArrayList<>();
@@ -41,6 +55,14 @@ public class CpxPlatformOnboardingGuideVO {
         private String key;
         private String title;
         private String category;
+        /**
+         * 配置归属方：EXTERNAL_VENDOR / EXTERNAL_ALLIANCE / PLATFORM_INTEGRATION / PLATFORM_ONBOARDING
+         */
+        private String configScope;
+        /**
+         * 若该资格项仅针对特定下游平台（如 taobao / jd / pdd），标明对应平台编码；为空表示供应商通用项
+         */
+        private String platformCode;
         private String description;
         private String officialGuideUrl;
         private Boolean required;
@@ -59,6 +81,14 @@ public class CpxPlatformOnboardingGuideVO {
     public static class MaterialItem {
         private String key;
         private String title;
+        /**
+         * 配置归属方：EXTERNAL_VENDOR / EXTERNAL_ALLIANCE / PLATFORM_INTEGRATION / PLATFORM_ONBOARDING
+         */
+        private String configScope;
+        /**
+         * 对应下游平台编码；为空表示供应商通用材料
+         */
+        private String platformCode;
         private String description;
         private String obtainPath;
         private Boolean required;
@@ -70,6 +100,13 @@ public class CpxPlatformOnboardingGuideVO {
         private String referenceHint;
         private String remark;
         private Boolean custom;
+        /**
+         * 当需在本系统平台侧配置时，指向站内配置路由与步骤（vendor / adzone / rebate / review）
+         */
+        private String configEntryRoute;
+        private String configEntryStep;
+        private String configEntryLabel;
+        private String fieldKey;
     }
 
     @Data

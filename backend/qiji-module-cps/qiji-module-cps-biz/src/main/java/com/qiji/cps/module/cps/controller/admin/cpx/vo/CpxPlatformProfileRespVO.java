@@ -10,7 +10,7 @@ import java.util.ArrayList;
 import java.util.List;
 
 /**
- * CPX 平台对接档案响应 VO（完全兼容原 CpxPlatformProfileDO 字段，并补充接入引导进度摘要）
+ * CPX 平台对接档案响应 VO（完全兼容原 CpxPlatformProfileDO 字段，并补充供应商维度接入引导进度与平台侧配置摘要）
  */
 @Data
 @Builder
@@ -33,6 +33,12 @@ public class CpxPlatformProfileRespVO {
     private LocalDateTime createTime;
     private LocalDateTime updateTime;
 
+    private String vendorCode;
+    private String vendorName;
+    private String vendorType;
+    @Builder.Default
+    private List<String> targetPlatformCodes = new ArrayList<>();
+
     private CpxPlatformOnboardingGuideVO onboardingGuide;
     private String onboardingStage;
     private String onboardingStageLabel;
@@ -46,7 +52,12 @@ public class CpxPlatformProfileRespVO {
     private Boolean whitelistConfigured;
     private Boolean callbackConfigured;
     private Boolean preflightPassed;
+    private Integer externalPendingCount;
+    private Integer platformSidePendingCount;
 
     @Builder.Default
     private List<String> missingItems = new ArrayList<>();
+
+    @Builder.Default
+    private List<CpxPlatformRuntimeEntryVO> platformConfigStatuses = new ArrayList<>();
 }

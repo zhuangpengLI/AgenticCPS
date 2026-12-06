@@ -1,16 +1,28 @@
 package com.qiji.cps.module.cps.service.cpx;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.qiji.cps.framework.common.pojo.PageResult;
+import com.qiji.cps.module.cps.client.CpsVendorConfigField;
+import com.qiji.cps.module.cps.client.CpsVendorConfigSchema;
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformOnboardingGuideVO;
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformPreflightReqVO;
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformPreflightRespVO;
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformProfileRespVO;
 import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxPlatformTemplateRespVO;
+import com.qiji.cps.module.cps.controller.admin.cpx.vo.CpxVendorGuideRespVO;
+import com.qiji.cps.module.cps.controller.admin.onboarding.vo.CpsOnboardingVendorRespVO;
+import com.qiji.cps.module.cps.controller.admin.onboarding.vo.CpsPlatformOnboardingDetailRespVO;
+import com.qiji.cps.module.cps.controller.admin.onboarding.vo.CpsPlatformOnboardingPageRespVO;
+import com.qiji.cps.module.cps.controller.admin.onboarding.vo.CpsPlatformOnboardingPayloadRespVO;
+import com.qiji.cps.module.cps.controller.admin.onboarding.vo.CpsVendorDescriptorRespVO;
 import com.qiji.cps.module.cps.dal.dataobject.cpx.CpxPlatformProfileDO;
+import com.qiji.cps.module.cps.service.onboarding.CpsPlatformOnboardingLifecycleService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.Mockito;
 
+import java.math.BigDecimal;
 import java.util.List;
 import java.util.Map;
 
@@ -18,6 +30,8 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 class CpxPlatformOnboardingEvaluatorTest {
 
@@ -55,11 +69,136 @@ class CpxPlatformOnboardingEvaluatorTest {
     }
 
     @Test
-    @DisplayName("mergeExtraConfig - 合并向导配置时保留历史自定义 JSON 键并写入 schemaVersion")
+    @DisplayName("vendorGuides - 按 API 供应商维度融合能力描述符、字段要求与平台侧配置入口")
+    void listVendorGuides_fusesDescriptorsAndSanitizedRuntimeStatus() {
+        CpsPlatformOnboardingLifecycleService lifecycleService = Mockito.mock(CpsPlatformOnboardingLifecycleService.class);
+        CpsVendorDescriptorRespVO ztkTaobao = CpsVendorDescriptorRespVO.builder()
+                .vendorCode("zhetaoke")
+                .platformCode("taobao")
+                .vendorType("aggregator")
+                .capabilities(List.of("SEARCH_GOODS", "CONVERT_LINK", "SYNC_ORDERS"))
+                .configSchema(new CpsVendorConfigSchema(List.of(
+                        CpsVendorConfigField.required("appKey", true),
+                        CpsVendorConfigField.required("sid", false)
+                )))
+                .build();
+        when(lifecycleService.getVendorDescriptors(null)).thenReturn(List.of(ztkTaobao));
+        when(lifecycleService.getPage(any())).thenReturn(new PageResult<>(List.of(
+                CpsPlatformOnboardingPageRespVO.builder()
+                        .platformCode("taobao")
+                        .platformName("淘宝联盟")
+                        .primaryVendorCode("zhetaoke")
+                        .runtimeDefaultAdzoneId("mm_1_2_3")
+                        .defaultRebateRate(new BigDecimal("80"))
+                        .completionPercent(100)
+                        .connectionStatus("SUCCESS")
+                        .runtimeStatus(1)
+                        .build()
+        ), 1L));
+        CpsPlatformOnboardingDetailRespVO detailResp = new CpsPlatformOnboardingDetailRespVO();
+        detailResp.setPlatformCode("taobao");
+        detailResp.setPayload(CpsPlatformOnboardingPayloadRespVO.builder()
+                .vendors(List.of(CpsOnboardingVendorRespVO.builder()
+                        .vendorCode("zhetaoke")
+                        .appKeyConfigured(true)
+                        .configuredFields(List.of("appKey", "sid"))
+                        .status(1)
+                        .build()))
+                .runtimeDefaultAdzoneId("mm_1_2_3")
+                .build());
+        when(lifecycleService.getDetail("taobao")).thenReturn(detailResp);
+
+        CpxVendorRuntimeStatusReader reader = new CpxVendorRuntimeStatusReader(lifecycleService);
+        List<CpxVendorGuideRespVO> guides = templateRegistry.listVendorGuides(
+                reader.listVendorDescriptors(), reader, List.of());
+
+        assertTrue(guides.stream().anyMatch(g -> "zhetaoke".equals(g.getVendorCode()) && "aggregator".equals(g.getVendorType())));
+        assertTrue(guides.stream().anyMatch(g -> "dataoke".equals(g.getVendorCode())));
+        assertTrue(guides.stream().anyMatch(g -> "haodanku".equals(g.getVendorCode())));
+        assertTrue(guides.stream().anyMatch(g -> "jutuike".equals(g.getVendorCode())));
+        assertTrue(guides.stream().anyMatch(g -> "official".equals(g.getVendorCode()) && "official".equals(g.getVendorType())));
+        assertTrue(guides.stream().anyMatch(g -> "custom".equals(g.getVendorCode())));
+
+        CpxVendorGuideRespVO ztk = guides.stream().filter(g -> "zhetaoke".equals(g.getVendorCode())).findFirst().orElseThrow();
+        CpxVendorGuideRespVO.SupportedPlatform tbPlatform = ztk.getSupportedPlatforms().stream()
+                .filter(p -> "taobao".equals(p.getPlatformCode())).findFirst().orElseThrow();
+        assertTrue(Boolean.TRUE.equals(tbPlatform.getRuntimeStatus().getCredentialsConfigured()));
+        assertTrue(Boolean.TRUE.equals(tbPlatform.getRuntimeStatus().getAdzoneConfigured()));
+        assertEquals("CONNECTED", tbPlatform.getRuntimeStatus().getConnectionStatus());
+        assertTrue(Boolean.TRUE.equals(tbPlatform.getRuntimeStatus().getRuntimeEnabled()));
+        assertTrue(tbPlatform.getConfigFields().stream().anyMatch(f -> "sid".equals(f.getName())));
+
+        // 验证新增的实操引导、模板与能力开关元数据
+        assertNotNull(ztk.getRecommendedScene());
+        assertNotNull(ztk.getEstimatedTime());
+        assertFalse(ztk.getPitfallTips().isEmpty());
+        assertFalse(ztk.getDefaultSelectedPlatforms().isEmpty());
+        assertTrue(Boolean.TRUE.equals(ztk.getRequiresOutboundIpWhitelist()));
+        assertFalse(Boolean.TRUE.equals(ztk.getRequiresCallback()));
+        assertFalse(ztk.getApplicationCopyTemplates().isEmpty());
+        assertFalse(ztk.getPidGuides().isEmpty());
+        assertFalse(ztk.getCredentialFieldGuides().isEmpty());
+        assertNotNull(ztk.getWhitelistSubmitTemplate());
+        assertTrue(ztk.getWhitelistSubmitTemplate().contains("203.0.113.10"));
+        assertNotNull(ztk.getOpsIpRequestTemplate());
+
+        // 验证平台侧配置项带有明确的配置入口
+        assertTrue(ztk.getMaterialItems().stream().anyMatch(m ->
+                CpxPlatformTemplateRegistry.SCOPE_PLATFORM_ONBOARDING.equals(m.getConfigScope())
+                        && "vendor".equals(m.getConfigEntryStep())
+                        && "/cps-config/platform-onboarding".equals(m.getConfigEntryRoute())));
+
+        // 确认全量模板无过时“饿了么”文案
+        for (CpxVendorGuideRespVO guide : guides) {
+            assertFalse(guide.getVendorName().contains("饿了么"));
+            for (CpxVendorGuideRespVO.SupportedPlatform sp : guide.getSupportedPlatforms()) {
+                assertFalse(sp.getPlatformName().contains("饿了么"));
+            }
+        }
+    }
+
+    @Test
+    @DisplayName("preflight - 联动平台配置中心生成平台侧待配置检查项与直达入口路由")
+    void preflight_generatesPlatformSideChecksWithDirectOnboardingRoutes() {
+        CpsPlatformOnboardingLifecycleService lifecycleService = Mockito.mock(CpsPlatformOnboardingLifecycleService.class);
+        when(lifecycleService.getVendorDescriptors(null)).thenReturn(List.of());
+        when(lifecycleService.getPage(any())).thenReturn(new PageResult<>(List.of(), 0L));
+        when(lifecycleService.getDetail("jd")).thenReturn(null);
+
+        CpxVendorRuntimeStatusReader reader = new CpxVendorRuntimeStatusReader(lifecycleService);
+        CpxPlatformOnboardingEvaluator connectedEvaluator =
+                new CpxPlatformOnboardingEvaluator(objectMapper, templateRegistry, reader);
+
+        CpxPlatformPreflightReqVO req = buildReadyRequest("jd");
+        req.getOnboardingGuide().setVendorCode("dataoke");
+        req.getOnboardingGuide().setVendorName("大淘客");
+        req.getOnboardingGuide().setVendorType("aggregator");
+        req.getOnboardingGuide().setTargetPlatformCodes(List.of("jd"));
+
+        CpxPlatformPreflightRespVO resp = connectedEvaluator.preflight(req);
+
+        assertTrue(resp.getPassed());
+        assertEquals("dataoke", resp.getVendorCode());
+        assertFalse(resp.getPlatformSideItems().isEmpty());
+        assertTrue(resp.getPlatformSidePendingCount() > 0);
+        assertTrue(resp.getPlatformSideItems().stream().anyMatch(item ->
+                "PLATFORM_CONFIG_ROUTE".equals(item.getActionType())
+                        && "jd".equals(item.getActionPlatformCode())
+                        && "dataoke".equals(item.getActionVendorCode())
+                        && "vendor".equals(item.getActionStep())
+                        && item.getActionRoute().contains("/cps-config/platform-onboarding?mode=edit&platformCode=jd&vendorCode=dataoke&step=vendor")));
+    }
+
+    @Test
+    @DisplayName("mergeExtraConfig - 合并向导配置时保留历史自定义 JSON 键并写入最新 schemaVersion")
     @SuppressWarnings("unchecked")
     void mergeExtraConfig_preservesLegacyKeysAndEmbedsOnboardingGuide() throws Exception {
         CpxPlatformOnboardingGuideVO guide = CpxPlatformOnboardingGuideVO.builder()
-                .templateCode("taobao")
+                .templateCode("zhetaoke")
+                .vendorCode("zhetaoke")
+                .vendorName("折淘客")
+                .vendorType("aggregator")
+                .targetPlatformCodes(List.of("taobao", "jd"))
                 .whitelistConfig(CpxPlatformOnboardingGuideVO.WhitelistConfig.builder()
                         .serverOutboundIps(List.of("203.0.113.10"))
                         .callbackSignAlgorithm("HMAC_SHA256")
@@ -74,9 +213,10 @@ class CpxPlatformOnboardingEvaluatorTest {
         assertEquals("p-100", parsed.get("partnerId"));
         assertNotNull(parsed.get("onboardingGuide"));
 
-        CpxPlatformOnboardingGuideVO extracted = evaluator.parseGuide(merged, "taobao");
+        CpxPlatformOnboardingGuideVO extracted = evaluator.parseGuide(merged, "zhetaoke");
         assertEquals(CpxPlatformOnboardingGuideVO.CURRENT_SCHEMA_VERSION, extracted.getSchemaVersion());
-        assertEquals("taobao", extracted.getTemplateCode());
+        assertEquals("zhetaoke", extracted.getVendorCode());
+        assertEquals(List.of("taobao", "jd"), extracted.getTargetPlatformCodes());
         assertEquals(List.of("203.0.113.10"), extracted.getWhitelistConfig().getServerOutboundIps());
     }
 
@@ -96,9 +236,9 @@ class CpxPlatformOnboardingEvaluatorTest {
         assertTrue(resp.getBlockingCount() >= 4);
         assertTrue(resp.getItems().stream().anyMatch(i -> "API_URL_SSRF".equals(i.getCode()) && "BLOCK".equals(i.getLevel())));
         assertTrue(resp.getItems().stream().anyMatch(i -> "CALLBACK_URL_SSRF".equals(i.getCode()) && "BLOCK".equals(i.getLevel())));
-        assertTrue(resp.getItems().stream().anyMatch(i -> "WHITELIST_OUTBOUND_IP_INVALID".equals(i.getCode()) && Integer.valueOf(3).equals(i.getStepIndex())));
-        assertTrue(resp.getItems().stream().anyMatch(i -> "WHITELIST_CALLBACK_IP_INVALID".equals(i.getCode()) && Integer.valueOf(3).equals(i.getStepIndex())));
-        assertTrue(resp.getItems().stream().anyMatch(i -> "WHITELIST_DOMAIN_INVALID".equals(i.getCode()) && Integer.valueOf(3).equals(i.getStepIndex())));
+        assertTrue(resp.getItems().stream().anyMatch(i -> "WHITELIST_OUTBOUND_IP_INVALID".equals(i.getCode()) && Integer.valueOf(1).equals(i.getStepIndex())));
+        assertTrue(resp.getItems().stream().anyMatch(i -> "WHITELIST_CALLBACK_IP_INVALID".equals(i.getCode()) && Integer.valueOf(1).equals(i.getStepIndex())));
+        assertTrue(resp.getItems().stream().anyMatch(i -> "WHITELIST_DOMAIN_INVALID".equals(i.getCode()) && Integer.valueOf(1).equals(i.getStepIndex())));
     }
 
     @Test
@@ -118,7 +258,6 @@ class CpxPlatformOnboardingEvaluatorTest {
     @Test
     @DisplayName("preflight - 按阶段依次识别资格核验中、材料准备中、待配白名单与已就绪/已启用")
     void preflight_tracksStageProgressionAndReadinessPercent() {
-        // 1. 资格未满足
         CpxPlatformPreflightReqVO req = buildReadyRequest("jd");
         req.getOnboardingGuide().getEligibilityItems().get(0).setStatus("PENDING");
         CpxPlatformPreflightRespVO stage1 = evaluator.preflight(req);
@@ -126,14 +265,12 @@ class CpxPlatformOnboardingEvaluatorTest {
         assertEquals("ELIGIBILITY_CHECK", stage1.getOnboardingStage());
         assertTrue(stage1.getReadinessPercent() < 100);
 
-        // 2. 资格满足，但材料未备齐
         req.getOnboardingGuide().getEligibilityItems().get(0).setStatus("SATISFIED");
         req.getOnboardingGuide().getMaterialItems().get(0).setStatus("NOT_READY");
         CpxPlatformPreflightRespVO stage2 = evaluator.preflight(req);
         assertFalse(stage2.getPassed());
         assertEquals("MATERIALS_PENDING", stage2.getOnboardingStage());
 
-        // 3. 资格与材料齐全，白名单未确认且无出口 IP
         req.getOnboardingGuide().getMaterialItems().get(0).setStatus("READY");
         req.getOnboardingGuide().getWhitelistConfig().setServerOutboundIps(List.of());
         req.getOnboardingGuide().getWhitelistConfig().setWhitelistConfirmed(false);
@@ -141,7 +278,6 @@ class CpxPlatformOnboardingEvaluatorTest {
         assertFalse(stage3.getPassed());
         assertEquals("WHITELIST_PENDING", stage3.getOnboardingStage());
 
-        // 4. 全部就绪（未启用）
         CpxPlatformPreflightReqVO readyReq = buildReadyRequest("jd");
         readyReq.setStatus(0);
         CpxPlatformPreflightRespVO stage4 = evaluator.preflight(readyReq);
@@ -150,7 +286,6 @@ class CpxPlatformOnboardingEvaluatorTest {
         assertEquals("READY", stage4.getOnboardingStage());
         assertEquals(0, stage4.getBlockingCount());
 
-        // 5. 全部就绪且已启用
         readyReq.setStatus(1);
         CpxPlatformPreflightRespVO stage5 = evaluator.preflight(readyReq);
         assertTrue(stage5.getPassed());
@@ -182,6 +317,120 @@ class CpxPlatformOnboardingEvaluatorTest {
         assertFalse(resp.getMissingItems().isEmpty());
     }
 
+    @Test
+    @DisplayName("preflight - 主动拉取类聚合商不强求事件回调地址，但显式填非法 SSRF 回调仍拦截")
+    void preflight_pullOnlyAggregatorSkipsCallbackBlockButStillBlocksSsrf() {
+        CpxPlatformPreflightReqVO req = buildReadyRequest("taobao");
+        req.setPlatformCode("dataoke");
+        req.setPlatformName("大淘客");
+        req.getOnboardingGuide().setVendorCode("dataoke");
+        req.getOnboardingGuide().setVendorName("大淘客");
+        req.getOnboardingGuide().setVendorType("aggregator");
+        req.setCallbackUrl("");
+
+        CpxPlatformPreflightRespVO resp = evaluator.preflight(req);
+        assertTrue(resp.getPassed());
+        assertTrue(resp.getItems().stream().anyMatch(i -> "CALLBACK_NOT_REQUIRED".equals(i.getCode()) && "PASS".equals(i.getLevel())));
+
+        req.setCallbackUrl("http://127.0.0.1:48080/internal");
+        CpxPlatformPreflightRespVO ssrfResp = evaluator.preflight(req);
+        assertFalse(ssrfResp.getPassed());
+        assertTrue(ssrfResp.getItems().stream().anyMatch(i -> "CALLBACK_URL_SSRF".equals(i.getCode()) && "BLOCK".equals(i.getLevel())));
+    }
+
+    @Test
+    @DisplayName("preflight - 系统未预设出口 IP 时降级为运维待办告警而非硬阻断")
+    void preflight_downgradesMissingOutboundIpToWarnWhenEnvNotConfigured() {
+        CpxPlatformTemplateRegistry noIpRegistry = new CpxPlatformTemplateRegistry("", "https://cps.example.com");
+        CpxPlatformOnboardingEvaluator noIpEvaluator = new CpxPlatformOnboardingEvaluator(objectMapper, noIpRegistry);
+
+        CpxPlatformPreflightReqVO req = buildReadyRequest("taobao");
+        req.setPlatformCode("zhetaoke");
+        req.getOnboardingGuide().setVendorCode("zhetaoke");
+        req.getOnboardingGuide().setVendorType("aggregator");
+        req.setCallbackUrl("");
+        req.getOnboardingGuide().getWhitelistConfig().setServerOutboundIps(List.of());
+        req.getOnboardingGuide().getWhitelistConfig().setWhitelistConfirmed(false);
+
+        CpxPlatformPreflightRespVO resp = noIpEvaluator.preflight(req);
+        assertTrue(resp.getPassed());
+        assertTrue(resp.getItems().stream().anyMatch(i -> "WHITELIST_OPS_IP_PENDING".equals(i.getCode()) && "WARN".equals(i.getLevel())));
+    }
+
+    @Test
+    @DisplayName("preflight - 平台配置中心已配凭证与 PID 时自动同步材料就绪状态，无需手工二次勾选")
+    void preflight_autoSyncsPlatformSideMaterialsFromRuntimeStatus() {
+        CpsPlatformOnboardingLifecycleService lifecycleService = Mockito.mock(CpsPlatformOnboardingLifecycleService.class);
+        when(lifecycleService.getVendorDescriptors(null)).thenReturn(List.of());
+        when(lifecycleService.getPage(any())).thenReturn(new PageResult<>(List.of(
+                CpsPlatformOnboardingPageRespVO.builder()
+                        .platformCode("taobao")
+                        .platformName("淘宝联盟")
+                        .primaryVendorCode("dataoke")
+                        .runtimeDefaultAdzoneId("mm_100_200_300")
+                        .defaultRebateRate(new BigDecimal("80"))
+                        .completionPercent(100)
+                        .connectionStatus("SUCCESS")
+                        .runtimeStatus(1)
+                        .build()
+        ), 1L));
+        CpsPlatformOnboardingDetailRespVO detailResp = new CpsPlatformOnboardingDetailRespVO();
+        detailResp.setPlatformCode("taobao");
+        detailResp.setPayload(CpsPlatformOnboardingPayloadRespVO.builder()
+                .vendors(List.of(CpsOnboardingVendorRespVO.builder()
+                        .vendorCode("dataoke")
+                        .appKeyConfigured(true)
+                        .configuredFields(List.of("appKey", "appSecret"))
+                        .status(1)
+                        .build()))
+                .runtimeDefaultAdzoneId("mm_100_200_300")
+                .build());
+        when(lifecycleService.getDetail("taobao")).thenReturn(detailResp);
+
+        CpxVendorRuntimeStatusReader reader = new CpxVendorRuntimeStatusReader(lifecycleService);
+        CpxPlatformOnboardingEvaluator connectedEvaluator =
+                new CpxPlatformOnboardingEvaluator(objectMapper, templateRegistry, reader);
+
+        CpxVendorGuideRespVO dataokeGuide = templateRegistry.findVendorGuide("dataoke", List.of(), reader).orElseThrow();
+        CpxPlatformOnboardingGuideVO guide = CpxPlatformOnboardingGuideVO.builder()
+                .schemaVersion(CpxPlatformOnboardingGuideVO.CURRENT_SCHEMA_VERSION)
+                .templateCode("dataoke")
+                .vendorCode("dataoke")
+                .vendorName("大淘客")
+                .vendorType("aggregator")
+                .targetPlatformCodes(List.of("taobao"))
+                .eligibilityItems(dataokeGuide.getEligibilityItems().stream()
+                        .peek(i -> i.setStatus("SATISFIED"))
+                        .toList())
+                // 仅手工勾选外部获取材料，平台侧凭证与推广位保持 NOT_READY，验证后端自动联动
+                .materialItems(dataokeGuide.getMaterialItems().stream()
+                        .peek(m -> {
+                            if (!CpxPlatformTemplateRegistry.SCOPE_PLATFORM_ONBOARDING.equals(m.getConfigScope())) {
+                                m.setStatus("READY");
+                            }
+                        })
+                        .toList())
+                .whitelistConfig(CpxPlatformOnboardingGuideVO.WhitelistConfig.builder()
+                        .serverOutboundIps(List.of("203.0.113.10"))
+                        .whitelistConfirmed(true)
+                        .build())
+                .build();
+
+        CpxPlatformPreflightReqVO req = new CpxPlatformPreflightReqVO();
+        req.setPlatformCode("dataoke");
+        req.setPlatformName("大淘客");
+        req.setSupportedMethods("CPS,CPA");
+        req.setApiBaseUrl("https://openapi.dataoke.com");
+        req.setCallbackUrl("");
+        req.setStatus(0);
+        req.setOnboardingGuide(guide);
+
+        CpxPlatformPreflightRespVO resp = connectedEvaluator.preflight(req);
+        assertTrue(resp.getPassed());
+        assertEquals(resp.getMaterialTotalCount(), resp.getMaterialDoneCount());
+        assertEquals(0, resp.getPlatformSidePendingCount());
+    }
+
     private CpxPlatformPreflightReqVO buildReadyRequest(String templateCode) {
         CpxPlatformTemplateRespVO template = templateRegistry.findTemplate(templateCode)
                 .orElseThrow();
@@ -190,6 +439,8 @@ class CpxPlatformOnboardingEvaluatorTest {
                         .key(item.getKey())
                         .title(item.getTitle())
                         .category(item.getCategory())
+                        .configScope(item.getConfigScope())
+                        .platformCode(item.getPlatformCode())
                         .description(item.getDescription())
                         .officialGuideUrl(item.getOfficialGuideUrl())
                         .required(item.getRequired())
@@ -200,6 +451,8 @@ class CpxPlatformOnboardingEvaluatorTest {
                 .map(item -> CpxPlatformOnboardingGuideVO.MaterialItem.builder()
                         .key(item.getKey())
                         .title(item.getTitle())
+                        .configScope(item.getConfigScope())
+                        .platformCode(item.getPlatformCode())
                         .description(item.getDescription())
                         .obtainPath(item.getObtainPath())
                         .required(item.getRequired())
@@ -211,6 +464,10 @@ class CpxPlatformOnboardingEvaluatorTest {
         CpxPlatformOnboardingGuideVO guide = CpxPlatformOnboardingGuideVO.builder()
                 .schemaVersion(CpxPlatformOnboardingGuideVO.CURRENT_SCHEMA_VERSION)
                 .templateCode(template.getTemplateCode())
+                .vendorCode("official")
+                .vendorName("官方直连 API")
+                .vendorType("official")
+                .targetPlatformCodes(List.of(template.getPlatformCode()))
                 .eligibilityItems(eligibilityItems)
                 .materialItems(materialItems)
                 .whitelistConfig(CpxPlatformOnboardingGuideVO.WhitelistConfig.builder()

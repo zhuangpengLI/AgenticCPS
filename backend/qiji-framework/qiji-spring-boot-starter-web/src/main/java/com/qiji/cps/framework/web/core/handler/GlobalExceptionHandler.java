@@ -27,6 +27,7 @@ import jakarta.validation.ValidationException;
 import lombok.AllArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.http.converter.HttpMessageNotWritableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.util.Assert;
 import org.springframework.validation.BindException;
@@ -45,8 +46,10 @@ import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.NoHandlerFoundException;
 import org.springframework.web.servlet.resource.NoResourceFoundException;
 
+import java.io.IOException;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 
@@ -66,6 +69,27 @@ public class GlobalExceptionHandler {
      * 忽略的 ServiceException 错误提示，避免打印过多 logger
      */
     public static final Set<String> IGNORE_ERROR_MESSAGES = SetUtils.asSet("无效的刷新令牌");
+
+    /**
+     * 客户端主动断开连接对应的 Servlet 容器异常类名（避免强依赖具体容器实现）
+     */
+    private static final Set<String> CLIENT_DISCONNECTED_EXCEPTION_CLASS_NAMES = SetUtils.asSet(
+            "org.apache.catalina.connector.ClientAbortException",
+            "org.eclipse.jetty.io.EofException"
+    );
+
+    /**
+     * 响应写出阶段常见客户端断开连接的 IOException 关键字（统一小写匹配）
+     */
+    private static final Set<String> CLIENT_DISCONNECTED_IO_MESSAGES = SetUtils.asSet(
+            "broken pipe",
+            "connection reset by peer",
+            "connection reset",
+            "an established connection was aborted",
+            "an existing connection was forcibly closed",
+            "你的主机中的软件中止了一个已建立的连接",
+            "远程主机强迫关闭了一个现有的连接"
+    );
 
     @SuppressWarnings("SpringJavaInjectionPointsAutowiringInspection")
     private final String applicationName;
@@ -372,6 +396,26 @@ public class GlobalExceptionHandler {
     }
 
     /**
+     * 处理 SpringMVC 响应写出异常
+     *
+     * 在 Spring Boot 4 / Jackson 3 中，客户端中途断开连接（ClientAbortException / AsyncRequestNotUsableException）
+     * 会在 JSON 序列化阶段被包装为 DatabindException -> HttpMessageNotWritableException。
+     * 此类客户端断连仅记录 debug 日志，不落库错误日志，也不再向已中断的响应写出 CommonResult；
+     * 若为真实序列化异常，仍交由 {@link #defaultExceptionHandler} 记录错误日志，响应已提交时不再二次写出。
+     */
+    @ExceptionHandler(HttpMessageNotWritableException.class)
+    public CommonResult<?> httpMessageNotWritableExceptionHandler(HttpServletRequest req, HttpServletResponse resp,
+                                                                  HttpMessageNotWritableException ex) {
+        if (isClientDisconnectedException(ex, true)) {
+            log.debug("[httpMessageNotWritableExceptionHandler][url({}) 客户端已断开连接]",
+                    req != null ? req.getRequestURI() : "", ex);
+            return null;
+        }
+        CommonResult<?> result = defaultExceptionHandler(req, ex);
+        return resp != null && resp.isCommitted() ? null : result;
+    }
+
+    /**
      * 处理系统异常，兜底处理所有的一切
      */
     @ExceptionHandler(value = Exception.class)
@@ -380,6 +424,12 @@ public class GlobalExceptionHandler {
         // 例如说：https://gitee.com/zhijiantianya/qiji-cloud/issues/ICSSRM、https://gitee.com/zhijiantianya/qiji-cloud/issues/ICT6FM
         if (ex.getCause() != null && ex.getCause() instanceof ServiceException) {
             return serviceExceptionHandler((ServiceException) ex.getCause());
+        }
+        // 特殊：客户端主动断开连接（例如被包装的 ClientAbortException / AsyncRequestNotUsableException）
+        if (isClientDisconnectedException(ex, false)) {
+            log.debug("[defaultExceptionHandler][url({}) 客户端已断开连接]",
+                    req != null ? req.getRequestURI() : "", ex);
+            return null;
         }
 
         // 情况一：处理表不存在的异常
@@ -505,6 +555,54 @@ public class GlobalExceptionHandler {
                     "[IoT 物联网 qiji-module-iot - 表结构未导入][参考 https://doc.iocoder.cn/iot/build/ 开启]");
         }
         return null;
+    }
+
+    /**
+     * 判断异常链中是否包含客户端主动断开连接导致的异常
+     *
+     * @param ex 异常
+     * @param includeResponseWriteIOException 是否将响应写出阶段的断连类 IOException 视为客户端断开
+     */
+    static boolean isClientDisconnectedException(Throwable ex, boolean includeResponseWriteIOException) {
+        Throwable current = ex;
+        int depth = 0;
+        while (current != null && depth < 32) {
+            if (current instanceof AsyncRequestNotUsableException) {
+                return true;
+            }
+            if (isClientDisconnectedExceptionType(current.getClass())) {
+                return true;
+            }
+            if (includeResponseWriteIOException && current instanceof IOException) {
+                String message = current.getMessage();
+                if (StrUtil.isNotBlank(message)) {
+                    String lowerMessage = message.toLowerCase(Locale.ROOT);
+                    for (String keyword : CLIENT_DISCONNECTED_IO_MESSAGES) {
+                        if (lowerMessage.contains(keyword)) {
+                            return true;
+                        }
+                    }
+                }
+            }
+            Throwable cause = current.getCause();
+            if (cause == current) {
+                break;
+            }
+            current = cause;
+            depth++;
+        }
+        return false;
+    }
+
+    private static boolean isClientDisconnectedExceptionType(Class<?> clazz) {
+        Class<?> current = clazz;
+        while (current != null && current != Object.class) {
+            if (CLIENT_DISCONNECTED_EXCEPTION_CLASS_NAMES.contains(current.getName())) {
+                return true;
+            }
+            current = current.getSuperclass();
+        }
+        return false;
     }
 
 }

@@ -16,11 +16,19 @@ export const CPX_PROMOTION_METHOD_OPTIONS = [
 export type CpxEligibilityStatus = 'PENDING' | 'APPLYING' | 'SATISFIED' | 'NOT_APPLICABLE'
 export type CpxMaterialStatus = 'NOT_READY' | 'READY' | 'VERIFIED'
 export type CpxPreflightLevel = 'PASS' | 'WARN' | 'BLOCK'
+export type CpxConfigScope =
+  | 'EXTERNAL_VENDOR'
+  | 'EXTERNAL_ALLIANCE'
+  | 'PLATFORM_INTEGRATION'
+  | 'PLATFORM_ONBOARDING'
+export type CpxVendorType = 'aggregator' | 'official' | 'custom'
 
 export interface CpxPlatformEligibilityItem {
   key: string
   title: string
   category: string
+  configScope?: CpxConfigScope
+  platformCode?: string | null
   description?: string
   officialGuideUrl?: string
   required: boolean
@@ -32,6 +40,8 @@ export interface CpxPlatformEligibilityItem {
 export interface CpxPlatformMaterialItem {
   key: string
   title: string
+  configScope?: CpxConfigScope
+  platformCode?: string | null
   description?: string
   obtainPath?: string
   required: boolean
@@ -40,6 +50,10 @@ export interface CpxPlatformMaterialItem {
   referenceHint?: string
   remark?: string
   custom?: boolean
+  configEntryRoute?: string
+  configEntryStep?: string
+  configEntryLabel?: string
+  fieldKey?: string
 }
 
 export interface CpxPlatformWhitelistConfig {
@@ -65,10 +79,115 @@ export interface CpxPlatformLastPreflight {
 export interface CpxPlatformOnboardingGuide {
   schemaVersion?: number
   templateCode?: string
+  vendorCode?: string
+  vendorName?: string
+  vendorType?: CpxVendorType | string
+  targetPlatformCodes: string[]
   eligibilityItems: CpxPlatformEligibilityItem[]
   materialItems: CpxPlatformMaterialItem[]
   whitelistConfig: CpxPlatformWhitelistConfig
   lastPreflight?: CpxPlatformLastPreflight
+}
+
+export interface CpxPlatformRuntimeEntryVO {
+  platformCode: string
+  platformName: string
+  vendorCode?: string
+  vendorRegisteredInPlatform: boolean
+  credentialsConfigured: boolean
+  missingCredentialFields: string[]
+  adzoneConfigured: boolean
+  rebateConfigured: boolean
+  connectionStatus: 'CONNECTED' | 'FAILED' | 'UNTESTED' | string
+  runtimeEnabled: boolean
+  completionPercent: number
+  onboardingRoute: string
+}
+
+export interface CpxVendorConfigFieldMeta {
+  name: string
+  label: string
+  required: boolean
+  sensitive: boolean
+}
+
+export interface CpxVendorCopyTemplate {
+  key: string
+  title: string
+  scene?: string
+  platformCode?: string | null
+  content: string
+}
+
+export interface CpxVendorPidGuide {
+  platformCode: string
+  platformName: string
+  obtainPath: string
+  formatExample: string
+  filingRequirement: string
+  testHint: string
+  officialPortalUrl?: string
+}
+
+export interface CpxVendorCredentialFieldGuide {
+  fieldName: string
+  label: string
+  obtainPath: string
+  exampleValue: string
+  required: boolean
+  sensitive: boolean
+  note?: string
+}
+
+export interface CpxVendorSupportedPlatform {
+  platformCode: string
+  platformName: string
+  capabilities: string[]
+  configFields: CpxVendorConfigFieldMeta[]
+  runtimeStatus: CpxPlatformRuntimeEntryVO
+}
+
+export interface CpxVendorGuideRespVO {
+  vendorCode: string
+  vendorName: string
+  vendorType: CpxVendorType | string
+  category: string
+  tagline: string
+  recommendedScene?: string
+  estimatedTime?: string
+  pitfallTips?: string[]
+  defaultSelectedPlatforms?: string[]
+  requiresOutboundIpWhitelist?: boolean
+  requiresCallback?: boolean
+  requiresOauthDomain?: boolean
+  requiresImportTemplate?: boolean
+  applicationCopyTemplates?: CpxVendorCopyTemplate[]
+  pidGuides?: CpxVendorPidGuide[]
+  credentialFieldGuides?: CpxVendorCredentialFieldGuide[]
+  whitelistSubmitTemplate?: string
+  opsIpRequestTemplate?: string
+  recommendedMethods: string
+  defaultApiBaseUrl: string
+  recommendedCallbackPath: string
+  defaultImportTemplate: string
+  officialPortalName?: string
+  officialPortalUrl?: string
+  whitelistGuide?: string
+  defaultSignAlgorithm?: string
+  defaultSignHeader?: string
+  systemOutboundIps: string[]
+  systemCallbackBaseUrl?: string
+  capabilities: string[]
+  supportedPlatforms: CpxVendorSupportedPlatform[]
+  eligibilityItems: CpxPlatformEligibilityItem[]
+  materialItems: CpxPlatformMaterialItem[]
+  existingProfileId?: number | null
+  existingReadinessPercent?: number | null
+  existingOnboardingStage?: string | null
+  existingOnboardingStageLabel?: string | null
+  existingStatus?: number | null
+  externalPendingCount?: number
+  platformSidePendingCount?: number
 }
 
 export interface CpxPlatformTemplateVO {
@@ -95,11 +214,17 @@ export interface CpxPlatformTemplateVO {
 export interface CpxPlatformPreflightCheckItem {
   code: string
   category: string
+  configScope?: CpxConfigScope
   stepIndex: number
   title: string
   level: CpxPreflightLevel
   message: string
   actionLabel?: string
+  actionType?: 'WIZARD_STEP' | 'PLATFORM_CONFIG_ROUTE' | 'EXTERNAL_LINK' | null
+  actionRoute?: string
+  actionPlatformCode?: string
+  actionVendorCode?: string
+  actionStep?: string
 }
 
 export interface CpxPlatformPreflightRespVO {
@@ -112,14 +237,22 @@ export interface CpxPlatformPreflightRespVO {
   passedCount: number
   checkedAt: string
   summary: string
+  vendorCode?: string
+  vendorName?: string
+  vendorType?: string
+  targetPlatformCodes: string[]
   eligibilityDoneCount: number
   eligibilityTotalCount: number
   materialDoneCount: number
   materialTotalCount: number
   whitelistConfigured: boolean
   callbackConfigured: boolean
+  externalPendingCount: number
+  platformSidePendingCount: number
   missingItems: string[]
   items: CpxPlatformPreflightCheckItem[]
+  platformConfigStatuses: CpxPlatformRuntimeEntryVO[]
+  platformSideItems: CpxPlatformPreflightCheckItem[]
 }
 
 export interface CpxTaskVO {
@@ -192,6 +325,10 @@ export interface CpxPlatformProfileRespVO extends CpxPlatformProfileSaveVO {
   id: number
   createTime?: string
   updateTime?: string
+  vendorCode?: string
+  vendorName?: string
+  vendorType?: string
+  targetPlatformCodes: string[]
   onboardingGuide: CpxPlatformOnboardingGuide
   onboardingStage: string
   onboardingStageLabel: string
@@ -205,7 +342,10 @@ export interface CpxPlatformProfileRespVO extends CpxPlatformProfileSaveVO {
   whitelistConfigured: boolean
   callbackConfigured: boolean
   preflightPassed: boolean
+  externalPendingCount: number
+  platformSidePendingCount: number
   missingItems: string[]
+  platformConfigStatuses: CpxPlatformRuntimeEntryVO[]
 }
 
 export interface CpxDashboardRespVO {
@@ -250,6 +390,8 @@ export const CpxTaskApi = {
     request.get<CpxPlatformProfileRespVO[]>({ url: '/cpx/platform-profile/list-enabled' }),
   listPlatformTemplates: () =>
     request.get<CpxPlatformTemplateVO[]>({ url: '/cpx/platform-profile/templates' }),
+  listVendorGuides: () =>
+    request.get<CpxVendorGuideRespVO[]>({ url: '/cpx/platform-profile/vendor-guides' }),
   preflightPlatformProfile: (data: Partial<CpxPlatformProfileSaveVO>) =>
     request.post<CpxPlatformPreflightRespVO>({ url: '/cpx/platform-profile/preflight', data })
 }
