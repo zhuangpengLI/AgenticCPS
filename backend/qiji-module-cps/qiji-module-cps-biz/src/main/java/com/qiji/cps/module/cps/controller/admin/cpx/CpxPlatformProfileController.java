@@ -70,18 +70,14 @@ public class CpxPlatformProfileController {
     @Operation(summary = "查询平台对接档案")
     @PreAuthorize("@ss.hasPermission('cpx:platform:query')")
     public CommonResult<List<CpxPlatformProfileRespVO>> listPlatformProfiles() {
-        return success(taskService.listPlatformProfiles().stream()
-                .map(onboardingEvaluator::toProfileResp)
-                .toList());
+        return success(onboardingEvaluator.toProfileRespList(taskService.listPlatformProfiles(), null));
     }
 
     @GetMapping("/list-enabled")
     @Operation(summary = "查询可用平台对接档案")
     @PreAuthorize("@ss.hasPermission('cpx:platform:query')")
     public CommonResult<List<CpxPlatformProfileRespVO>> listEnabledPlatformProfiles() {
-        return success(taskService.listEnabledPlatformProfiles().stream()
-                .map(onboardingEvaluator::toProfileResp)
-                .toList());
+        return success(onboardingEvaluator.toProfileRespList(taskService.listEnabledPlatformProfiles(), null));
     }
 
     @GetMapping("/templates")
@@ -95,12 +91,13 @@ public class CpxPlatformProfileController {
     @Operation(summary = "按 API 供应商维度查询平台接入引导与平台侧配置入口")
     @PreAuthorize("@ss.hasAnyPermissions('cpx:platform:query','cpx:platform:create','cpx:platform:update')")
     public CommonResult<List<CpxVendorGuideRespVO>> listVendorGuides() {
-        List<CpxPlatformProfileRespVO> profiles = taskService.listPlatformProfiles().stream()
-                .map(onboardingEvaluator::toProfileResp)
-                .toList();
+        CpxVendorRuntimeStatusReader.RuntimeSnapshot snapshot = runtimeStatusReader.loadSnapshot();
+        List<CpxPlatformProfileRespVO> profiles = onboardingEvaluator.toProfileRespList(
+                taskService.listPlatformProfiles(), snapshot);
         return success(templateRegistry.listVendorGuides(
-                runtimeStatusReader.listVendorDescriptors(),
+                snapshot.descriptors(),
                 runtimeStatusReader,
+                snapshot,
                 profiles));
     }
 

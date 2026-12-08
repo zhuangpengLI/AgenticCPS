@@ -99,6 +99,28 @@ public class CpxPlatformOnboardingEvaluator {
     }
 
     public CpxPlatformProfileRespVO toProfileResp(CpxPlatformProfileDO profile) {
+        return toProfileResp(profile, null);
+    }
+
+    public List<CpxPlatformProfileRespVO> toProfileRespList(
+            List<CpxPlatformProfileDO> profiles,
+            CpxVendorRuntimeStatusReader.RuntimeSnapshot snapshot) {
+        if (profiles == null || profiles.isEmpty()) {
+            return List.of();
+        }
+        CpxVendorRuntimeStatusReader.RuntimeSnapshot effectiveSnapshot = snapshot;
+        if (effectiveSnapshot == null && runtimeStatusReader != null) {
+            effectiveSnapshot = runtimeStatusReader.loadSnapshot();
+        }
+        CpxVendorRuntimeStatusReader.RuntimeSnapshot sharedSnapshot = effectiveSnapshot;
+        return profiles.stream()
+                .map(profile -> toProfileResp(profile, sharedSnapshot))
+                .toList();
+    }
+
+    public CpxPlatformProfileRespVO toProfileResp(
+            CpxPlatformProfileDO profile,
+            CpxVendorRuntimeStatusReader.RuntimeSnapshot snapshot) {
         if (profile == null) {
             return null;
         }
@@ -116,7 +138,7 @@ public class CpxPlatformOnboardingEvaluator {
         req.setExtraConfig(profile.getExtraConfig());
         req.setOnboardingGuide(guide);
 
-        CpxPlatformPreflightRespVO preflight = preflight(req);
+        CpxPlatformPreflightRespVO preflight = preflight(req, snapshot);
         return CpxPlatformProfileRespVO.builder()
                 .id(profile.getId())
                 .platformCode(profile.getPlatformCode())
@@ -157,6 +179,12 @@ public class CpxPlatformOnboardingEvaluator {
     }
 
     public CpxPlatformPreflightRespVO preflight(CpxPlatformPreflightReqVO req) {
+        return preflight(req, null);
+    }
+
+    public CpxPlatformPreflightRespVO preflight(
+            CpxPlatformPreflightReqVO req,
+            CpxVendorRuntimeStatusReader.RuntimeSnapshot snapshot) {
         CpxPlatformOnboardingGuideVO guide = req.getOnboardingGuide() != null
                 ? normalizeGuide(req.getOnboardingGuide(), req.getPlatformCode())
                 : parseGuide(req.getExtraConfig(), req.getPlatformCode());
@@ -165,7 +193,7 @@ public class CpxPlatformOnboardingEvaluator {
         List<String> missingItems = new ArrayList<>();
         Set<String> targetPlatforms = new LinkedHashSet<>(guide.getTargetPlatformCodes());
         // 预先读取本系统「平台配置中心」侧实时状态，便于自动同步凭证/PID 就绪状态
-        List<CpxPlatformRuntimeEntryVO> runtimeEntries = readRuntimeEntriesForGuide(guide);
+        List<CpxPlatformRuntimeEntryVO> runtimeEntries = readRuntimeEntriesForGuide(guide, snapshot);
         boolean requiresCallback = templateRegistry.requiresCallback(guide.getVendorCode());
         boolean requiresOutboundIp = templateRegistry.requiresOutboundIpWhitelist(guide.getVendorCode());
 
@@ -535,14 +563,18 @@ public class CpxPlatformOnboardingEvaluator {
         return DOMAIN_PATTERN.matcher(value.trim()).matches();
     }
 
-    private List<CpxPlatformRuntimeEntryVO> readRuntimeEntriesForGuide(CpxPlatformOnboardingGuideVO guide) {
+    private List<CpxPlatformRuntimeEntryVO> readRuntimeEntriesForGuide(
+            CpxPlatformOnboardingGuideVO guide,
+            CpxVendorRuntimeStatusReader.RuntimeSnapshot snapshot) {
         if (runtimeStatusReader == null
                 || "custom".equalsIgnoreCase(guide.getVendorCode())
                 || guide.getTargetPlatformCodes() == null
                 || guide.getTargetPlatformCodes().isEmpty()) {
             return List.of();
         }
-        return runtimeStatusReader.readRuntimeEntries(guide.getVendorCode(), guide.getTargetPlatformCodes(), null);
+        return snapshot != null
+                ? runtimeStatusReader.readRuntimeEntries(guide.getVendorCode(), guide.getTargetPlatformCodes(), snapshot)
+                : runtimeStatusReader.readRuntimeEntries(guide.getVendorCode(), guide.getTargetPlatformCodes(), (List<com.qiji.cps.module.cps.controller.admin.onboarding.vo.CpsVendorDescriptorRespVO>) null);
     }
 
     private List<CpxPlatformPreflightRespVO.CheckItem> buildPlatformSideChecks(

@@ -54,25 +54,20 @@ public class CpsPlatformOnboardingLifecycleService {
             CpsPlatformOnboardingPageReqVO request) {
         CpsPlatformOnboardingPageReqVO req =
                 request == null ? new CpsPlatformOnboardingPageReqVO() : request;
-        LinkedHashSet<String> codes = new LinkedHashSet<>();
-        addAllNormalized(codes, clientFactory.getRegisteredPlatformCodes());
-        safeList(clientFactory.getRegisteredVendorDescriptors()).stream()
-                .filter(Objects::nonNull)
-                .map(CpsVendorDescriptor::getPlatformCode)
-                .forEach(code -> addNormalized(codes, code));
-        try {
-            CpsPlatformPageReqVO allReq = new CpsPlatformPageReqVO();
-            allReq.setPageNo(1);
-            allReq.setPageSize(200);
-            PageResult<CpsPlatformDO> configured = platformService.getPlatformPage(allReq);
-            safeList(configured == null ? null : configured.getList()).stream()
-                    .map(CpsPlatformDO::getPlatformCode)
-                    .forEach(code -> addNormalized(codes, code));
-        } catch (RuntimeException ignored) {
-            // A capability-only list is still useful when the runtime table is unavailable.
-        }
+        Map<String, CpsPlatformDO> configuredPlatforms = new LinkedHashMap<>();
+        LinkedHashSet<String> codes = collectKnownPlatformCodes(null, configuredPlatforms);
+        Map<String, CpsPlatformOnboardingDraftService.PlatformBatchDetail> batchDetails =
+                loadBatchDetailsSafely(codes);
         List<CpsPlatformOnboardingPageRespVO> all = codes.stream()
-                .map(this::toPageItem)
+                .map(code -> {
+                    CpsPlatformOnboardingDraftService.PlatformBatchDetail batch = batchDetails.get(code);
+                    if (batch != null) {
+                        CpsPlatformDO platform = batch.runtimePlatform() != null
+                                ? batch.runtimePlatform() : configuredPlatforms.get(code);
+                        return toPageItem(code, batch.runtimeDetail(), batch.draftDetail(), platform);
+                    }
+                    return toPageItem(code);
+                })
                 .filter(item -> matches(item, req))
                 .sorted(Comparator.comparing(CpsPlatformOnboardingPageRespVO::getPlatformCode,
                         Comparator.nullsLast(String::compareTo)))
@@ -84,10 +79,42 @@ public class CpsPlatformOnboardingLifecycleService {
         return new PageResult<>(all.subList(from, to), (long) all.size());
     }
 
+    public OnboardingRuntimeSnapshot loadRuntimeSnapshot(Collection<String> extraPlatformCodes) {
+        Map<String, CpsPlatformDO> configuredPlatforms = new LinkedHashMap<>();
+        LinkedHashSet<String> codes = collectKnownPlatformCodes(extraPlatformCodes, configuredPlatforms);
+        if (codes.isEmpty()) {
+            return null;
+        }
+        Map<String, CpsPlatformOnboardingDraftService.PlatformBatchDetail> batchDetails =
+                loadBatchDetailsSafely(codes);
+        if (batchDetails.isEmpty()) {
+            return null;
+        }
+        Map<String, CpsPlatformOnboardingPageRespVO> pageByPlatform = new LinkedHashMap<>(codes.size());
+        Map<String, CpsPlatformOnboardingDetailRespVO> detailByPlatform = new LinkedHashMap<>(codes.size());
+        for (String code : codes) {
+            CpsPlatformOnboardingDraftService.PlatformBatchDetail batch = batchDetails.get(code);
+            if (batch == null) {
+                continue;
+            }
+            CpsPlatformDO platform = batch.runtimePlatform() != null
+                    ? batch.runtimePlatform() : configuredPlatforms.get(code);
+            pageByPlatform.put(code, toPageItem(code, batch.runtimeDetail(), batch.draftDetail(), platform));
+            detailByPlatform.put(code, combineDetail(batch.runtimeDetail(), batch.draftDetail()));
+        }
+        return new OnboardingRuntimeSnapshot(pageByPlatform, detailByPlatform);
+    }
+
     public CpsPlatformOnboardingDetailRespVO getDetail(String platformCode) {
         String code = normalize(platformCode);
         CpsPlatformOnboardingDetailRespVO runtime = draftService.getRuntimeDetail(code);
         CpsPlatformOnboardingDetailRespVO draft = draftService.getDetail(code);
+        return combineDetail(runtime, draft);
+    }
+
+    private CpsPlatformOnboardingDetailRespVO combineDetail(
+            CpsPlatformOnboardingDetailRespVO runtime,
+            CpsPlatformOnboardingDetailRespVO draft) {
         if (runtime == null) {
             return draft;
         }
@@ -97,6 +124,48 @@ public class CpsPlatformOnboardingLifecycleService {
             runtime.setPayload(draft.getPayload());
         }
         return runtime;
+    }
+
+    private LinkedHashSet<String> collectKnownPlatformCodes(
+            Collection<String> extraPlatformCodes,
+            Map<String, CpsPlatformDO> configuredPlatforms) {
+        LinkedHashSet<String> codes = new LinkedHashSet<>();
+        addAllNormalized(codes, clientFactory.getRegisteredPlatformCodes());
+        safeList(clientFactory.getRegisteredVendorDescriptors()).stream()
+                .filter(Objects::nonNull)
+                .map(CpsVendorDescriptor::getPlatformCode)
+                .forEach(code -> addNormalized(codes, code));
+        addAllNormalized(codes, extraPlatformCodes);
+        try {
+            CpsPlatformPageReqVO allReq = new CpsPlatformPageReqVO();
+            allReq.setPageNo(1);
+            allReq.setPageSize(200);
+            PageResult<CpsPlatformDO> configured = platformService.getPlatformPage(allReq);
+            safeList(configured == null ? null : configured.getList()).forEach(platform -> {
+                if (platform != null && StringUtils.hasText(platform.getPlatformCode())) {
+                    String normalized = normalize(platform.getPlatformCode());
+                    codes.add(normalized);
+                    configuredPlatforms.putIfAbsent(normalized, platform);
+                }
+            });
+        } catch (RuntimeException ignored) {
+            // A capability-only list is still useful when the runtime table is unavailable.
+        }
+        return codes;
+    }
+
+    private Map<String, CpsPlatformOnboardingDraftService.PlatformBatchDetail> loadBatchDetailsSafely(
+            Collection<String> codes) {
+        if (draftService == null || codes == null || codes.isEmpty()) {
+            return Map.of();
+        }
+        try {
+            Map<String, CpsPlatformOnboardingDraftService.PlatformBatchDetail> details =
+                    draftService.getBatchDetails(codes);
+            return details == null ? Map.of() : details;
+        } catch (RuntimeException ignored) {
+            return Map.of();
+        }
     }
 
     public List<CpsPlatformCapabilityRespVO> getPlatformCapabilities(
@@ -197,14 +266,19 @@ public class CpsPlatformOnboardingLifecycleService {
     }
 
     private CpsPlatformOnboardingPageRespVO toPageItem(String code) {
-        CpsPlatformOnboardingDetailRespVO runtime = safeRuntimeDetail(code);
-        CpsPlatformOnboardingDetailRespVO draft = safeDraftDetail(code);
+        return toPageItem(code, safeRuntimeDetail(code), safeDraftDetail(code), safePlatform(code));
+    }
+
+    private CpsPlatformOnboardingPageRespVO toPageItem(
+            String code,
+            CpsPlatformOnboardingDetailRespVO runtime,
+            CpsPlatformOnboardingDetailRespVO draft,
+            CpsPlatformDO platform) {
         CpsPlatformOnboardingPayload runtimePayload = payload(runtime);
         CpsPlatformOnboardingPayload draftPayload = payload(draft);
         CpsPlatformOnboardingPayload effectivePayload =
                 draft != null && draft.getId() != null && draftPayload != null
                         ? draftPayload : runtimePayload;
-        CpsPlatformDO platform = safePlatform(code);
         String name = effectivePayload == null || effectivePayload.getPlatform() == null
                 ? null : effectivePayload.getPlatform().getPlatformName();
         if (platform != null && StringUtils.hasText(platform.getPlatformName())) {
@@ -498,7 +572,7 @@ public class CpsPlatformOnboardingLifecycleService {
         if (normalized != null) target.add(normalized);
     }
 
-    private static void addAllNormalized(Set<String> target, Set<String> values) {
+    private static void addAllNormalized(Set<String> target, Collection<String> values) {
         if (values != null) values.forEach(value -> addNormalized(target, value));
     }
 
@@ -508,5 +582,10 @@ public class CpsPlatformOnboardingLifecycleService {
 
     private static <T> Set<T> safeSet(Set<T> values) {
         return values == null ? Set.of() : values;
+    }
+
+    public record OnboardingRuntimeSnapshot(
+            Map<String, CpsPlatformOnboardingPageRespVO> pageByPlatform,
+            Map<String, CpsPlatformOnboardingDetailRespVO> detailByPlatform) {
     }
 }

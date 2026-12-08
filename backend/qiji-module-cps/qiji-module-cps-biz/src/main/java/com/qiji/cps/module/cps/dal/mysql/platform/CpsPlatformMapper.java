@@ -7,6 +7,7 @@ import com.qiji.cps.module.cps.controller.admin.platform.vo.CpsPlatformPageReqVO
 import com.qiji.cps.module.cps.dal.dataobject.platform.CpsPlatformDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -27,6 +28,14 @@ public interface CpsPlatformMapper extends BaseMapperX<CpsPlatformDO> {
 
     default CpsPlatformDO selectByPlatformCode(String platformCode) {
         return selectOne(CpsPlatformDO::getPlatformCode, platformCode);
+    }
+
+    default List<CpsPlatformDO> selectListByPlatformCodes(Collection<String> platformCodes) {
+        if (platformCodes == null || platformCodes.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<CpsPlatformDO>()
+                .in(CpsPlatformDO::getPlatformCode, platformCodes));
     }
 
     default List<CpsPlatformDO> selectListByStatus(Integer status) {

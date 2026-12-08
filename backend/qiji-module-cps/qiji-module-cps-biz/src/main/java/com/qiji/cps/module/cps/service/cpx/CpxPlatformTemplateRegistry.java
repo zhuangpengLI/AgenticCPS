@@ -103,12 +103,40 @@ public class CpxPlatformTemplateRegistry {
             List<CpsVendorDescriptorRespVO> descriptors,
             CpxVendorRuntimeStatusReader runtimeReader,
             List<CpxPlatformProfileRespVO> existingProfiles) {
+        return listVendorGuides(descriptors, runtimeReader, null, existingProfiles);
+    }
+
+    public List<CpxVendorGuideRespVO> listVendorGuides(
+            List<CpsVendorDescriptorRespVO> descriptors,
+            CpxVendorRuntimeStatusReader runtimeReader,
+            CpxVendorRuntimeStatusReader.RuntimeSnapshot snapshot,
+            List<CpxPlatformProfileRespVO> existingProfiles) {
         List<CpsVendorDescriptorRespVO> safeDescriptors = descriptors == null ? List.of() : descriptors;
         Map<String, CpxPlatformProfileRespVO> profileByVendor = indexProfilesByVendor(existingProfiles);
 
+        CpxVendorRuntimeStatusReader.RuntimeSnapshot effectiveSnapshot = snapshot;
+        if (effectiveSnapshot == null && runtimeReader != null) {
+            LinkedHashSet<String> allPlatforms = new LinkedHashSet<>();
+            for (VendorBlueprint bp : vendorBlueprints.values()) {
+                if (!"custom".equals(bp.vendorCode)) {
+                    allPlatforms.addAll(bp.defaultPlatforms);
+                }
+            }
+            for (CpsVendorDescriptorRespVO d : safeDescriptors) {
+                if (d != null) {
+                    String normalized = CpxVendorRuntimeStatusReader.normalizePlatformCode(d.getPlatformCode());
+                    if (StringUtils.hasText(normalized)) {
+                        allPlatforms.add(normalized);
+                    }
+                }
+            }
+            effectiveSnapshot = runtimeReader.loadSnapshot(safeDescriptors, allPlatforms);
+        }
+
         List<CpxVendorGuideRespVO> guides = new ArrayList<>();
         for (VendorBlueprint bp : vendorBlueprints.values()) {
-            guides.add(materializeVendorGuide(bp, safeDescriptors, runtimeReader, profileByVendor.get(bp.vendorCode)));
+            guides.add(materializeVendorGuide(bp, safeDescriptors, runtimeReader, effectiveSnapshot,
+                    profileByVendor.get(bp.vendorCode)));
         }
         return guides;
     }
@@ -124,7 +152,10 @@ public class CpxPlatformTemplateRegistry {
         if (bp == null) {
             return Optional.empty();
         }
-        return Optional.of(materializeVendorGuide(bp, descriptors == null ? List.of() : descriptors, runtimeReader, null));
+        List<CpsVendorDescriptorRespVO> safeDescriptors = descriptors == null ? List.of() : descriptors;
+        CpxVendorRuntimeStatusReader.RuntimeSnapshot snapshot = runtimeReader == null
+                ? null : runtimeReader.loadSnapshot(safeDescriptors, bp.defaultPlatforms);
+        return Optional.of(materializeVendorGuide(bp, safeDescriptors, runtimeReader, snapshot, null));
     }
 
     public List<String> getSystemOutboundIps() {
@@ -161,6 +192,7 @@ public class CpxPlatformTemplateRegistry {
             VendorBlueprint bp,
             List<CpsVendorDescriptorRespVO> descriptors,
             CpxVendorRuntimeStatusReader runtimeReader,
+            CpxVendorRuntimeStatusReader.RuntimeSnapshot snapshot,
             CpxPlatformProfileRespVO existingProfile) {
         List<CpsVendorDescriptorRespVO> vendorDescriptors = descriptors.stream()
                 .filter(d -> d != null && bp.vendorCode.equalsIgnoreCase(d.getVendorCode()))
@@ -177,7 +209,7 @@ public class CpxPlatformTemplateRegistry {
 
         Map<String, CpxPlatformRuntimeEntryVO> runtimeByPlatform = new LinkedHashMap<>();
         if (runtimeReader != null && !platformList.isEmpty() && !"custom".equals(bp.vendorCode)) {
-            for (CpxPlatformRuntimeEntryVO entry : runtimeReader.readRuntimeEntries(bp.vendorCode, platformList, descriptors)) {
+            for (CpxPlatformRuntimeEntryVO entry : runtimeReader.readRuntimeEntries(bp.vendorCode, platformList, snapshot)) {
                 runtimeByPlatform.put(entry.getPlatformCode(), entry);
             }
         }
@@ -901,69 +933,6 @@ public class CpxPlatformTemplateRegistry {
                         material("jtk_apikey", "获取聚推客 ApiKey 与 PubId", SCOPE_EXTERNAL_VENDOR, null,
                                 "获取 apikey、pub_id 及常用本地生活活动 ID 清单（外卖/打车/到店）。",
                                 "聚推客控制台 -> API 对接 -> 开发者配置", true, true)
-                )
-        ));
-
-        map.put("miaoyouquan", new VendorBlueprint(
-                "miaoyouquan", "喵有卷", "aggregator", "电商返利聚合 API",
-                "支持淘宝、京东、拼多多高佣查券、转链与订单同步的轻量聚合通道",
-                "轻量化电商查券与备用通道", "约 15-20 分钟",
-                List.of(
-                        "在平台配置中心填入 Apkey 与绑定的 tbname 即可快速测试转链",
-                        "主动调用模式，无需配置复杂事件回调"
-                ),
-                List.of("taobao", "jd", "pdd"),
-                true, false, false, false,
-                "CPS,CPA",
-                "https://api.open.21ds.cn",
-                "/openapi/cpx/events/callback/miaoyouquan",
-                "CSV/Excel：order_id,item_id,pid,pay_amount,commission_amount",
-                "喵有卷开放平台", "https://open.21ds.cn/",
-                "在喵有卷开放平台配置固定出口 IP 白名单，并绑定有效联盟账号授权。",
-                "MD5", "X-Signature",
-                List.of("taobao", "jd", "pdd"),
-                List.of("商品搜索", "高效转链", "订单同步"),
-                List.of("appKey", "tbname"),
-                List.of(
-                        eligibility("myq_account", "注册喵有卷开放平台并开通接口套餐", "账号与权限",
-                                SCOPE_EXTERNAL_VENDOR, null,
-                                "已注册喵有卷开放平台并开通高佣转链与订单查询接口权限。",
-                                "https://open.21ds.cn/", true)
-                ),
-                List.of(
-                        material("myq_apkey", "获取喵有卷 Apkey 与已绑定 tbname", SCOPE_EXTERNAL_VENDOR, null,
-                                "在喵有卷控制台获取 apkey 与已绑定的 tbname 授权信息。",
-                                "喵有卷控制台 -> 应用凭证", true, true)
-                )
-        ));
-
-        map.put("shihuizhu", new VendorBlueprint(
-                "shihuizhu", "实惠猪", "aggregator", "电商返利聚合 API",
-                "提供淘宝、京东、拼多多选品与转链通道，适合多通道容灾与比价备用",
-                "多通道容灾与备用转链", "约 15-20 分钟",
-                List.of("适合作为主聚合商之外的容灾备用通道，在平台配置中心可设为备用供应商"),
-                List.of("taobao", "jd", "pdd"),
-                true, false, false, false,
-                "CPS,CPA",
-                "https://api.shihuizhu.com",
-                "/openapi/cpx/events/callback/shihuizhu",
-                "CSV/Excel：order_id,item_id,pid,pay_amount,commission_amount",
-                "实惠猪开放平台", "https://www.shihuizhu.com/",
-                "在实惠猪开放平台配置我方出口 IP 白名单。",
-                "MD5", "X-Signature",
-                List.of("taobao", "jd", "pdd"),
-                List.of("商品搜索", "高效转链"),
-                List.of("appKey", "appSecret"),
-                List.of(
-                        eligibility("shz_account", "完成实惠猪开放平台账号审核与 API 开通", "账号与权限",
-                                SCOPE_EXTERNAL_VENDOR, null,
-                                "已完成实惠猪平台入驻与 API 接口调用权限开通。",
-                                "https://www.shihuizhu.com/", true)
-                ),
-                List.of(
-                        material("shz_key", "获取实惠猪 AppKey / AppSecret", SCOPE_EXTERNAL_VENDOR, null,
-                                "从实惠猪后台获取接口密钥并在平台配置中心加密录入。",
-                                "实惠猪控制台 -> API 配置", true, true)
                 )
         ));
 

@@ -14,6 +14,7 @@
   聚合商品、优惠、推广、订单和返利资产，让运营与 AI Agent 共用一套能力底座
 </p>
 
+> 在线文档：[https://zhuangpengli.github.io/AgenticCPS-doc/](https://zhuangpengli.github.io/AgenticCPS-doc/)<br/>
 > 代码仓库：[Gitee](https://gitee.com/zhuangpengli/AgenticCPS) · [GitCode](https://gitcode.com/lizhuangpeng/AgenticCPS) · [GitHub](https://github.com/zhuangpengLI/AgenticCPS)
 
 快速部署请先阅读 [快速开始](./docs/快速开始.md)；模块位置和接口入口见 [项目地图](./docs/project-map.md)。

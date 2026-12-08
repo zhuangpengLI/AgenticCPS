@@ -7,6 +7,7 @@ import com.qiji.cps.module.cps.controller.admin.adzone.vo.CpsAdzonePageReqVO;
 import com.qiji.cps.module.cps.dal.dataobject.adzone.CpsAdzoneDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -42,6 +43,16 @@ public interface CpsAdzoneMapper extends BaseMapperX<CpsAdzoneDO> {
     default List<CpsAdzoneDO> selectAllByPlatformCode(String platformCode) {
         return selectList(new LambdaQueryWrapperX<CpsAdzoneDO>()
                 .eq(CpsAdzoneDO::getPlatformCode, platformCode)
+                .orderByDesc(CpsAdzoneDO::getIsDefault)
+                .orderByAsc(CpsAdzoneDO::getId));
+    }
+
+    default List<CpsAdzoneDO> selectAllByPlatformCodes(Collection<String> platformCodes) {
+        if (platformCodes == null || platformCodes.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<CpsAdzoneDO>()
+                .in(CpsAdzoneDO::getPlatformCode, platformCodes)
                 .orderByDesc(CpsAdzoneDO::getIsDefault)
                 .orderByAsc(CpsAdzoneDO::getId));
     }

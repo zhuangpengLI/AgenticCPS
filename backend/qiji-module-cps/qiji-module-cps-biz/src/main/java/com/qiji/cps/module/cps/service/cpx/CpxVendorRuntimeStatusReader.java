@@ -15,10 +15,12 @@ import org.springframework.stereotype.Component;
 import org.springframework.util.StringUtils;
 
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Optional;
 
 /**
  * 只读聚合「平台配置中心」运行期状态与供应商能力描述符（严禁读取或返回任何明文密钥）
@@ -61,6 +63,34 @@ public class CpxVendorRuntimeStatusReader {
     }
 
     /**
+     * 一次性加载单次请求共享的运行态快照，避免按供应商/平台维度重复查库
+     */
+    public RuntimeSnapshot loadSnapshot() {
+        return loadSnapshot(null, PLATFORM_LABELS.keySet());
+    }
+
+    public RuntimeSnapshot loadSnapshot(
+            List<CpsVendorDescriptorRespVO> descriptors, Collection<String> extraPlatformCodes) {
+        List<CpsVendorDescriptorRespVO> descriptorList = descriptors != null ? descriptors : listVendorDescriptors();
+        if (lifecycleService == null) {
+            return RuntimeSnapshot.preloaded(descriptorList, Map.of(), Map.of());
+        }
+        Collection<String> codesToLoad = (extraPlatformCodes == null || extraPlatformCodes.isEmpty())
+                ? PLATFORM_LABELS.keySet()
+                : extraPlatformCodes;
+        try {
+            CpsPlatformOnboardingLifecycleService.OnboardingRuntimeSnapshot batch =
+                    lifecycleService.loadRuntimeSnapshot(codesToLoad);
+            if (batch != null) {
+                return RuntimeSnapshot.preloaded(descriptorList, batch.pageByPlatform(), batch.detailByPlatform());
+            }
+        } catch (RuntimeException ignored) {
+            // fallback to page + lazy cached detail lookup
+        }
+        return RuntimeSnapshot.lazyDetail(descriptorList, loadPageMap());
+    }
+
+    /**
      * 读取指定供应商在多个下游平台上的脱敏运行配置状态
      */
     public List<CpxPlatformRuntimeEntryVO> readRuntimeEntries(
@@ -68,15 +98,26 @@ public class CpxVendorRuntimeStatusReader {
         if (platformCodes == null || platformCodes.isEmpty()) {
             return List.of();
         }
-        Map<String, CpsPlatformOnboardingPageRespVO> pageByPlatform = loadPageMap();
-        List<CpsVendorDescriptorRespVO> descriptorList = descriptors != null ? descriptors : listVendorDescriptors();
+        RuntimeSnapshot snapshot = loadSnapshot(descriptors, platformCodes);
+        return readRuntimeEntries(vendorCode, platformCodes, snapshot);
+    }
+
+    /**
+     * 基于单次请求共享的快照读取脱敏运行配置状态（零额外查库）
+     */
+    public List<CpxPlatformRuntimeEntryVO> readRuntimeEntries(
+            String vendorCode, List<String> platformCodes, RuntimeSnapshot snapshot) {
+        if (platformCodes == null || platformCodes.isEmpty()) {
+            return List.of();
+        }
+        RuntimeSnapshot effectiveSnapshot = snapshot != null ? snapshot : loadSnapshot(null, platformCodes);
         List<CpxPlatformRuntimeEntryVO> results = new ArrayList<>();
         for (String rawCode : platformCodes) {
             String platformCode = normalizePlatformCode(rawCode);
             if (!StringUtils.hasText(platformCode)) {
                 continue;
             }
-            results.add(buildRuntimeEntry(vendorCode, platformCode, pageByPlatform.get(platformCode), descriptorList));
+            results.add(buildRuntimeEntry(vendorCode, platformCode, effectiveSnapshot));
         }
         return results;
     }
@@ -117,10 +158,11 @@ public class CpxVendorRuntimeStatusReader {
     private CpxPlatformRuntimeEntryVO buildRuntimeEntry(
             String vendorCode,
             String platformCode,
-            CpsPlatformOnboardingPageRespVO pageItem,
-            List<CpsVendorDescriptorRespVO> descriptors) {
+            RuntimeSnapshot snapshot) {
         String normalizedVendor = vendorCode == null ? "" : vendorCode.trim().toLowerCase(Locale.ROOT);
-        CpsPlatformOnboardingDetailRespVO detail = loadDetailSafely(platformCode);
+        CpsPlatformOnboardingPageRespVO pageItem = snapshot.getPageItem(platformCode);
+        CpsPlatformOnboardingDetailRespVO detail = snapshot.getDetail(platformCode, this::loadDetailSafely);
+        List<CpsVendorDescriptorRespVO> descriptors = snapshot.descriptors();
         CpsPlatformOnboardingPayloadRespVO payload = pickPayload(detail);
 
         CpsOnboardingVendorRespVO matchedVendor = null;
@@ -267,7 +309,7 @@ public class CpxVendorRuntimeStatusReader {
             return "UNTESTED";
         }
         String upper = raw.trim().toUpperCase(Locale.ROOT);
-        if ("SUCCESS".equals(upper) || "CONNECTED".equals(upper) || "PASS".equals(upper)) {
+        if ("SUCCESS".equals(upper) || "CONNECTED".equals(upper) || "PASS".equals(upper) || "PASSED".equals(upper)) {
             return "CONNECTED";
         }
         if ("FAILED".equals(upper) || "FAIL".equals(upper)) {
@@ -284,5 +326,66 @@ public class CpxVendorRuntimeStatusReader {
         if (rebateConfigured) score += 20;
         if (runtimeEnabled) score += 15;
         return score;
+    }
+
+    /**
+     * 单次 HTTP 请求级运行态只读快照，避免在多个供应商与档案之间重复查询配置中心表。
+     */
+    public static final class RuntimeSnapshot {
+        private final List<CpsVendorDescriptorRespVO> descriptors;
+        private final Map<String, CpsPlatformOnboardingPageRespVO> pageByPlatform;
+        private final Map<String, Optional<CpsPlatformOnboardingDetailRespVO>> detailCache;
+        private final boolean preloaded;
+
+        private RuntimeSnapshot(
+                List<CpsVendorDescriptorRespVO> descriptors,
+                Map<String, CpsPlatformOnboardingPageRespVO> pageByPlatform,
+                Map<String, Optional<CpsPlatformOnboardingDetailRespVO>> detailCache,
+                boolean preloaded) {
+            this.descriptors = descriptors == null ? List.of() : descriptors;
+            this.pageByPlatform = pageByPlatform == null ? Map.of() : pageByPlatform;
+            this.detailCache = detailCache;
+            this.preloaded = preloaded;
+        }
+
+        static RuntimeSnapshot preloaded(
+                List<CpsVendorDescriptorRespVO> descriptors,
+                Map<String, CpsPlatformOnboardingPageRespVO> pageByPlatform,
+                Map<String, CpsPlatformOnboardingDetailRespVO> detailByPlatform) {
+            Map<String, Optional<CpsPlatformOnboardingDetailRespVO>> cache = new LinkedHashMap<>();
+            if (detailByPlatform != null) {
+                detailByPlatform.forEach((k, v) -> cache.put(k, Optional.ofNullable(v)));
+            }
+            return new RuntimeSnapshot(descriptors, pageByPlatform, cache, true);
+        }
+
+        static RuntimeSnapshot lazyDetail(
+                List<CpsVendorDescriptorRespVO> descriptors,
+                Map<String, CpsPlatformOnboardingPageRespVO> pageByPlatform) {
+            return new RuntimeSnapshot(descriptors, pageByPlatform, new LinkedHashMap<>(), false);
+        }
+
+        public List<CpsVendorDescriptorRespVO> descriptors() {
+            return descriptors;
+        }
+
+        CpsPlatformOnboardingPageRespVO getPageItem(String platformCode) {
+            return pageByPlatform.get(platformCode);
+        }
+
+        CpsPlatformOnboardingDetailRespVO getDetail(
+                String platformCode,
+                java.util.function.Function<String, CpsPlatformOnboardingDetailRespVO> loader) {
+            Optional<CpsPlatformOnboardingDetailRespVO> cached = detailCache.get(platformCode);
+            if (cached != null) {
+                return cached.orElse(null);
+            }
+            if (preloaded) {
+                return null;
+            }
+            CpsPlatformOnboardingDetailRespVO loaded = loader.apply(platformCode);
+            detailCache.put(platformCode, Optional.ofNullable(loaded));
+            return loaded;
+        }
     }
 }

@@ -5,6 +5,7 @@ import com.qiji.cps.framework.mybatis.core.query.LambdaQueryWrapperX;
 import com.qiji.cps.module.cps.dal.dataobject.rebate.CpsRebateConfigDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -31,6 +32,17 @@ public interface CpsRebateConfigMapper extends BaseMapperX<CpsRebateConfigDO> {
     default List<CpsRebateConfigDO> selectManagedRulesByPlatformCode(String platformCode) {
         return selectList(new LambdaQueryWrapperX<CpsRebateConfigDO>()
                 .eq(CpsRebateConfigDO::getPlatformCode, platformCode)
+                .isNull(CpsRebateConfigDO::getMemberId)
+                .orderByDesc(CpsRebateConfigDO::getPriority)
+                .orderByAsc(CpsRebateConfigDO::getId));
+    }
+
+    default List<CpsRebateConfigDO> selectManagedRulesByPlatformCodes(Collection<String> platformCodes) {
+        if (platformCodes == null || platformCodes.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<CpsRebateConfigDO>()
+                .in(CpsRebateConfigDO::getPlatformCode, platformCodes)
                 .isNull(CpsRebateConfigDO::getMemberId)
                 .orderByDesc(CpsRebateConfigDO::getPriority)
                 .orderByAsc(CpsRebateConfigDO::getId));

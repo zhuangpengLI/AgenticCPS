@@ -33,10 +33,13 @@ import org.springframework.validation.annotation.Validated;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 
 import static com.qiji.cps.framework.common.exception.util.ServiceExceptionUtil.exception;
 import static com.qiji.cps.module.cps.enums.CpsErrorCodeConstants.ONBOARDING_CONFIG_INVALID;
@@ -88,6 +91,117 @@ public class CpsPlatformOnboardingDraftServiceImpl implements CpsPlatformOnboard
                     buildRuntimePayload(runtimePlatform));
         }
         return toDetail(draft, buildRuntimePayload(runtimePlatform));
+    }
+
+    @Override
+    public Map<String, PlatformBatchDetail> getBatchDetails(Collection<String> platformCodes) {
+        if (platformCodes == null || platformCodes.isEmpty()) {
+            return Map.of();
+        }
+        Set<String> normalizedCodes = new LinkedHashSet<>();
+        for (String rawCode : platformCodes) {
+            String normalized = normalizeOptionalCode(rawCode);
+            if (normalized != null) {
+                normalizedCodes.add(normalized);
+            }
+        }
+        if (normalizedCodes.isEmpty()) {
+            return Map.of();
+        }
+
+        Map<String, CpsPlatformOnboardingDraftDO> draftsByCode = new LinkedHashMap<>();
+        for (CpsPlatformOnboardingDraftDO draft : safeList(draftMapper.selectListByPlatformCodes(normalizedCodes))) {
+            if (draft != null) {
+                String key = normalizeOptionalCode(draft.getPlatformCode());
+                if (key != null) {
+                    draftsByCode.putIfAbsent(key, draft);
+                }
+            }
+        }
+
+        Map<String, CpsPlatformDO> platformsByCode = new LinkedHashMap<>();
+        for (CpsPlatformDO platform : safeList(platformMapper.selectListByPlatformCodes(normalizedCodes))) {
+            if (platform != null) {
+                String key = normalizeOptionalCode(platform.getPlatformCode());
+                if (key != null) {
+                    platformsByCode.putIfAbsent(key, platform);
+                }
+            }
+        }
+
+        Map<String, List<CpsApiVendorDO>> vendorsByCode = new LinkedHashMap<>();
+        Map<String, List<CpsAdzoneDO>> adzonesByCode = new LinkedHashMap<>();
+        Map<String, List<CpsRebateConfigDO>> rebatesByCode = new LinkedHashMap<>();
+        if (!platformsByCode.isEmpty()) {
+            Set<String> runtimeCodes = platformsByCode.keySet();
+            for (CpsApiVendorDO vendor : safeList(vendorMapper.selectAllByPlatformCodes(runtimeCodes))) {
+                if (vendor != null) {
+                    String key = normalizeOptionalCode(vendor.getPlatformCode());
+                    if (key != null) {
+                        vendorsByCode.computeIfAbsent(key, k -> new ArrayList<>()).add(vendor);
+                    }
+                }
+            }
+            for (CpsAdzoneDO adzone : safeList(adzoneMapper.selectAllByPlatformCodes(runtimeCodes))) {
+                if (adzone != null) {
+                    String key = normalizeOptionalCode(adzone.getPlatformCode());
+                    if (key != null) {
+                        adzonesByCode.computeIfAbsent(key, k -> new ArrayList<>()).add(adzone);
+                    }
+                }
+            }
+            for (CpsRebateConfigDO rule : safeList(rebateMapper.selectManagedRulesByPlatformCodes(runtimeCodes))) {
+                if (rule != null) {
+                    String key = normalizeOptionalCode(rule.getPlatformCode());
+                    if (key != null) {
+                        rebatesByCode.computeIfAbsent(key, k -> new ArrayList<>()).add(rule);
+                    }
+                }
+            }
+        }
+
+        Map<String, PlatformBatchDetail> result = new LinkedHashMap<>(normalizedCodes.size());
+        for (String code : normalizedCodes) {
+            CpsPlatformOnboardingDraftDO draft = draftsByCode.get(code);
+            CpsPlatformDO runtimePlatform = platformsByCode.get(code);
+            CpsPlatformOnboardingPayload runtimePayload = runtimePlatform == null
+                    ? null
+                    : buildRuntimePayload(runtimePlatform,
+                            vendorsByCode.get(code),
+                            adzonesByCode.get(code),
+                            rebatesByCode.get(code));
+
+            CpsPlatformOnboardingDetailRespVO runtimeDetail;
+            if (runtimePlatform == null) {
+                runtimeDetail = draft == null
+                        ? newTransientDetail(code, CpsPlatformOnboardingModeEnum.CREATE.getCode(),
+                                newEmptyPayload(code))
+                        : toDetail(draft, newEmptyPayload(code));
+            } else {
+                runtimeDetail = draft == null
+                        ? newTransientDetail(code, CpsPlatformOnboardingModeEnum.RECONFIGURE.getCode(),
+                                runtimePayload)
+                        : toDetail(draft, runtimePayload);
+            }
+
+            CpsPlatformOnboardingDetailRespVO draftDetail;
+            if (draft != null) {
+                try {
+                    draftDetail = toDetail(draft, readPayload(draft.getPayloadCiphertext()));
+                } catch (RuntimeException ignored) {
+                    draftDetail = null;
+                }
+            } else if (runtimePlatform == null) {
+                draftDetail = newTransientDetail(code, CpsPlatformOnboardingModeEnum.CREATE.getCode(),
+                        newEmptyPayload(code));
+            } else {
+                draftDetail = newTransientDetail(code, CpsPlatformOnboardingModeEnum.RECONFIGURE.getCode(),
+                        runtimePayload);
+            }
+
+            result.put(code, new PlatformBatchDetail(runtimePlatform, runtimeDetail, draftDetail));
+        }
+        return result;
     }
 
     @Override
@@ -221,13 +335,23 @@ public class CpsPlatformOnboardingDraftServiceImpl implements CpsPlatformOnboard
 
     private CpsPlatformOnboardingPayload buildRuntimePayload(CpsPlatformDO platform) {
         String platformCode = platform.getPlatformCode();
-        List<CpsOnboardingVendor> vendors = safeList(vendorMapper.selectAllByPlatformCode(platformCode))
+        return buildRuntimePayload(platform,
+                vendorMapper.selectAllByPlatformCode(platformCode),
+                adzoneMapper.selectAllByPlatformCode(platformCode),
+                rebateMapper.selectManagedRulesByPlatformCode(platformCode));
+    }
+
+    private CpsPlatformOnboardingPayload buildRuntimePayload(
+            CpsPlatformDO platform,
+            List<CpsApiVendorDO> vendorRows,
+            List<CpsAdzoneDO> adzoneRows,
+            List<CpsRebateConfigDO> rebateRows) {
+        List<CpsOnboardingVendor> vendors = safeList(vendorRows)
                 .stream().map(this::toVendor).toList();
-        List<CpsOnboardingAdzone> adzones = safeList(adzoneMapper.selectAllByPlatformCode(platformCode))
+        List<CpsOnboardingAdzone> adzones = safeList(adzoneRows)
                 .stream().map(this::toAdzone).toList();
-        List<CpsOnboardingRebateRule> rules =
-                safeList(rebateMapper.selectManagedRulesByPlatformCode(platformCode))
-                        .stream().map(this::toRebateRule).toList();
+        List<CpsOnboardingRebateRule> rules = safeList(rebateRows)
+                .stream().map(this::toRebateRule).toList();
         return CpsPlatformOnboardingPayload.builder()
                 .platform(BeanUtils.toBean(platform, CpsPlatformSaveReqVO.class))
                 .primaryVendorCode(platform.getActiveVendorCode())

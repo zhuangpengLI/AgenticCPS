@@ -31,6 +31,8 @@ import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class CpxPlatformOnboardingEvaluatorTest {
@@ -118,6 +120,8 @@ class CpxPlatformOnboardingEvaluatorTest {
         assertTrue(guides.stream().anyMatch(g -> "jutuike".equals(g.getVendorCode())));
         assertTrue(guides.stream().anyMatch(g -> "official".equals(g.getVendorCode()) && "official".equals(g.getVendorType())));
         assertTrue(guides.stream().anyMatch(g -> "custom".equals(g.getVendorCode())));
+        assertFalse(guides.stream().anyMatch(g -> "miaoyouquan".equals(g.getVendorCode())));
+        assertFalse(guides.stream().anyMatch(g -> "shihuizhu".equals(g.getVendorCode())));
 
         CpxVendorGuideRespVO ztk = guides.stream().filter(g -> "zhetaoke".equals(g.getVendorCode())).findFirst().orElseThrow();
         CpxVendorGuideRespVO.SupportedPlatform tbPlatform = ztk.getSupportedPlatforms().stream()
@@ -429,6 +433,110 @@ class CpxPlatformOnboardingEvaluatorTest {
         assertTrue(resp.getPassed());
         assertEquals(resp.getMaterialTotalCount(), resp.getMaterialDoneCount());
         assertEquals(0, resp.getPlatformSidePendingCount());
+    }
+
+    @Test
+    @DisplayName("vendorGuides - 单次请求复用平台运行快照，避免按供应商与平台重复查库并兼容 PASSED 状态")
+    void listVendorGuides_reusesRuntimeSnapshotAcrossVendorsAndRecognizesPassedStatus() {
+        CpsPlatformOnboardingLifecycleService lifecycleService = Mockito.mock(CpsPlatformOnboardingLifecycleService.class);
+        when(lifecycleService.getVendorDescriptors(null)).thenReturn(List.of());
+        when(lifecycleService.getPage(any())).thenReturn(new PageResult<>(List.of(
+                CpsPlatformOnboardingPageRespVO.builder()
+                        .platformCode("taobao")
+                        .platformName("淘宝联盟")
+                        .primaryVendorCode("zhetaoke")
+                        .runtimeDefaultAdzoneId("mm_1_2_3")
+                        .defaultRebateRate(new BigDecimal("80"))
+                        .completionPercent(100)
+                        .connectionStatus("PASSED")
+                        .runtimeStatus(1)
+                        .build()
+        ), 1L));
+        CpsPlatformOnboardingDetailRespVO detailResp = new CpsPlatformOnboardingDetailRespVO();
+        detailResp.setPlatformCode("taobao");
+        detailResp.setPayload(CpsPlatformOnboardingPayloadRespVO.builder()
+                .vendors(List.of(CpsOnboardingVendorRespVO.builder()
+                        .vendorCode("zhetaoke")
+                        .appKeyConfigured(true)
+                        .configuredFields(List.of("appKey", "sid"))
+                        .status(1)
+                        .build()))
+                .runtimeDefaultAdzoneId("mm_1_2_3")
+                .build());
+        when(lifecycleService.getDetail("taobao")).thenReturn(detailResp);
+
+        CpxVendorRuntimeStatusReader reader = new CpxVendorRuntimeStatusReader(lifecycleService);
+        List<CpxVendorGuideRespVO> guides = templateRegistry.listVendorGuides(
+                reader.listVendorDescriptors(), reader, List.of());
+
+        assertFalse(guides.isEmpty());
+        verify(lifecycleService, times(1)).getPage(any());
+        verify(lifecycleService, times(1)).getDetail("taobao");
+
+        CpxVendorGuideRespVO ztk = guides.stream()
+                .filter(g -> "zhetaoke".equals(g.getVendorCode()))
+                .findFirst()
+                .orElseThrow();
+        CpxVendorGuideRespVO.SupportedPlatform tb = ztk.getSupportedPlatforms().stream()
+                .filter(p -> "taobao".equals(p.getPlatformCode()))
+                .findFirst()
+                .orElseThrow();
+        assertEquals("CONNECTED", tb.getRuntimeStatus().getConnectionStatus());
+    }
+
+    @Test
+    @DisplayName("vendorGuides + toProfileRespList - 命中批量快照时零次调用单平台 getPage/getDetail")
+    void loadSnapshot_usesBatchLifecycleSnapshotWithoutPerPlatformQueries() {
+        CpsPlatformOnboardingLifecycleService lifecycleService = Mockito.mock(CpsPlatformOnboardingLifecycleService.class);
+        when(lifecycleService.getVendorDescriptors(null)).thenReturn(List.of());
+        CpsPlatformOnboardingPageRespVO taobaoPage = CpsPlatformOnboardingPageRespVO.builder()
+                .platformCode("taobao")
+                .platformName("淘宝联盟")
+                .primaryVendorCode("dataoke")
+                .runtimeDefaultAdzoneId("mm_10_20_30")
+                .defaultRebateRate(new BigDecimal("75"))
+                .completionPercent(100)
+                .connectionStatus("PASSED")
+                .runtimeStatus(1)
+                .build();
+        CpsPlatformOnboardingDetailRespVO taobaoDetail = new CpsPlatformOnboardingDetailRespVO();
+        taobaoDetail.setPlatformCode("taobao");
+        taobaoDetail.setPayload(CpsPlatformOnboardingPayloadRespVO.builder()
+                .vendors(List.of(CpsOnboardingVendorRespVO.builder()
+                        .vendorCode("dataoke")
+                        .appKeyConfigured(true)
+                        .appSecretConfigured(true)
+                        .status(1)
+                        .build()))
+                .runtimeDefaultAdzoneId("mm_10_20_30")
+                .build());
+        when(lifecycleService.loadRuntimeSnapshot(any())).thenReturn(
+                new CpsPlatformOnboardingLifecycleService.OnboardingRuntimeSnapshot(
+                        Map.of("taobao", taobaoPage),
+                        Map.of("taobao", taobaoDetail)));
+
+        CpxVendorRuntimeStatusReader reader = new CpxVendorRuntimeStatusReader(lifecycleService);
+        CpxPlatformOnboardingEvaluator connectedEvaluator =
+                new CpxPlatformOnboardingEvaluator(objectMapper, templateRegistry, reader);
+
+        CpxPlatformProfileDO profile1 = CpxPlatformProfileDO.builder()
+                .id(1L).platformCode("dataoke").platformName("大淘客").supportedMethods("CPS")
+                .apiBaseUrl("https://openapi.dataoke.com").status(0).build();
+        CpxPlatformProfileDO profile2 = CpxPlatformProfileDO.builder()
+                .id(2L).platformCode("zhetaoke").platformName("折淘客").supportedMethods("CPS")
+                .apiBaseUrl("https://api.zhetaoke.com:10001").status(0).build();
+
+        CpxVendorRuntimeStatusReader.RuntimeSnapshot snapshot = reader.loadSnapshot();
+        List<CpxPlatformProfileRespVO> profileResps =
+                connectedEvaluator.toProfileRespList(List.of(profile1, profile2), snapshot);
+        List<CpxVendorGuideRespVO> guides = templateRegistry.listVendorGuides(
+                snapshot.descriptors(), reader, snapshot, profileResps);
+
+        assertEquals(2, profileResps.size());
+        assertFalse(guides.isEmpty());
+        verify(lifecycleService, times(1)).loadRuntimeSnapshot(any());
+        verify(lifecycleService, times(0)).getPage(any());
+        verify(lifecycleService, times(0)).getDetail(any());
     }
 
     private CpxPlatformPreflightReqVO buildReadyRequest(String templateCode) {

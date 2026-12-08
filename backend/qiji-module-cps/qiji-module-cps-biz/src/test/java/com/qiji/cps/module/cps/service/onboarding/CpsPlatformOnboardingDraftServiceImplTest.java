@@ -700,6 +700,54 @@ class CpsPlatformOnboardingDraftServiceImplTest {
         assertEquals(code, exception.getCode());
     }
 
+    @Test
+    void getBatchDetails_shouldLoadMultiplePlatformsWithBatchQueriesAndMaskSecrets() throws Exception {
+        CpsPlatformOnboardingPayload draftPayload = CpsPlatformOnboardingTestFixtures.validPayload();
+        draftPayload.getVendors().get(0).setAppSecret("top-secret-value");
+        CpsPlatformOnboardingDraftDO taobaoDraft = persistedDraft(
+                11L, 2, CpsPlatformOnboardingModeEnum.RECONFIGURE.getCode(),
+                CpsPlatformOnboardingStatusEnum.READY.getCode(), draftPayload);
+        CpsPlatformDO taobaoPlatform = CpsPlatformDO.builder()
+                .id(1L).platformCode("taobao").platformName("淘宝联盟")
+                .activeVendorCode("dataoke").defaultAdzoneId("mm_1_2_3").status(1).build();
+        CpsApiVendorDO taobaoVendor = CpsApiVendorDO.builder()
+                .id(2L).platformCode("taobao").vendorCode("dataoke").vendorName("大淘客")
+                .appKey("enc-key").appSecret("enc-secret").status(1).priority(100).build();
+        CpsAdzoneDO taobaoAdzone = CpsAdzoneDO.builder()
+                .id(3L).platformCode("taobao").adzoneId("mm_1_2_3").isDefault(1).status(1).build();
+
+        when(draftMapper.selectListByPlatformCodes(anyCollection())).thenReturn(List.of(taobaoDraft));
+        when(platformMapper.selectListByPlatformCodes(anyCollection())).thenReturn(List.of(taobaoPlatform));
+        when(vendorMapper.selectAllByPlatformCodes(anyCollection())).thenReturn(List.of(taobaoVendor));
+        when(adzoneMapper.selectAllByPlatformCodes(anyCollection())).thenReturn(List.of(taobaoAdzone));
+        when(rebateMapper.selectManagedRulesByPlatformCodes(anyCollection())).thenReturn(List.of());
+
+        java.util.Map<String, CpsPlatformOnboardingDraftService.PlatformBatchDetail> batch =
+                service.getBatchDetails(List.of("TAOBAO", "jd"));
+
+        assertEquals(2, batch.size());
+        assertNotNull(batch.get("taobao"));
+        assertNotNull(batch.get("jd"));
+        assertEquals("taobao", batch.get("taobao").runtimePlatform().getPlatformCode());
+        assertNull(batch.get("jd").runtimePlatform());
+        assertTrue(Boolean.TRUE.equals(
+                batch.get("taobao").runtimeDetail().getPayload().getVendors().get(0).getAppSecretConfigured()));
+        assertTrue(Boolean.TRUE.equals(
+                batch.get("taobao").draftDetail().getPayload().getVendors().get(0).getAppSecretConfigured()));
+        assertFalse(objectMapper.writeValueAsString(batch.get("taobao").draftDetail()).contains("top-secret-value"));
+
+        verify(draftMapper, times(1)).selectListByPlatformCodes(anyCollection());
+        verify(platformMapper, times(1)).selectListByPlatformCodes(anyCollection());
+        verify(vendorMapper, times(1)).selectAllByPlatformCodes(anyCollection());
+        verify(adzoneMapper, times(1)).selectAllByPlatformCodes(anyCollection());
+        verify(rebateMapper, times(1)).selectManagedRulesByPlatformCodes(anyCollection());
+        verify(draftMapper, never()).selectByPlatformCode(anyString());
+        verify(platformMapper, never()).selectByPlatformCode(anyString());
+        verify(vendorMapper, never()).selectAllByPlatformCode(anyString());
+        verify(adzoneMapper, never()).selectAllByPlatformCode(anyString());
+        verify(rebateMapper, never()).selectManagedRulesByPlatformCode(anyString());
+    }
+
     private void verifyNoRuntimeWrites() {
         verify(platformMapper, never()).insert(any(CpsPlatformDO.class));
         verify(platformMapper, never()).updateById(any(CpsPlatformDO.class));

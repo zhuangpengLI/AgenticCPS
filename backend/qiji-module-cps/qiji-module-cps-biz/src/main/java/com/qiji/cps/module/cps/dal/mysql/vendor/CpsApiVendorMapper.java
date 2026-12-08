@@ -7,6 +7,7 @@ import com.qiji.cps.module.cps.controller.admin.vendor.vo.CpsApiVendorPageReqVO;
 import com.qiji.cps.module.cps.dal.dataobject.vendor.CpsApiVendorDO;
 import org.apache.ibatis.annotations.Mapper;
 
+import java.util.Collection;
 import java.util.List;
 
 /**
@@ -44,6 +45,16 @@ public interface CpsApiVendorMapper extends BaseMapperX<CpsApiVendorDO> {
     default List<CpsApiVendorDO> selectAllByPlatformCode(String platformCode) {
         return selectList(new LambdaQueryWrapperX<CpsApiVendorDO>()
                 .eq(CpsApiVendorDO::getPlatformCode, platformCode)
+                .orderByDesc(CpsApiVendorDO::getPriority)
+                .orderByAsc(CpsApiVendorDO::getId));
+    }
+
+    default List<CpsApiVendorDO> selectAllByPlatformCodes(Collection<String> platformCodes) {
+        if (platformCodes == null || platformCodes.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<CpsApiVendorDO>()
+                .in(CpsApiVendorDO::getPlatformCode, platformCodes)
                 .orderByDesc(CpsApiVendorDO::getPriority)
                 .orderByAsc(CpsApiVendorDO::getId));
     }

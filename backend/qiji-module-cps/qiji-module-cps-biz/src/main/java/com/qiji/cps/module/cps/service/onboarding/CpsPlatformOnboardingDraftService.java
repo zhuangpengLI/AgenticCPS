@@ -2,16 +2,23 @@ package com.qiji.cps.module.cps.service.onboarding;
 
 import com.qiji.cps.module.cps.controller.admin.onboarding.vo.CpsPlatformOnboardingDetailRespVO;
 import com.qiji.cps.module.cps.controller.admin.onboarding.vo.CpsPlatformOnboardingDraftSaveReqVO;
+import com.qiji.cps.module.cps.dal.dataobject.platform.CpsPlatformDO;
 import com.qiji.cps.module.cps.service.onboarding.model.CpsPlatformOnboardingPayload;
 import jakarta.validation.Valid;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.Map;
 
 public interface CpsPlatformOnboardingDraftService {
 
     CpsPlatformOnboardingDetailRespVO getDetail(String platformCode);
 
     CpsPlatformOnboardingDetailRespVO getRuntimeDetail(String platformCode);
+
+    default Map<String, PlatformBatchDetail> getBatchDetails(Collection<String> platformCodes) {
+        return Map.of();
+    }
 
     CpsPlatformOnboardingDetailRespVO saveDraft(
             @Valid CpsPlatformOnboardingDraftSaveReqVO request);
@@ -94,6 +101,12 @@ public interface CpsPlatformOnboardingDraftService {
             return "DraftSnapshot(id=" + id + ", version=" + version
                     + ", configFingerprint=" + configFingerprint + ")";
         }
+    }
+
+    record PlatformBatchDetail(
+            CpsPlatformDO runtimePlatform,
+            CpsPlatformOnboardingDetailRespVO runtimeDetail,
+            CpsPlatformOnboardingDetailRespVO draftDetail) {
     }
 
 }

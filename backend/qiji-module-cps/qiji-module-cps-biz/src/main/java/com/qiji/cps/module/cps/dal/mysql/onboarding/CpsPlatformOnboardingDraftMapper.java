@@ -1,6 +1,7 @@
 package com.qiji.cps.module.cps.dal.mysql.onboarding;
 
 import com.qiji.cps.framework.mybatis.core.mapper.BaseMapperX;
+import com.qiji.cps.framework.mybatis.core.query.LambdaQueryWrapperX;
 import com.qiji.cps.framework.tenant.core.context.TenantContextHolder;
 import com.qiji.cps.module.cps.dal.dataobject.onboarding.CpsPlatformOnboardingDraftDO;
 import org.apache.ibatis.annotations.Mapper;
@@ -8,6 +9,8 @@ import org.apache.ibatis.annotations.Param;
 import org.apache.ibatis.annotations.Update;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
+import java.util.List;
 
 /**
  * Platform onboarding draft Mapper.
@@ -19,6 +22,15 @@ public interface CpsPlatformOnboardingDraftMapper extends BaseMapperX<CpsPlatfor
         return selectOne(CpsPlatformOnboardingDraftDO::getPlatformCode, platformCode,
                 CpsPlatformOnboardingDraftDO::getTenantId,
                 TenantContextHolder.getRequiredTenantId());
+    }
+
+    default List<CpsPlatformOnboardingDraftDO> selectListByPlatformCodes(Collection<String> platformCodes) {
+        if (platformCodes == null || platformCodes.isEmpty()) {
+            return List.of();
+        }
+        return selectList(new LambdaQueryWrapperX<CpsPlatformOnboardingDraftDO>()
+                .in(CpsPlatformOnboardingDraftDO::getPlatformCode, platformCodes)
+                .eq(CpsPlatformOnboardingDraftDO::getTenantId, TenantContextHolder.getRequiredTenantId()));
     }
 
     @Update("""

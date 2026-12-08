@@ -22,7 +22,7 @@ public class CpxPlatformOnboardingGuideVO {
     private Integer schemaVersion;
     private String templateCode;
     /**
-     * 主接入 API 供应商编码：dataoke / haodanku / zhetaoke / dingdanxia / jutuike / miaoyouquan / shihuizhu / csj / official / custom
+     * 主接入 API 供应商编码：dataoke / haodanku / zhetaoke / dingdanxia / jutuike / csj / official / custom
      */
     private String vendorCode;
     private String vendorName;
